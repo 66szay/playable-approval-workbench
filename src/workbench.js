@@ -1,5 +1,7 @@
 window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
   const $=id=>document.getElementById(id);
+  const lite = window.reviewPackage.edition === 'lite';
+  const panes = lite ? ['params','assets'] : ['review','materials','params','assets'];
   let state=null, pane='review', listVersion=0,fieldVersion=0,refreshTimer=0;
   const call=async(action,args={})=>(await request('material',{action,layer:$('mat-layer').value,...args})).value;
   const select=$('material-group');
@@ -27,22 +29,26 @@ window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
   function restart(s) {
     return reload(renderedGame(s),s.name,{workspace:s.workspace,config:s.config,params:s.params,sequence:s.sequence});
   }
-  const parameters=window.createReviewParamPanel({current:()=>state,visible:()=>pane==='assets',request,queue,restart});
+  const parameters=window.createReviewParamPanel({current:()=>state,visible:()=>pane==='params',request,queue,restart});
   function setPane(p){
+    if(!panes.includes(p))return;
     pane=p;
     document.body.dataset.workspace=p;
     for(const b of document.querySelectorAll('[data-work]'))b.setAttribute('aria-pressed',String(b.dataset.work===p));
-    for(const k of ['review','materials','assets'])$(k+'-pane').hidden=k!==p;
+    for(const k of panes)$(k+'-pane').hidden=k!==p;
     document.querySelector('.inspector').scrollTop=0;
     if(p==='materials')refresh();
-    if(p==='assets' && state){renderAssets();discoverModels(state);parameters.schedule();}
+    if(p==='params')parameters.schedule();
+    if(p==='assets' && state){renderAssets();discoverModels(state);}
   }
   document.querySelectorAll('[data-work]').forEach(b=>b.onclick=()=>setPane(b.dataset.work));
   $('asset-search').onclick=e=>e.stopPropagation();
   $('model-search').oninput=()=>renderAssets();
-  setPane('review');
-  $('material-refresh').onclick=()=>refresh();
-  $('mat-layer').onchange=()=>{if(state)state.scope=$('mat-layer').value==='shader'?'':state.selectedNode;refresh();};
+  setPane(panes[0]);
+  if(!lite){
+    $('material-refresh').onclick=()=>refresh();
+    $('mat-layer').onchange=()=>{if(state)state.scope=$('mat-layer').value==='shader'?'':state.selectedNode;refresh();};
+  }
   function configureMaterials(s,groups){
     const object=$('material-object'),previous=select.value,allOwners=groups.flatMap(g=>g.owners);
     const objects=new Map(allOwners.map(o=>[o.node,o.path]));
@@ -94,13 +100,13 @@ window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
     }
     refresh();
   }
-  $('material-object').onchange=e=>{
+  if(!lite)$('material-object').onchange=e=>{
     const s=state;if(!s)return;
     s.scope=e.target.value;
     if(s.scope && s.engine==='cocos' && s.selectedNode!==s.scope)chooseNode(s.scope);
     refresh();
   };
-  $('edit-object-material').onclick=()=>{
+  if(!lite)$('edit-object-material').onclick=()=>{
     if(!state?.selectedNode)return;
     state.scope=state.selectedNode;$('mat-layer').value='material';setPane('materials');
   };
@@ -212,24 +218,28 @@ window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
       } else host.replaceChildren(...fields.map(f=>renderField(s,id,f)));
     }catch(e){if(state===s)say('material-status',e.message);}
   }
-  select.onchange=showFields;
-  for(const [button,one] of [['mat-reset',true],['mat-reset-all',false]])$(button).onclick=()=>{
-    const group=one?select.value:undefined;
-    queue(async s=>{await call('reset',{group});s.config=await call('config');if(s===state){await refresh();say('material-status','已恢复材质');}},'material-status');
-  };
+  if(!lite){
+    select.onchange=showFields;
+    for(const [button,one] of [['mat-reset',true],['mat-reset-all',false]])$(button).onclick=()=>{
+      const group=one?select.value:undefined;
+      queue(async s=>{await call('reset',{group});s.config=await call('config');if(s===state){await refresh();say('material-status','已恢复材质');}},'material-status');
+    };
+  }
   const storageKey=s=>'review.materials.v1/'+s.name+'/'+s.engine;
   async function importConfig(s,config){
     await call('import',{config});s.config=await call('config');
     if(s===state){await refresh();say('material-status','已载入材质配置');}
   }
-  action('mat-save',async s=>{const config=await call('config');localStorage.setItem(storageKey(s),JSON.stringify(config));say('material-status','材质配置已保存到本机');},'material-status');
-  action('mat-load',async s=>{const data=localStorage.getItem(storageKey(s));if(!data)throw Error('本机尚未保存此试玩的材质配置');await importConfig(s,JSON.parse(data));},'material-status');
-  action('mat-export',async s=>download(title(s)+'-材质.json',JSON.stringify(await call('config'),null,2),'application/json'),'material-status');
-  $('mat-import').onclick=()=>$('mat-file').click();
+  if(!lite){
+    action('mat-save',async s=>{const config=await call('config');localStorage.setItem(storageKey(s),JSON.stringify(config));say('material-status','材质配置已保存到本机');},'material-status');
+    action('mat-load',async s=>{const data=localStorage.getItem(storageKey(s));if(!data)throw Error('本机尚未保存此试玩的材质配置');await importConfig(s,JSON.parse(data));},'material-status');
+    action('mat-export',async s=>download(title(s)+'-材质.json',JSON.stringify(await call('config'),null,2),'application/json'),'material-status');
+    $('mat-import').onclick=()=>$('mat-file').click();
+  }
   function fileChange(id,fn,where){
     $(id).onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)queue(s=>fn(s,file),where);};
   }
-  fileChange('mat-file',async(s,f)=>importConfig(s,JSON.parse(await f.text())),'material-status');
+  if(!lite)fileChange('mat-file',async(s,f)=>importConfig(s,JSON.parse(await f.text())),'material-status');
   const payload=url=>Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0));
   function clipboardBlob(source,mime){
     return createImageBitmap(source).then(bitmap=>{const canvas=document.createElement('canvas');
@@ -237,7 +247,7 @@ window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
       return new Promise((ok,fail)=>canvas.toBlob(b=>b?.type===mime?ok(b):fail(Error('浏览器无法编码 '+mime)),mime));});
   }
   async function discoverModels(s){
-    if(!s.ready || s.adapter!=='cocos' || s.workspace.models.length || pane!=='assets')return;
+    if(lite || !s.ready || s.adapter!=='cocos' || s.workspace.models.length || pane!=='assets')return;
     const serial=++s.modelRequest;
     try{
       const models=await call('sceneModels');
@@ -255,6 +265,7 @@ window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
     showResourceCards(w,$('asset-search').value,{
       models:w.models.length?w.models:s.sceneModels,
       editModel(owner){
+        if(lite)return;
         s.scope=owner.node;chooseNode(owner.node);$('mat-layer').value='material';setPane('materials');
       },
       replace(a){const f=$('asset-file');f.accept=a.mime;f.dataset.index=a.i;f.click();},
@@ -287,7 +298,7 @@ window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
   action('asset-apply',async s=>{
     const w=s.workspace,changes=new Map(w.staged);
     const html=renderedGame(s,changes);
-    record('asset',{text:'应用换皮资产 · '+changes.size+' 项'});
+    if(!lite)record('asset',{text:'应用换皮资产 · '+changes.size+' 项'});
     w.commit(changes);
     await reload(html,s.name,{workspace:w,config:s.config,params:s.params,sequence:s.sequence});
   },'asset-status');
@@ -296,10 +307,11 @@ window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
     const html=renderedGame(s);
     download(title(s)+'-已调节.html',html,'text/html;charset=utf-8');
   });
-  const materialInputs=['mat-reset','mat-reset-all','mat-save','mat-load','mat-export','mat-import','material-group'];
+  const materialInputs=lite?[]:['material-refresh','mat-reset','mat-reset-all','mat-save','mat-load','mat-export','mat-import','material-group'];
   const sourceInputs=['export-game','workspace-name','shell-reload','asset-refresh','asset-search','model-search'];
-  for(const id of [...materialInputs,...sourceInputs,'material-refresh','asset-bind','asset-zip','asset-import'])$(id).disabled=true;
-  for(const id of ['material-status','asset-status'])say(id,'请先导入试玩');
+  for(const id of [...materialInputs,...sourceInputs,'asset-bind','asset-zip','asset-import'])$(id).disabled=true;
+  if(!lite)say('material-status','请先导入试玩');
+  say('asset-status','请先导入试玩');
   return {
     selectNode(node){
       if(!state)return;
@@ -314,14 +326,25 @@ window.reviewWorkbench = ({request,toast,record,reload,chooseNode}) => {
         params:existing?.params || Object.create(null),sequence:existing?.sequence || {tail:Promise.resolve()},
         ready:false,groups:[],sceneModels:[],modelRequest:0};
       parameters.reset(Boolean(existing?.workspace));
-      $('mat-layer').value='material';$('mat-layer-label').hidden=true;
       for(const id of sourceInputs)$(id).disabled=false;
-      for(const id of materialInputs)$(id).disabled=true;
-      $('material-refresh').disabled=true;
-      $('model-search').value='';$('asset-search').value='';select.replaceChildren();$('material-fields').replaceChildren();
-      $('material-usage').hidden=true;$('material-object-label').hidden=true;say('material-info','');say('material-status','等待试玩载入');const opened=state;$('workspace-name').value=state.workspace.folder.replace(/-assets$/,'');renderAssets();state.workspace.ready.then(()=>{if(state===opened)renderAssets();});
+      if(!lite){
+        $('mat-layer').value='material';$('mat-layer-label').hidden=true;
+        for(const id of materialInputs)$(id).disabled=true;
+        select.replaceChildren();$('material-fields').replaceChildren();
+        $('material-usage').hidden=true;$('material-object-label').hidden=true;
+        say('material-info','');say('material-status','等待试玩载入');
+      }
+      $('model-search').value='';$('asset-search').value='';
+      const opened=state;$('workspace-name').value=state.workspace.folder.replace(/-assets$/,'');renderAssets();state.workspace.ready.then(()=>{if(state===opened)renderAssets();});
     },
     paramsChanged(){parameters.schedule();},
-    ready(adapter){if(state){state.ready=true;state.adapter=adapter;$('material-refresh').disabled=false;if(pane==='materials')refresh();if(pane==='assets'){discoverModels(state);parameters.schedule();}}}
+    ready(adapter){
+      if(!state)return;
+      state.ready=true;state.adapter=adapter;
+      if(!lite)$('material-refresh').disabled=false;
+      if(pane==='materials')refresh();
+      if(pane==='params')parameters.schedule();
+      if(pane==='assets')discoverModels(state);
+    }
   };
 };

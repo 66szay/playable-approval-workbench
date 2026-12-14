@@ -13,8 +13,19 @@ window.reviewBrush = (() => {
     ctx.strokeStyle=stroke.color; ctx.fillStyle=stroke.color;
     ctx.beginPath();
     if (stroke.shape==='circle') {
+      // Older journals store circles as a center plus a radius in shorter-side units.
       const [x,y]=points[0];
       ctx.arc(x*width,y*height,(stroke.radius || 0)*Math.min(width,height),0,Math.PI*2);
+      ctx.stroke(); return;
+    }
+    if (stroke.shape==='ellipse' || stroke.shape==='rect') {
+      if (points.length<2) return;
+      const [[x0,y0],[x1,y1]]=points;
+      const left=Math.min(x0,x1)*width, top=Math.min(y0,y1)*height;
+      const w=Math.abs(x1-x0)*width, h=Math.abs(y1-y0)*height;
+      if (!w || !h) return;
+      if (stroke.shape==='rect') ctx.rect(left,top,w,h);
+      else ctx.ellipse(left+w/2,top+h/2,w/2,h/2,0,0,Math.PI*2);
       ctx.stroke(); return;
     }
     if (points.length===1) {
@@ -32,7 +43,7 @@ window.reviewBrush = (() => {
 
   function create({enter,leave,save,change}) {
     const canvas=$('brush-layer'), toggle=$('brush-button');
-    const color=$('brush-color'), size=$('brush-width');
+    const color=$('brush-color'), size=$('brush-width'), shape=$('brush-shape'), equal=$('brush-equal');
     let active=false, canDraw=false, strokes=[], pointer=null, origin=null, repaintId=0;
 
     function redraw() {
@@ -40,7 +51,9 @@ window.reviewBrush = (() => {
       const width=canvas.clientWidth, height=canvas.clientHeight;
       if (!width || !height || !active) return;
       const ratio=Math.min(3,window.devicePixelRatio || 1);
-      const w=Math.max(1,Math.round(width*ratio)), h=Math.max(1,Math.round(height*ratio));
+      // A custom resolution can be much larger than the displayed preview.
+      const box=canvas.getBoundingClientRect();
+      const w=Math.max(1,Math.round(box.width*ratio)), h=Math.max(1,Math.round(box.height*ratio));
       if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
       const ctx=canvas.getContext('2d');
       ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,w,h);
@@ -66,6 +79,11 @@ window.reviewBrush = (() => {
       if (value) scheduleDraw(); else clear();
     }
     function changed() { updateActions(); scheduleDraw(); change(); }
+    function undoStroke() {
+      if (!strokes.length) return false;
+      releasePointer(); strokes.pop(); changed();
+      return true;
+    }
     function point(event,box) {
       return [rounded(unit((event.clientX-box.left)/box.width)),rounded(unit((event.clientY-box.top)/box.height))];
     }
@@ -73,24 +91,38 @@ window.reviewBrush = (() => {
       const box=canvas.getBoundingClientRect(), stroke=strokes.at(-1);
       if (!stroke || !box.width || !box.height) return;
       const p=point(event,box), prev=stroke.points.at(-1);
-      if (stroke.shape==='circle' && prev) {
-        stroke.radius=rounded(Math.hypot((prev[0]-p[0])*box.width,(prev[1]-p[1])*box.height)/Math.min(box.width,box.height));
+      const width=canvas.clientWidth, height=canvas.clientHeight;
+      if (stroke.shape!=='freehand') {
+        if (!prev) { stroke.points.push(p); return; }
+        if (equal.checked || event.shiftKey) {
+          const [x,y]=stroke.points[0];
+          const dx=(p[0]-x)*width, dy=(p[1]-y)*height;
+          const xSign=Math.sign(dx) || (x<1?1:-1), ySign=Math.sign(dy) || (y<1?1:-1);
+          // Limit both sides together at the edge of the viewport.
+          const side=Math.min(Math.max(Math.abs(dx),Math.abs(dy)),
+            (xSign<0?x:1-x)*width,(ySign<0?y:1-y)*height);
+          p[0]=rounded(x+xSign*side/width);
+          p[1]=rounded(y+ySign*side/height);
+        }
+        stroke.points[1]=p;
         return;
       }
-      const delta=prev ? Math.hypot((prev[0]-p[0])*box.width,(prev[1]-p[1])*box.height) : Infinity;
+      const delta=prev ? Math.hypot((prev[0]-p[0])*width,(prev[1]-p[1])*height) : Infinity;
       if (delta && (always || delta>=.75)) stroke.points.push(p);
     }
     toggle.addEventListener('click',() => {
       if (active) { leave(); return; }
       setActive(true); enter(); change();
     });
+    shape.addEventListener('change',() => { $('brush-proportions').hidden=shape.value==='freehand'; });
     canvas.addEventListener('pointerdown',event => {
       event.preventDefault(); event.stopPropagation();
       if (!active || !canDraw || pointer!==null || !event.isPrimary || event.button!==0) return;
       const r=canvas.getBoundingClientRect();
       if (!r.width || !r.height) return;
       if (!strokes.length) origin={width:canvas.clientWidth,height:canvas.clientHeight};
-      strokes.push({shape:$('brush-shape').value,color:color.value,width:rounded(Number(size.value)/Math.min(r.width,r.height)),points:[]});
+      strokes.push({shape:shape.value==='circle'?'ellipse':shape.value,color:color.value,
+        width:rounded(Number(size.value)/Math.min(canvas.clientWidth,canvas.clientHeight)),points:[]});
       pointer=event.pointerId; canvas.setPointerCapture(pointer);
       sample(event,true); changed();
     });
@@ -105,7 +137,11 @@ window.reviewBrush = (() => {
       event.preventDefault(); event.stopPropagation();
       if (event.pointerId===pointer) {
         sample(event,true); releasePointer();
-        if (strokes.at(-1)?.shape==='circle' && !strokes.at(-1).radius) strokes.pop();
+        const last=strokes.at(-1);
+        if (last.shape!=='freehand') {
+          const [start,end]=last.points;
+          if (!end || start[0]===end[0] || start[1]===end[1]) strokes.pop();
+        }
         changed();
       }
     });
@@ -113,15 +149,17 @@ window.reviewBrush = (() => {
       if (event.pointerId===pointer) { releasePointer(); strokes.pop(); changed(); }
     });
     canvas.addEventListener('lostpointercapture',event => {
-      if (event.pointerId===pointer) { pointer=null; changed(); }
+      if (event.pointerId===pointer) { pointer=null; strokes.pop(); changed(); }
     });
     for (const type of ['click','dblclick','contextmenu','wheel']) canvas.addEventListener(type,event => {
       event.preventDefault(); event.stopPropagation();
     },{passive:false});
-    $('brush-undo').addEventListener('click',() => { releasePointer(); strokes.pop(); changed(); });
+    $('brush-undo').addEventListener('click',undoStroke);
     $('brush-clear').addEventListener('click',() => { clear(); changed(); });
     $('brush-save').addEventListener('click',save);
-    new ResizeObserver(scheduleDraw).observe(canvas);
+    const observer=new ResizeObserver(scheduleDraw);
+    observer.observe(canvas);
+    observer.observe($('viewport-preview'));
     return {
       get active() { return active; },
       get hasInk() { return !!strokes.length; },
@@ -135,7 +173,7 @@ window.reviewBrush = (() => {
         return {space:'normalized-viewport',widthUnit:'fraction-of-shorter-side',origin:'top-left',
           viewport:{...origin},strokes:strokes.map(s=>({...s,points:s.points.map(p=>p.slice())}))};
       },
-      clear,
+      clear, undoStroke,
       close() { setActive(false); },
     };
   }

@@ -143,6 +143,7 @@ window.reviewSource = (() => {
   }
 
   function prepare(html, session, runtime) {
+    if (window.prepareSandPreview) html = window.prepareSandPreview(html);
     html = localizeParamReports(html);
     // Our single-file Cocos packer resolves its embedded resource map against a
     // directory. An about:srcdoc URL has no directory, so use the injected base.

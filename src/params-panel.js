@@ -10,7 +10,7 @@ window.createReviewParamPanel = ({current, visible, request, queue, restart}) =>
   const label = field => String(field.label || field.path);
   function schedule() {
     clearTimeout(timer);
-    if (visible() && el('game-params').open) timer = setTimeout(read, 80);
+    if (visible() && current()?.ready) timer = setTimeout(read, 80);
   }
   function reset(keepSearch) {
     clearTimeout(timer);
@@ -21,6 +21,8 @@ window.createReviewParamPanel = ({current, visible, request, queue, restart}) =>
     limit = 50;
     if (!keepSearch) search.value = '';
     fields.replaceChildren();
+    el('params-filter').hidden = true;
+    el('params-actions').hidden = true;
     el('params-more').hidden = true;
     el('params-count').textContent = '0 项';
     el('params-refresh').disabled = true;
@@ -42,9 +44,16 @@ window.createReviewParamPanel = ({current, visible, request, queue, restart}) =>
         return true;
       });
       values = Object.assign(Object.create(null), value?.values);
-      for (const b of buttons) b.disabled = !report.some(editable);
+      const writable = report.some(editable);
+      const compact = window.reviewPackage.edition==='lite' && report.length<=5;
+      el('params-filter').hidden = !report.length || compact;
+      if(compact)search.value='';
+      el('params-actions').hidden = !writable;
+      for (const b of buttons) b.disabled = !writable;
+      el('params-defaults').disabled = !report.some(f => editable(f) && Object.hasOwn(f,'default'));
       el('params-count').textContent = report.length + ' 项';
-      status.textContent = report.length ? '调整后可在当前试玩中查看效果。' : '当前试玩未报告可调参数。可进入玩法画面后重新读取。';
+      status.textContent = !report.length ? '当前试玩未报告可调参数。请进入游戏后点「重新读取」。若仍为空，需在试玩中接入游戏参数。'
+        : writable ? '调整后可在试玩中查看效果。' : '当前试玩只提供了只读参数。';
       render();
     } catch (e) {
       if (current() === s && stamp === serial) status.textContent = e.message;
@@ -80,7 +89,7 @@ window.createReviewParamPanel = ({current, visible, request, queue, restart}) =>
     const matches = report.filter(f => [label(f), f.path, f.group].some(v => String(v || '').toLocaleLowerCase().includes(query)));
     const groups = new Map();
     for (const field of matches) {
-      const name = String(field.group || '游戏参数');
+      const name = String(field.group || '常规');
       if (!groups.has(name)) groups.set(name, {name, order:Infinity, rows:[]});
       const group = groups.get(name);
       group.order = Math.min(group.order, numberOrder(field.groupOrder));
@@ -100,16 +109,22 @@ window.createReviewParamPanel = ({current, visible, request, queue, restart}) =>
         row.dataset.path = field.path;
         row.title = field.path;
         const value = Object.hasOwn(values, field.path) ? values[field.path] : field.default;
-        row.append(window.createReviewParamField(field, value, (next, kind) => change(field, next, kind)));
-        if (editable(field) && Object.hasOwn(field, 'default')) {
-          const footer = document.createElement('footer'), button = document.createElement('button');
+        const canEdit = editable(field);
+        row.append(window.createReviewParamField(canEdit ? field : {...field, readonly:true}, value,
+          (next, kind) => change(field, next, kind)));
+        if (!canEdit) {
+          const badge = document.createElement('small');
+          badge.className = 'param-readonly';
+          badge.textContent = '只读';
+          row.append(badge);
+        } else if (Object.hasOwn(field, 'default')) {
+          const button = document.createElement('button');
           button.type = 'button';
           button.className = 'param-default';
           button.textContent = '恢复默认';
           button.setAttribute('aria-label', '恢复默认 · ' + label(field));
           button.onclick = () => change(field, field.default, 'change', true);
-          footer.append(button);
-          row.append(footer);
+          row.append(button);
         }
         frag.append(row);
         count++;
@@ -171,6 +186,5 @@ window.createReviewParamPanel = ({current, visible, request, queue, restart}) =>
     } catch (e) { if (current() === s) status.textContent = e.message; }
   };
   el('params-refresh').onclick = schedule;
-  el('game-params').ontoggle = schedule;
   return {reset, schedule};
 };

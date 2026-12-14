@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <!-- REVIEW_VERSION -->
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <title>试玩工作台 · 精简版</title>
+  <!-- REVIEW_STYLES -->
+</head>
+<body class="lite" data-workspace="params">
+  <header class="masthead">
+    <div class="brand">
+      {{SHARED:brand}}
+      <h1>试玩工作台</h1><span class="edition">精简版</span>
+    </div>
+    <div class="header-actions">
+      <button id="import-button" type="button">导入试玩</button>
+      <input id="file-input" type="file" accept=".html,.htm,.zip,text/html,application/zip" hidden>
+      <button id="export-game" type="button" class="accent" aria-label="导出当前试玩 HTML" disabled>导出试玩 HTML</button>
+      <button id="theme-button" type="button" aria-label="切换工作台配色" aria-expanded="false" aria-controls="theme-menu" title="工作台配色"><span>配色</span></button>
+      <button id="skill-guide-button" type="button" aria-label="使用指南" aria-controls="skill-guide" title="使用指南"></button>
+    </div>
+  </header>
+  {{SHARED:palette}}
+  <main>
+    <section class="workspace" aria-label="试玩工作区">
+      <section class="panel stage" id="stage-panel">
+        {{SHARED:viewport}}
+        <div id="stage-well" class="stage-well">
+          <div id="stage-empty" class="empty-state">
+            {{SHARED:art}}
+            <strong>拖入试玩文件</strong>
+            <p>支持单文件 HTML 和 ZIP 压缩包</p>
+            <button id="stage-import" class="accent" type="button">选择本地文件</button>
+            <button id="try-example" class="text-button" type="button">打开示例试玩</button>
+          </div>
+          <div id="viewport-preview">
+            <div id="frame-wrap" hidden></div>
+            <div id="viewport-handles" aria-label="拖动画布边缘或四角调整尺寸"></div>
+          </div>
+        </div>
+        <div class="stage-controls">
+          <div class="session-status"><i id="status-dot"></i><span id="status-label" role="status">等待导入</span></div>
+          <button id="pause-button" type="button" disabled>
+            <span class="control-icon" aria-hidden="true">Ⅱ</span>
+            <span id="pause-label">暂停</span>
+          </button>
+        </div>
+      </section>
+      <div class="splitter" data-split="second" role="separator" tabindex="0"></div>
+      <div class="lite-settings">
+        <nav class="work-tabs" aria-label="编辑工具">
+          <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="true">游戏参数</button>
+          <button type="button" data-work="assets" aria-controls="assets-pane" aria-pressed="false">换皮资产</button>
+        </nav>
+        <aside class="panel inspector" id="inspector-panel">
+          {{SHARED:settings}}
+        </aside>
+      </div>
+    </section>
+  </main>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="skill-guide" aria-labelledby="skill-guide-title">
+    <header>
+      <h2 id="skill-guide-title">快速上手</h2>
+      <form method="dialog"><button type="submit" autofocus>关闭</button></form>
+    </header>
+    <section>
+      <h3>1　导入试玩</h3>
+      <p>拖入 HTML 或 ZIP。第一次使用也可以在空白画布中打开示例，试着把「每次领取」改成 5。</p>
+    </section>
+    <section>
+      <h3>2　调整并预览</h3>
+      <p>在「游戏参数」调整试玩开放的数值或文字。若没有可调项，进入游戏后点「重新读取」。</p>
+      <p>在「换皮资产」为图片或音频选择替换文件，保持格式和图片尺寸一致，再点「应用」。应用会重新启动试玩。</p>
+    </section>
+    <section>
+      <h3>3　保存结果</h3>
+      <p>点「导出试玩 HTML」下载新文件。原文件不会被覆盖，关闭页面后未导出的修改会丢失。</p>
+    </section>
+  </dialog>
+  {{SHARED:dialogs}}
+  <!-- REVIEW_SCRIPTS -->
+</body>
+</html>

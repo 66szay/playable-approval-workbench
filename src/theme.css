@@ -1,0 +1,70 @@
+/* Palette tokens also paint the miniature editors in the appearance picker. */
+:root,[data-theme=graphite],[data-theme=iris],[data-theme=lagoon] {
+  color-scheme:dark;
+  --bg:#181a20; --surface:#22242b; --raised:#30323b; --field:#1a1c22; --canvas:#16181e;
+  --text:#f2f4fb; --muted:#a4aabb; --line:#3a3e49; --line-muted:#32353f;
+  --accent:#90baff; --solid:#356bea; --on-solid:#fff;
+  --success:#62d9ad; --warning:#f2b873; --danger:#ff888f; --plum:#caa5ff;
+  --shadow:#0608113d;
+}
+[data-theme=iris] {
+  color-scheme:dark;
+  --bg:#171223; --surface:#28243a; --raised:#39344f; --field:#1f1b30; --canvas:#191529;
+  --text:#f6f2ff; --muted:#b9b2d1; --line:#494360; --line-muted:#3b354f;
+  --accent:#c6abff; --solid:#8153de; --on-solid:white; --plum:#f1a6d3;
+}
+[data-theme=lagoon] {
+  color-scheme:dark;
+  --bg:#0b1c1c; --surface:#152c2d; --raised:#234041; --field:#102324; --canvas:#0c2021;
+  --text:#effafa; --muted:#9abbba; --line:#335253; --line-muted:#294546;
+  --accent:#63e2cd; --solid:#55dcc5; --on-solid:#07312a; --success:#9deaa6;
+}
+[data-theme=paper],[data-theme=apricot],[data-theme=rose] {
+  color-scheme:light;
+  --bg:#e0e3e9; --surface:white; --raised:#f6f7fa; --field:#f2f4f7; --canvas:#eceef3;
+  --text:#202530; --muted:#5e6778; --line:#d6dae3; --line-muted:#e7eaf0;
+  --accent:#215acb; --solid:#2862de; --on-solid:white;
+  --success:#137258; --warning:#985400; --danger:#b33545; --plum:#8053b1;
+  --shadow:#2432521a;
+}
+[data-theme=apricot] {
+  --bg:#e5ded3; --surface:#fffcf6; --raised:#f7f0e4; --field:#f6f0e8; --canvas:#f1eadd;
+  --text:#392a23; --muted:#766150; --line:#dfd3c2; --line-muted:#ede3d5;
+  --accent:#ad4615; --solid:#bc4c13; --on-solid:white;
+}
+[data-theme=rose] {
+  --bg:#e8dce3; --surface:#fffbfd; --raised:#f9eff5; --field:#f7eff3; --canvas:#f2e8ee;
+  --text:#352635; --muted:#745e6f; --line:#e5d3df; --line-muted:#efe2ea;
+  --accent:#ac2868; --solid:#bf326f; --on-solid:white;
+}
+:root,[data-theme] {
+  --tint:color-mix(in srgb,var(--accent) 14%,var(--surface));
+  --hover:color-mix(in srgb,var(--text) 7%,var(--surface));
+  --grid-dot:color-mix(in srgb,var(--muted) 24%,var(--canvas));
+  --panel:var(--surface);
+}
+#game-frame {color-scheme:dark}
+#theme-menu {
+  position:fixed;z-index:30;max-height:calc(100dvh - 70px);overflow:auto;
+  width:min(316px,calc(100vw - 16px));padding:16px;border-radius:14px;
+  background:var(--surface);color:var(--text);border:1px solid var(--line);
+  box-shadow:0 12px 36px var(--shadow),0 2px 8px var(--shadow);
+}
+.theme-heading {display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+#theme-name {font-size:12px;color:var(--muted)}
+#theme-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#theme-grid button {
+  display:grid;gap:7px;min-width:0;padding:5px 5px 7px;background:var(--surface);color:var(--text);
+  border:1px solid var(--line);border-radius:9px;box-shadow:0 1px 3px var(--shadow)
+}
+#theme-grid button:is(:hover,:focus-visible,[aria-pressed=true]) {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#theme-grid .preview {position:relative;display:block;height:48px;border-radius:4px;overflow:hidden;
+  background:linear-gradient(to right,var(--raised) 20%,var(--canvas) 20% 77%,var(--raised) 77%);border:1px solid var(--line)}
+#theme-grid .preview::before {content:"";position:absolute;inset:0 0 auto;height:9px;border-bottom:1px solid var(--line);
+  background:linear-gradient(to right,var(--surface) 76%,var(--solid) 76% 98%,var(--surface) 98%)}
+#theme-grid .preview::after {content:"";position:absolute;inset:17px 35% 6px;border-radius:3px;background:var(--solid);
+  box-shadow:0 0 0 2px var(--canvas),0 0 0 3px var(--accent)}
+#theme-grid .choice {display:flex;align-items:center;justify-content:space-between;padding:0 4px;font-size:12px}
+#theme-grid .choice::before {content:"";width:9px;height:9px;background:var(--solid);border-radius:50%;margin-right:6px}
+#theme-grid .choice::after {content:"";margin-left:auto;width:10px}
+#theme-grid [aria-pressed=true] .choice::after {height:5px;border:solid var(--accent);border-width:0 0 2px 2px;transform:translateY(-2px) rotate(-45deg)}

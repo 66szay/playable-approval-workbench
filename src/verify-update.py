@@ -1,6 +1,6 @@
 """Exercise the bundled updater in a file:// tab using local release responses.
 
-Usage: python verify-update.py path/to/playable-workbench.html
+Usage: python verify-update.py path/to/playable-workbench.html [path/to/playable-workbench-lite.html]
 Requires Playwright for Python and installed Google Chrome.
 """
 import hashlib
@@ -20,18 +20,28 @@ def digest(data):
 def exercise(input_file):
     current = input_file.read_bytes()
     installed = re.search(rb'<meta name="playable-review-version" content="([\d.]+)">', current[:4096])[1].decode()
+    marker = re.search(rb'<meta name="playable-review-edition" content="(full|lite)">', current[:4096])
+    edition = marker[1].decode() if marker else 'full'
+    lite = edition == 'lite'
+    filename = 'playable-workbench-lite.html' if lite else 'playable-workbench.html'
+    channel = 'liteSha256' if lite else 'sha256'
+    other_edition = 'full' if lite else 'lite'
     config = json.loads((Path(__file__).parent / 'release-config.json').read_text(encoding='utf-8'))
     assert installed == config['version']
     major, minor, _ = map(int, installed.split('.'))
     next_version = f'{major}.{minor + 1}.0'
-    build = (f'<!doctype html><meta name="playable-review-version" content="{next_version}">'
-             '<title>Updated workbench fixture</title>').encode()
+    def fixture(variant):
+        return (f'<!doctype html><meta name="playable-review-version" content="{next_version}">'
+                f'<meta name="playable-review-edition" content="{variant}">'
+                '<title>Updated workbench fixture</title>').encode()
+    build = fixture(edition)
+    mismatched = fixture(other_edition)
     repository = 'https://raw.githubusercontent.com/' + config['repository']
     main = repository + '/main/distribution/release.json'
     old = repository + f'/v{installed}/distribution/release.json'
-    html = repository + f'/v{next_version}/distribution/playable-workbench.html'
-    current_release = {'version': installed, 'sha256': digest(current)}
-    next_release = {'version': next_version, 'sha256': digest(build)}
+    html = repository + f'/v{next_version}/distribution/{filename}'
+    current_release = {'version': installed, 'sha256': digest(b'other edition'), channel: digest(current)}
+    next_release = {'version': next_version, 'sha256': digest(fixture('full')), 'liteSha256': digest(fixture('lite'))}
 
     # Chromium disallows native writes below protected OS locations such as Windows AppData/Temp.
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder, sync_playwright() as playwright:
@@ -65,6 +75,7 @@ def exercise(input_file):
         page.route('https://raw.githubusercontent.com/**', serve)
         page.goto(original.as_uri())
         page.locator('#update-button').click()
+        expect(page.locator('.update-meta')).to_contain_text('精简版' if lite else '完整版')
         status = page.locator('#update-status')
         expect(status).to_have_text('当前已是最新版本。')
         assert calls == [main]
@@ -78,16 +89,29 @@ def exercise(input_file):
         responses[main] = {'version': 'vLATEST', 'sha256': ''}
         page.locator('#update-check').click()
         expect(status).to_contain_text('有效的版本号或 SHA-256')
-        responses[main] = {**next_release, 'url':'https://example.invalid/ignored-test.html'}
+        if lite:
+            responses[main] = {'version': next_version, 'sha256': digest(fixture('full'))}
+            page.locator('#update-check').click()
+            expect(status).to_contain_text('缺少精简版 SHA-256')
+            expect(page.locator('#update-download')).to_be_hidden()
+        # A correctly hashed but mislabelled edition must not be downloaded.
+        responses[main] = {**next_release, channel: digest(mismatched)}
+        responses[html] = mismatched
         page.locator('#update-check').click()
         expect(page.locator('#update-button')).to_have_text('更新至 v' + next_version)
         assert html not in calls
+        page.locator('#update-download').click()
+        expect(status).to_contain_text('工作台类型不符')
+        responses[main] = {**next_release, 'url':'https://example.invalid/ignored-test.html'}
+        page.locator('#update-check').click()
+        expect(status).to_contain_text('GitHub 已发布')
         responses[html] = b'changed after publishing'
         page.locator('#update-download').click()
         expect(status).to_contain_text('SHA-256 校验失败')
         responses[html] = build
         with page.expect_download() as wait_download:
             page.locator('#update-download').click()
+        assert wait_download.value.suggested_filename == filename
         downloaded = Path(folder) / 'downloaded-workbench.html'
         wait_download.value.save_as(downloaded)
         assert downloaded.read_bytes() == build
@@ -120,9 +144,12 @@ def exercise(input_file):
         page.reload()
         expect(page).to_have_title('Updated workbench fixture')
         ctx.close()
-        print('PASS: file:// current, no downgrade, offline retry, invalid metadata, tagged download, '
+        print(f'PASS {edition}: file:// current, no downgrade, offline retry, invalid metadata, edition guard, tagged download, '
               'SHA-256 mismatch, picker replacement, original-file protection, GET-only release requests.')
 
 
 if __name__ == '__main__':
-    exercise(Path(sys.argv[1]).resolve())
+    if len(sys.argv) not in (2,3):
+        raise SystemExit(__doc__)
+    for filename in sys.argv[1:]:
+        exercise(Path(filename).resolve())

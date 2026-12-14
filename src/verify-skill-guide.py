@@ -13,6 +13,16 @@ def download(page, control):
     return event.value
 
 
+def claim_reward(page, claim):
+    # A 390px window scrolls away from the sandbox to reach the parameter form.
+    # Let Chrome present the cross-origin frame at its new position before the
+    # real pointer click, or the outer iframe element can receive the click.
+    expect(claim).to_be_visible()
+    page.locator('#game-frame').scroll_into_view_if_needed()
+    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+    claim.click()
+
+
 def run(workbench):
     skill_root = Path(__file__).resolve().parent / 'skills'
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
@@ -43,14 +53,14 @@ def run(workbench):
         page.locator('#file-input').set_input_files(game)
         frame = page.frame_locator('#game-frame')
         claim = frame.get_by_role('button', name='领取补给')
-        claim.click()
+        claim_reward(page, claim)
         expect(frame.locator('#total')).to_have_text('2')
-        page.get_by_role('button', name='换皮资产').click()
+        page.get_by_role('button', name='游戏参数').click()
         amount = page.locator('.param-item[data-path="supply.perClaim"] input[type=number]')
         amount.fill('5')
         amount.press('Tab')
         expect(page.locator('#params-status')).to_contain_text('已应用')
-        claim.click()
+        claim_reward(page, claim)
         expect(frame.locator('#total')).to_have_text('7')
         saved = Path(temp) / 'adjusted.html'
         download(page, page.get_by_role('button', name='导出当前试玩 HTML')).save_as(saved)

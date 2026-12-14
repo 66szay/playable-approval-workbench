@@ -59,7 +59,7 @@ SOFTWARE.
   let selectedIds = new Set(), inspected = new Map(), rangeAnchor = null, treeOrder = [], multiSelect = false;
   let dirtyInputs = false, busy = false, filter = 'review', epoch = 0, timer = 0, toastTimer = 0;
   let captureTimers = new Map(), pending = new Map(), undoStack = [], runtimeCode = '';
-  let brush=null, workbench=null, fileDrop=null, loadTicket=0, importTicket=0;
+  let brush=null, workbench=null, fileDrop=null, loadTicket=0;
   const chartState = () => sessions.find(s => s.id === browseId) || active;
   const toolKeys = {KeyQ:'hand', KeyW:'move', KeyE:'rotate', KeyR:'scale'};
   let transformTool = 'move', gizmo = null, gesture = null;
@@ -128,7 +128,15 @@ SOFTWARE.
     syncGizmo();
   }
   function shortcut(code) {
-    if (!ready || !paused || $('skill-guide').open) return false;
+    if (!ready || document.querySelector('dialog[open]')) return false;
+    if (code === 'Undo') {
+      if (busy) return false;
+      if (brush?.active) { brush.undoStroke(); return true; }
+      if (!undoStack.length || dirtyInputs) return false;
+      editTransform(true);
+      return true;
+    }
+    if (!paused) return false;
     if (code === 'Escape') {
       if (gizmo?.dragging) gizmo.cancel();
       else if ($('brush-button')?.getAttribute('aria-pressed') === 'true') exitBrush();
@@ -308,17 +316,18 @@ SOFTWARE.
     $('note-context').textContent = selected && $('attach-object').checked ? selectedIds.size>1 ? '已选 '+selectedIds.size+' 个对象' : '当前对象' : '当前画面';
     if (ready) setStatus(picking ? '点选中' : paused ? '已暂停' : '运行中',paused ? 'paused' : 'on');
   }
-  function sizeFrame() {
-    const well = $('stage-well'), box = $('frame-wrap'), value = $('aspect-ratio').value;
-    const maxW = Math.max(1,well.clientWidth - (value === 'fit' ? 0 : 16));
-    const maxH = Math.max(1,well.clientHeight - (value === 'fit' ? 0 : 16));
-    const ratio = value === 'portrait' ? 9/16 : value === 'landscape' ? 16/9 : maxW/maxH;
-    const width=Math.max(1,Math.floor(Math.min(maxW,maxH*ratio))) + 'px';
-    const height=Math.max(1,Math.floor(Math.min(maxH,maxW/ratio))) + 'px';
-    if (width===box.style.width && height===box.style.height) return;
-    box.style.width=width; box.style.height=height;
+  let inspectAfterResize = 0;
+  const viewport = window.createReviewViewport(() => {
+    clearTimeout(inspectAfterResize);
+    if (!paused || !selectedId) return;
+    // Bounds measured at the old game resolution can point at a different object.
+    // A change of visual scale alone keeps all of the logical bounds valid.
     showBounds(null);
-  }
+    inspectAfterResize = setTimeout(() => {
+      if (paused && selectedId) post('inspect',{id:selectedId,ids:[...selectedIds]});
+    }, 80);
+  });
+  function sizeFrame() { viewport.render(); }
   function resetModel() {
     if (slide) clearSlide(slide);
     slide = null; worldControls?.update({active:false});
@@ -370,30 +379,7 @@ SOFTWARE.
     $('stage-empty').hidden=true; $('frame-wrap').hidden=false;
     sizeFrame(); fingerprint(bytes,session); addRecord('load',{text:'载入 '+name}); scheduleSave();
   }
-  async function importFile(file) {
-    if (!file) return;
-    const ticket=++importTicket;
-    try {
-      let bytes=new Uint8Array(await file.arrayBuffer()),name=file.name,entry='index.html';
-      if (ticket!==importTicket) return;
-      if(/\.zip$/i.test(name)){
-        const entries=fflate.unzipSync(bytes,{filter:entry=>/\.html?$/i.test(entry.name) && !entry.name.startsWith('__MACOSX/')});
-        const paths=Object.keys(entries);
-        if(!paths.length)throw Error('包内没有 HTML；资源 ZIP 请在「换皮资产」页导入');
-        let selectedPath=paths[0];
-        if(paths.length>1){
-          const dialog=$('zip-entries'),selector=$('zip-entry');
-          selector.replaceChildren(...paths.map(p=>new Option(p,p)));
-          dialog.returnValue='';dialog.showModal();
-          await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
-          if(dialog.returnValue!=='open')return;
-          selectedPath=selector.value;
-        }
-        entry=selectedPath;name=selectedPath.split('/').pop();bytes=entries[selectedPath];
-      }
-      if(ticket===importTicket)await loadSource(bytes,name,'import',{entry});
-    } catch (err) { toast('导入失败 · '+err.message); }
-  }
+  const importFile = window.createPlayableImporter(loadSource,toast);
   function indexTree(list) {
     const first = !nodeList.length;
     nodeList=list.filter(node => node && node.id != null);
@@ -698,6 +684,11 @@ SOFTWARE.
       $('object-name').textContent=multiple ? '已选 '+selectedIds.size+' 个对象' : node.name || '(未命名)';
       $('object-path').textContent=(multiple?'主选 · ':'')+(node.path || node.name || '');
       $('object-components').replaceChildren(...(node.components || []).map(c => element('span','',c)));
+      const canvas = node.kind==='dom' && node.components?.includes('canvas');
+      $('canvas-scope').hidden = multiple || !canvas;
+      if (canvas) $('canvas-scope').textContent = node.hasCanvasLayers
+        ? '已选中整张画布。可在层级中选择沙画区域、输送机或候桶架中的沙桶。'
+        : '已选中整张画布。内部对象需由试玩提供 playableReviewScene 接口才能单独编辑。';
       if (force || previous?.id !== node.id || !dirtyInputs) {
         dirtyInputs=false;
         for (const key of Object.keys(fields)) axes.forEach((axis,i) => {
@@ -1024,7 +1015,10 @@ SOFTWARE.
         }
         break;
       }
-      case 'tree': if (Array.isArray(p.nodes)) indexTree(p.nodes); break;
+      case 'tree':
+        if (p.canvasLayers) $('adapter-label').textContent='DOM + Canvas 2D';
+        if (Array.isArray(p.nodes)) indexTree(p.nodes);
+        break;
       case 'visibilityState': if (Array.isArray(p.rows)) applyVisibilityState(p.rows); break;
       case 'selected':
         if (!busy && (p.id!=null || p.world)) {
@@ -1140,9 +1134,16 @@ SOFTWARE.
       button.addEventListener('click',()=>chooseTool(button.dataset.tool));
     });
     window.addEventListener('keydown',event => {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.metaKey ||
-          event.ctrlKey || event.shiftKey || event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])')) return;
-      if (shortcut(event.code)) { event.preventDefault(); event.stopPropagation(); }
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return;
+      const modified = event.ctrlKey || event.metaKey;
+      const undo = modified && (event.code === 'KeyZ' || event.key?.toLowerCase() === 'z');
+      if (modified && !undo) return;
+      const target = event.target;
+      if (target?.isContentEditable || target?.closest?.('textarea, input:not([type=checkbox],[type=range],[type=color])')) return;
+      if (!undo && target?.closest?.('input,select')) return;
+      if (shortcut(undo ? 'Undo' : event.code) || (undo && ready)) {
+        event.preventDefault(); event.stopPropagation();
+      }
     });
     brush=window.reviewBrush.create({enter:()=>changeMode(true,false),leave:exitBrush,save:annotate,change:syncControls});
     window.addEventListener('message',receive);
@@ -1152,10 +1153,6 @@ SOFTWARE.
     $('file-input').addEventListener('change',e=>{ const file=e.target.files[0]; e.target.value=''; importFile(file); });
     $('pause-button').addEventListener('click',()=>changeMode(!paused,false,!paused));
     $('pick-button').addEventListener('click',()=>changeMode(picking ? paused : true,!picking));
-    $('aspect-ratio').addEventListener('change',() => {
-      sizeFrame();
-      if (paused && selectedId) setTimeout(()=>post('inspect',{id:selectedId}),80);
-    });
     $('refresh-tree').addEventListener('click',()=>post('tree'));
     $('multi-select').addEventListener('click',()=>{multiSelect=!multiSelect;syncControls();});
     $('tree-search').addEventListener('input',renderTree);

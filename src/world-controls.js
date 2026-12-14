@@ -21,25 +21,39 @@ window.createReviewWorldControls = function ({post, toggle, select, selectedId})
     drag = null;
     if (id != null && overlay.hasPointerCapture(id)) overlay.releasePointerCapture(id);
   }
+  let lines = [];
+  function drawGuides() {
+    if (!active) return;
+    const width = overlay.clientWidth, height = overlay.clientHeight;
+    const display = overlay.getBoundingClientRect();
+    if (!width || !height || !display.width || !display.height) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(display.width * dpr)), h = Math.max(1, Math.round(display.height * dpr));
+    if (overlay.width !== w) overlay.width = w;
+    if (overlay.height !== h) overlay.height = h;
+    const ctx = overlay.getContext('2d');
+    ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.strokeStyle = '#ffe5a0';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    for (const [a,b] of lines) { ctx.moveTo(...a); ctx.lineTo(...b); }
+    ctx.stroke();
+  }
+  new ResizeObserver(drawGuides).observe($('viewport-preview'));
   function update(state) {
     active = !!state.active;
     overlay.hidden = $('world-tools').hidden = $('main-preview').hidden = !active;
     $('world-toggle').setAttribute('aria-pressed', String(active));
     if (!active) {
-      stopDrag(); flush(); mainId = null; image.removeAttribute('src'); return;
+      stopDrag(); flush(); mainId = null; lines = []; image.removeAttribute('src'); return;
     }
     mainId = state.id;
     $('edit-main-camera').title = '编辑项目主相机 · ' + state.name;
     if (state.image) image.src = state.image;
-    overlay.width = overlay.clientWidth;
-    overlay.height = overlay.clientHeight;
-    const ctx = overlay.getContext('2d');
-    ctx.strokeStyle = '#ffe5a0';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([5, 3]);
-    ctx.beginPath();
-    for (const [a,b] of state.lines || []) { ctx.moveTo(...a); ctx.lineTo(...b); }
-    ctx.stroke();
+    lines = state.lines || [];
+    drawGuides();
   }
   $('world-toggle').onclick = () => toggle(active ? 'close' : 'open');
   $('edit-main-camera').onclick = () => { if (mainId) select(mainId); };
@@ -65,7 +79,7 @@ window.createReviewWorldControls = function ({post, toggle, select, selectedId})
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < drag.threshold) return;
     drag.moved = true;
-    const h = Math.max(1, overlay.clientHeight);
+    const h = Math.max(1, overlay.getBoundingClientRect().height);
     if (dx || dy) queue(drag.action, dx/h, dy/h);
     drag.x = e.clientX; drag.y = e.clientY;
   }
@@ -87,7 +101,7 @@ window.createReviewWorldControls = function ({post, toggle, select, selectedId})
   overlay.oncontextmenu = e => e.preventDefault();
   overlay.addEventListener('wheel', e => {
     e.preventDefault();
-    queue('zoom', 0, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? overlay.clientHeight : 1) * 0.0015);
+    queue('zoom', 0, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? overlay.getBoundingClientRect().height : 1) * 0.0015);
   }, {passive:false});
   return {update, sync(enabled, busy) {
     $('world-toggle').disabled = !enabled || busy;

@@ -4,18 +4,20 @@
     <meta charset="utf-8" />
     <!-- REVIEW_VERSION -->
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <title>试玩工作台</title>
     <!-- REVIEW_STYLES -->
   </head>
   <body data-workspace="review">
     <header class="masthead">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <i></i>
-          <i></i>
-          <i></i>
-        </span>
+<!-- shared:brand -->
+        <svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32">
+          <path fill="currentColor" opacity=".46" d="M3 14a3 3 0 0 1 1.6-2.65l15-7.7A2.4 2.4 0 0 1 23 5.8v4.7L3 21Z"/>
+          <path fill="currentColor" d="M3 21 23 10.5l5.5 3.1c1.9 1 1.9 3.7 0 4.7L7.3 29.4A2.95 2.95 0 0 1 3 26.8Z"/>
+          <path d="m10 17.2 7 1-7 3.8Z" fill="var(--surface)"/>
+        </svg>
+<!-- /shared:brand -->
         <h1>试玩工作台</h1>
       </div>
       <div class="session-status">
@@ -25,19 +27,26 @@
       <nav class="work-tabs" aria-label="工作区">
         <button data-work="review" aria-pressed="true">对象审阅</button>
         <button data-work="materials" aria-pressed="false">材质调节台</button>
+        <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="false">游戏参数</button>
         <button type="button" data-work="assets" aria-pressed="false">换皮资产</button>
       </nav>
       <div class="header-actions">
-        <button id="import-button" type="button" title="打开本机的单文件试玩或含单文件试玩的 ZIP">导入 HTML / ZIP</button>
+        <button id="theme-button" type="button" aria-haspopup="true" aria-controls="theme-menu" aria-expanded="false" title="工作台配色" aria-label="切换工作台配色"><span>配色</span></button>
+        <button id="import-button" type="button" title="打开本机的单文件试玩或含单文件试玩的 ZIP">导入<span class="file-types"> HTML / ZIP</span></button>
         <input id="file-input" type="file" accept=".html,.htm,.zip,text/html,application/zip" hidden="" />
         <button type="button" id="export-game" class="accent-quiet" aria-label="导出当前试玩 HTML">导出<span class="export-current">当前</span>试玩 HTML</button>
         <button id="export-button" class="accent" type="button" title="导出审阅记录中选中的会话">
           导出审阅 JSON
-          <span aria-hidden="true">↓</span>
         </button>
-        <button id="skill-guide-button" type="button" aria-haspopup="dialog" aria-controls="skill-guide">使用指南</button>
+        <button id="skill-guide-button" type="button" aria-haspopup="dialog" aria-controls="skill-guide" title="使用指南" aria-label="使用指南"><span class="sr-only">使用指南</span></button>
       </div>
     </header>
+<!-- shared:palette -->
+    <section id="theme-menu" hidden aria-label="工作台配色">
+      <div class="theme-heading"><h2>工作台配色</h2><span id="theme-name"></span></div>
+      <div id="theme-grid" role="group" aria-label="选择配色"></div>
+    </section>
+<!-- /shared:palette -->
     <main>
       <section class="workspace" aria-label="试玩工作区">
         <aside class="panel hierarchy" id="hierarchy-panel">
@@ -67,20 +76,32 @@
         </aside>
         <div class="splitter" data-split="first" role="separator" tabindex="0"></div>
         <section class="panel stage" id="stage-panel">
+<!-- shared:viewport -->
           <div class="panel-title stage-title">
             <div class="file-heading">
               <span class="file-glyph" aria-hidden="true"></span>
               <h2 id="file-name">试玩视口</h2>
             </div>
-            <label class="ratio-label">
-              <span class="sr-only">视口比例</span>
-              <select id="aspect-ratio">
-                <option value="portrait">竖屏 9∶16</option>
-                <option value="landscape">横屏 16∶9</option>
-                <option value="fit">铺满视口</option>
-              </select>
-            </label>
+            <div class="viewport-controls">
+              <label class="ratio-label">
+                <span class="sr-only">视口比例</span>
+                <select id="aspect-ratio">
+                  <option value="portrait">竖屏 9∶16</option>
+                  <option value="landscape">横屏 16∶9</option>
+                  <option value="fit">铺满视口</option>
+                  <option value="custom">自定义尺寸</option>
+                </select>
+              </label>
+              <form id="viewport-size" aria-label="自定义游戏画布尺寸" hidden>
+                <label>宽 <input id="viewport-width" type="number" min="1" max="8192" step="1" required aria-label="画布宽度（像素）"></label>
+                <span aria-hidden="true">×</span>
+                <label>高 <input id="viewport-height" type="number" min="1" max="8192" step="1" required aria-label="画布高度（像素）"></label>
+                <span>px</span>
+                <output id="viewport-scale" aria-label="预览缩放比例"></output>
+              </form>
+            </div>
           </div>
+<!-- /shared:viewport -->
           <div class="stage-edit-tools">
             <button id="world-toggle" type="button" aria-pressed="false" title="暂停并从独立视角观察 Cocos 关卡" disabled="">
               编辑器相机
@@ -109,10 +130,14 @@
               </button>
               <label>
                 形状
-                <select id="brush-shape">
+                <select id="brush-shape" title="从一个角拖到对角。按住 Shift 可画正圆或正方形。">
                   <option value="freehand">自由画笔</option>
                   <option value="circle">圆形</option>
+                  <option value="rect">方形</option>
                 </select>
+              </label>
+              <label id="brush-proportions" hidden="" title="锁定宽高为 1:1，也可按住 Shift 绘制">
+                <input type="checkbox" id="brush-equal" />等比
               </label>
               <label>
                 颜色
@@ -127,7 +152,7 @@
                   <option value="12">12 px</option>
                 </select>
               </label>
-              <button id="brush-undo" type="button" disabled="">撤销一笔</button>
+              <button id="brush-undo" type="button" title="撤销最近一笔 · Ctrl+Z / ⌘Z" aria-keyshortcuts="Control+z Meta+z" disabled="">撤销一笔</button>
               <button id="brush-clear" type="button" disabled="">清空</button>
               <button id="brush-save" class="accent-quiet" type="button" disabled="">记录画笔</button>
             </div>
@@ -144,14 +169,35 @@
               <button type="button" id="world-reset">重置视角</button>
             </div>
             <div id="stage-empty" class="empty-state">
-              <strong>导入试玩开始审阅</strong>
-              <p>将单文件 HTML 或 ZIP 拖到工作区，或选择本地文件。</p>
-              <button id="stage-import" type="button" class="accent-quiet">选择本地文件</button>
+<!-- shared:art -->
+              <svg class="drop-art" viewBox="0 0 178 116" fill="none" aria-hidden="true">
+                <g transform="rotate(-13 79 54)">
+                  <rect x="26" y="20" width="96" height="70" rx="10" fill="var(--tint)" stroke="var(--accent)" stroke-opacity=".55" />
+                  <path d="M34 32h28M34 38h12" stroke="var(--accent)" stroke-linecap="round" opacity=".6"/>
+                </g>
+                <g transform="rotate(7 95 58)">
+                  <rect x="41" y="23" width="108" height="72" rx="8" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/>
+                  <path d="M42 38h106" stroke="var(--line)"/>
+                  <path d="M50 31h.2m5.8 0h.2m5.8 0h.2" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+                  <rect x="50" y="45" width="90" height="43" rx="4" fill="var(--tint)"/>
+                  <path d="M75 72q1-17 10-17h20q9 0 10 17c1 10-6 10-11 3l-2-2H88l-2 2c-5 7-12 7-11-3Z" fill="var(--solid)"/>
+                  <path d="M82 65h8m-4-4v8" stroke="var(--on-solid)" stroke-linecap="round" stroke-width="2.2"/>
+                  <path d="M102 67h.1m4-4h.1" stroke="var(--on-solid)" stroke-linecap="round" stroke-width="3.6"/>
+                </g>
+                <path d="m129 80 25 13-11 2-4 11Z" stroke="var(--canvas)" stroke-linejoin="round" stroke-width="2" fill="var(--accent)"/>
+              </svg>
+<!-- /shared:art -->
+              <strong>拖入试玩文件</strong>
+              <p>支持单文件 HTML 和 ZIP 压缩包</p>
+              <button id="stage-import" type="button" class="accent">选择本地文件</button>
             </div>
-            <div id="frame-wrap" hidden="">
-              <div id="selection-box" hidden=""><span id="selection-label"></span></div>
-              <canvas id="world-overlay" aria-label="编辑器相机视口，单击选中对象，Ctrl/⌘ 单击增减对象，拖动环绕或平移，滚轮缩放" hidden=""></canvas>
-              <canvas id="brush-layer" aria-label="试玩画笔图层" hidden=""></canvas>
+            <div id="viewport-preview">
+              <div id="frame-wrap" hidden="">
+                <div id="selection-box" hidden=""><span id="selection-label"></span></div>
+                <canvas id="world-overlay" aria-label="编辑器相机视口，单击选中对象，Ctrl/⌘ 单击增减对象，拖动环绕或平移，滚轮缩放" hidden=""></canvas>
+                <canvas id="brush-layer" aria-label="试玩画笔图层" hidden=""></canvas>
+              </div>
+              <div id="viewport-handles" aria-label="拖动画布边缘或四角调整尺寸"></div>
             </div>
             <div id="main-preview" hidden="">
               <button type="button" id="edit-main-camera" title="在对象检查器中编辑项目主相机">
@@ -196,15 +242,17 @@
               <button id="clear-selection" class="text-button" type="button" disabled="">取消选中</button>
             </div>
             <div id="inspect-empty" class="empty-state">
-              <span class="object-symbol" aria-hidden="true">◇</span>
+              <span class="object-symbol" aria-hidden="true"></span>
               <strong>选择对象</strong>
-              <p>点击层级或暂停后的编辑器画面可选中对象。Ctrl/⌘ 点选可增减，Shift 可在层级中连续选择。</p>
+              <p>在左侧层级或用「点选对象」选择画面中的对象。</p>
+              <p class="hint-keys"><kbd>Ctrl</kbd> 多选 <kbd>Shift</kbd> 连选</p>
             </div>
             <div id="inspect-content" hidden="">
               <div class="inspection-body">
                 <h3 id="object-name"></h3>
                 <p id="object-path" class="object-path"></p>
                 <div id="object-components" class="components"></div>
+                <p class="quiet" id="canvas-scope" hidden></p>
                 <button id="edit-object-material" type="button" class="accent-quiet" hidden="">编辑对象材质</button>
                 <form id="transform-form">
                   <div class="section-title">
@@ -217,7 +265,7 @@
                   <div id="transform-fields"></div>
                   <div class="edit-actions">
                     <button id="apply-transform" class="accent-quiet" type="submit">应用变换</button>
-                    <button id="undo-transform" type="button" disabled="">撤销</button>
+                    <button id="undo-transform" type="button" title="撤销上次编辑 · Ctrl+Z / ⌘Z" aria-keyshortcuts="Control+z Meta+z" disabled="">撤销</button>
                   </div>
                   <p id="transform-status" class="quiet" aria-live="polite"></p>
                 </form>
@@ -288,6 +336,28 @@
               <input id="mat-file" type="file" accept=".json" hidden="" />
             </div>
           </section>
+<!-- shared:settings -->
+          <section id="params-pane" class="tool-pane" aria-labelledby="params-title" hidden>
+            <div class="panel-title">
+              <h2 id="params-title">游戏参数 <span id="params-count" class="count">0 项</span></h2>
+              <button type="button" id="params-refresh" class="text-button" disabled>重新读取</button>
+            </div>
+            <div class="param-panel">
+              <p id="params-status" role="status">导入试玩后，在这里调整游戏数值和文案。</p>
+              <label class="search" id="params-filter" hidden>
+                <span class="search-icon" aria-hidden="true"></span>
+                <input type="search" id="params-search" placeholder="搜索名称、分组或路径" aria-label="搜索游戏参数" />
+              </label>
+              <div class="param-actions" id="params-actions" hidden>
+                <button type="button" id="params-import" disabled>导入方案</button>
+                <button type="button" id="params-export" disabled>导出方案</button>
+                <button type="button" id="params-defaults" disabled>全部恢复默认</button>
+                <input type="file" id="params-file" accept=".json,application/json" hidden />
+              </div>
+              <div id="params-fields"></div>
+              <button type="button" id="params-more" hidden>显示更多参数</button>
+            </div>
+          </section>
           <section id="assets-pane" hidden="">
             <div class="resource-title">
               <h2>换皮资产</h2>
@@ -311,24 +381,6 @@
               <p id="asset-status" role="status"></p>
             </div>
             <div class="resource-groups">
-              <details id="game-params" open>
-                <summary>游戏参数<span id="params-count">0 项</span></summary>
-                <div class="param-panel">
-                  <div class="param-tools">
-                    <input type="search" id="params-search" placeholder="搜索名称、分组或路径" aria-label="搜索游戏参数" />
-                    <button type="button" id="params-refresh" disabled>重新读取</button>
-                  </div>
-                  <p id="params-status" role="status">请先导入试玩</p>
-                  <div class="param-actions">
-                    <button type="button" id="params-import" disabled>导入方案</button>
-                    <button type="button" id="params-export" disabled>导出方案</button>
-                    <button type="button" id="params-defaults" disabled>全部恢复默认</button>
-                    <input type="file" id="params-file" accept=".json,application/json" hidden />
-                  </div>
-                  <div id="params-fields"></div>
-                  <button type="button" id="params-more" hidden>显示更多参数</button>
-                </div>
-              </details>
               <details id="group-model">
                 <summary>
                   模型
@@ -354,6 +406,7 @@
               </details>
             </div>
           </section>
+<!-- /shared:settings -->
         </aside>
       </section>
       <div class="splitter" data-split="journal" role="separator" tabindex="0"></div>
@@ -388,11 +441,12 @@
       </header>
       <section>
         <h3>第一次审阅试玩</h3>
-        <p>从「导入 HTML / ZIP」打开单文件试玩。运行到目标画面，点「暂停」，选中对象或用画笔圈出位置。写下问题，点「记录批注」，再点「导出审阅 JSON」。</p>
+        <p>拖入单文件试玩或 ZIP。用视口右上角的「自定义尺寸」输入宽高，或拖动画布边缘和四角。点「暂停」后可选中对象，写下问题并记录批注，最后点「导出审阅 JSON」。</p>
+        <p>画笔的圆形和方形从左上角拖到右下角。按住 Shift 或勾选「等比」可画正圆和正方形。Ctrl+Z 或 ⌘Z 可撤销最近一笔，退出画笔后可撤销对象变换、显隐和镜头调整。</p>
       </section>
       <section>
         <h3>练习调整参数</h3>
-        <p><a download="supply.html" href="data:text/html;base64,{{PRACTICE_HTML}}">下载补给练习试玩</a>，关闭指南后导入。在「换皮资产 → 游戏参数」把「每次领取」从 2 改为 5，点「导出当前试玩 HTML」。独立打开导出的文件，第一次点「领取补给」应得到 5。</p>
+        <p><a download="supply.html" href="data:text/html;base64,{{PRACTICE_HTML}}">下载补给练习试玩</a>，关闭指南后导入。点顶部「游戏参数」，将「每次领取」从 2 改为 5，再点「导出当前试玩 HTML」。独立打开导出的文件，第一次点「领取补给」应得到 5。</p>
       </section>
       <section>
         <h3>交给 Agent 操作</h3>
@@ -405,6 +459,7 @@
         </dl>
       </section>
     </dialog>
+<!-- shared:dialogs -->
     <dialog id="media-view">
       <form method="dialog"><button aria-label="关闭预览">关闭</button></form>
       <div id="media-content"></div>
@@ -421,6 +476,7 @@
         </div>
       </form>
     </dialog>
+<!-- /shared:dialogs -->
     <!-- REVIEW_SCRIPTS -->
   </body>
 </html>

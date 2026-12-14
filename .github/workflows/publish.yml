@@ -1,0 +1,40 @@
+name: Publish workbench release
+on:
+  push:
+    branches: [main]
+    paths: [distribution/release.json]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: startsWith(github.event.head_commit.message, 'release: v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check requested version and both downloadable files
+        run: |
+          set -euo pipefail
+          tag="v$(jq -er '.version' distribution/release.json)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git log -1 --format=%s)" = "release: $tag"
+          node src/pack.cjs "$RUNNER_TEMP/playable-workbench.html"
+          node src/pack.cjs --lite "$RUNNER_TEMP/playable-workbench-lite.html"
+          for file in playable-workbench.html playable-workbench-lite.html; do
+            cmp "$RUNNER_TEMP/$file" "distribution/$file"
+          done
+          node src/make-release.cjs distribution/playable-workbench.html "$RUNNER_TEMP/release.json" distribution/playable-workbench-lite.html
+          cmp "$RUNNER_TEMP/release.json" distribution/release.json
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          git log -1 --format=%b > "$RUNNER_TEMP/notes.md"
+      - name: Publish tag and release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "试玩工作台 $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest \
+            distribution/playable-workbench-lite.html distribution/playable-workbench.html \
+            distribution/skills/playable-review-workbench.zip distribution/skills/playable-parameter-shell.zip \
+            distribution/release.json

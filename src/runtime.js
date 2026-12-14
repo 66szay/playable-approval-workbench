@@ -14,12 +14,18 @@
   const nextFrame = window.requestAnimationFrame.bind(window);
   const cancelFrame = window.cancelAnimationFrame.bind(window);
   const later = window.setTimeout.bind(window);
-  const cancelLater = window.clearTimeout.bind(window);
   const repeat = window.setInterval.bind(window);
   const startedAt = realTime();
-  let paused = false, picking = false, pausedAt = 0, pausedDuration = 0;
+  let paused = false, picking = false;
   let frame = 0, adapter = null, adapterName = 'dom', selected = null;
-  const gameTime = () => (paused ? pausedAt : realTime()) - pausedDuration;
+  const {gameTime,rafs,nextFrameId,setPaused,holdAnimations} = installPlayableClock({
+    onPause(value) { paused=value; adapter?.pause?.(value); },
+    onBegin() { drawBatch=0; },
+    onEnd() {
+      if (adapterName!=='cocos') recordFrame(glSeen ? drawBatch : null);
+      drawBatch=null;
+    }
+  });
   const elapsed = () => Math.max(0, Math.round(gameTime() - startedAt));
   const send = (type, payload) => sendParent({channel, session, type, payload}, '*');
   const params = installReviewParams({}, () => send('paramsChanged',{}));
@@ -48,21 +54,6 @@
     }
   }
   const clip = (s, limit = 160) => String(s ?? '').slice(0, limit);
-
-  // Game countdowns use both monotonic timestamps and calendar timestamps.
-  // Only the imported frame receives this clock. Explicit dates, parsing,
-  // subclass construction and native Date instance methods keep their semantics.
-  try { Object.defineProperty(performance, 'now', {value: gameTime, configurable: true}); } catch {}
-  const NativeDate = window.Date;
-  const epochOffset = NativeDate.now() - realTime();
-  const virtualDateNow = () => Math.floor(epochOffset + gameTime());
-  const GameDate = new Proxy(NativeDate, {
-    apply: target => new target(virtualDateNow()).toString(),
-    construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [virtualDateNow()], newTarget)
-  });
-  NativeDate.now = virtualDateNow;
-  NativeDate.prototype.constructor = GameDate;
-  window.Date = GameDate;
 
   // Bound both the wire rate and the size/depth of untrusted event payloads.
   let eventTokens = 24, refillAt = realTime();
@@ -177,154 +168,6 @@
     send('metrics', metrics());
   }
 
-  const rafs = new Map(), timers = new Map();
-  let nextId = 0x40000000, armedFrame = null;
-  function scheduleFrame() {
-    if (!paused && armedFrame === null && rafs.size) armedFrame = nextFrame(runFrame);
-  }
-  function runFrame(stamp) {
-    armedFrame = null;
-    if (paused) return;
-    const batch = Array.from(rafs.keys());
-    drawBatch = 0;
-    for (const id of batch) {
-      const fn = rafs.get(id);
-      if (!fn) continue;
-      rafs.delete(id);
-      try { fn.call(window, stamp - pausedDuration); }
-      catch (error) { if (window.reportError) window.reportError(error); else later(() => { throw error; }); }
-    }
-    if (adapterName !== 'cocos') recordFrame(glSeen ? drawBatch : null);
-    drawBatch = null;
-    scheduleFrame();
-  }
-  window.requestAnimationFrame = function (fn) {
-    if (typeof fn !== 'function') throw new TypeError('requestAnimationFrame expects a function');
-    const id = nextId++;
-    rafs.set(id, fn);
-    scheduleFrame();
-    return id;
-  };
-  window.cancelAnimationFrame = function (id) {
-    if (!rafs.delete(Number(id))) cancelFrame(id);
-    if (!rafs.size && armedFrame !== null) {
-      cancelFrame(armedFrame);
-      armedFrame = null;
-    }
-  };
-  function armTimer(timer) {
-    timer.due = realTime() + timer.left;
-    timer.handle = later(() => {
-      if (timer.repeating) { timer.left = timer.delay; armTimer(timer); }
-      else timers.delete(timer.id);
-      if (typeof timer.fn === 'function') timer.fn.apply(window, timer.args);
-      else (0, eval)(timer.fn); // Same global scope as a native string timer.
-    }, timer.left);
-  }
-  function addTimer(fn, delay, args, repeating) {
-    const id = nextId++;
-    delay = Math.max(0, Number(delay) | 0);
-    const timer = {id, fn: typeof fn === 'function' ? fn : String(fn), delay, left: delay, repeating, args, handle: null};
-    timers.set(id, timer);
-    if (!paused) armTimer(timer);
-    return id;
-  }
-  function clearTimer(id) {
-    const timer = timers.get(Number(id));
-    if (timer) { cancelLater(timer.handle); timers.delete(timer.id); }
-    else cancelLater(id);
-  }
-  window.setTimeout = (fn, ms, ...args) => addTimer(fn, ms, args, false);
-  window.setInterval = (fn, ms, ...args) => addTimer(fn, ms, args, true);
-  window.clearTimeout = window.clearInterval = clearTimer;
-
-  const heldAnimations = new Set(), heldMedia = new Set();
-  const contexts = new Set(), heldContexts = new Set(), suspendOperations = new WeakMap();
-  function holdAudio(ctx) {
-    if (ctx.state !== 'running' || suspendOperations.has(ctx)) return;
-    heldContexts.add(ctx);
-    const work = ctx.suspend().catch(() => heldContexts.delete(ctx)).finally(() => suspendOperations.delete(ctx));
-    suspendOperations.set(ctx, work);
-  }
-  function watchAudio(ctx) {
-    const ref = typeof WeakRef === 'function' ? new WeakRef(ctx) : {deref: () => ctx};
-    contexts.add(ref);
-    ctx.addEventListener('statechange', () => {
-      if (ctx.state === 'closed') { contexts.delete(ref); heldContexts.delete(ctx); }
-      else if (paused) holdAudio(ctx);
-    });
-    if (paused) holdAudio(ctx);
-  }
-  // Only track realtime contexts. An OfflineAudioContext may be an asset
-  // decoder and has different suspend semantics.
-  const audioConstructors = new Map();
-  for (const name of ['AudioContext', 'webkitAudioContext']) {
-    const Original = window[name];
-    if (typeof Original !== 'function' || !Original.prototype.suspend || !Original.prototype.resume) continue;
-    try {
-      if (!audioConstructors.has(Original)) {
-        const Wrapped = new Proxy(Original, {construct(target, args, newTarget) {
-          const context = Reflect.construct(target, args, newTarget);
-          watchAudio(context);
-          return context;
-        }});
-        audioConstructors.set(Original, Wrapped);
-      }
-      window[name] = audioConstructors.get(Original);
-    } catch {}
-  }
-  function holdMedia(element) {
-    if (element instanceof HTMLMediaElement && !element.paused && !element.ended) {
-      heldMedia.add(element);
-      element.pause();
-    }
-  }
-  function holdAnimations() {
-    for (const animation of document.getAnimations?.() || []) {
-      if (animation.playState !== 'running') continue;
-      heldAnimations.add(animation);
-      animation.pause();
-    }
-  }
-  document.addEventListener('play', e => { if (paused) holdMedia(e.target); }, true);
-  function setPaused(value) {
-    if (value === paused) return;
-    const now = realTime();
-    if (value) {
-      pausedAt = now;
-      paused = true;
-      if (armedFrame !== null) cancelFrame(armedFrame);
-      armedFrame = null;
-      for (const t of timers.values()) {
-        cancelLater(t.handle);
-        t.left = Math.max(0, t.due - now);
-      }
-      adapter?.pause?.(true);
-      holdAnimations();
-      document.querySelectorAll('video,audio').forEach(holdMedia);
-      for (const ref of contexts) {
-        const ctx = ref.deref();
-        if (ctx) holdAudio(ctx); else contexts.delete(ref);
-      }
-    } else {
-      pausedDuration += now - pausedAt;
-      paused = false;
-      for (const t of timers.values()) armTimer(t);
-      scheduleFrame();
-      for (const a of heldAnimations) if (a.playState === 'paused') a.play();
-      for (const m of heldMedia) if (m.isConnected && m.paused) m.play().catch(() => {});
-      heldAnimations.clear(); heldMedia.clear();
-      for (const ctx of heldContexts) {
-        // A rapid resume may arrive before the browser finishes suspending.
-        Promise.resolve(suspendOperations.get(ctx)).then(() => {
-          if (paused || !heldContexts.delete(ctx) || ctx.state !== 'suspended') return;
-          return ctx.resume();
-        }).catch(() => {});
-      }
-      adapter?.pause?.(false);
-    }
-  }
-
   const maxNodes = 10000, domIds = new WeakMap(), domIndex = new Map(), edits = new WeakMap();
   const hiddenTags = new Set(['SCRIPT', 'STYLE', 'META', 'LINK', 'TEMPLATE', 'NOSCRIPT', 'BASE', 'TITLE']);
   let nodeSerial = 0;
@@ -335,10 +178,13 @@
     return id;
   }
   function label(el) {
+    const layer = window.reviewSandLayers?.describe(el);
+    if (layer) return layer.name;
     const tag = el.localName || el.tagName;
     if (el.id) return clip(tag + '#' + el.id, 160);
     const cls = Array.from(el.classList || []).slice(0, 2);
-    return clip(tag + (cls.length ? '.' + cls.join('.') : ''), 160);
+    const title = el.getAttribute('aria-label') || el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('data-id');
+    return clip(tag + (cls.length ? '.' + cls.join('.') : '') + (title ? ' · '+title : ''), 160);
   }
   function segment(el, index) {
     return el.id || el === document.body ? label(el) : label(el) + ':nth-of-type(' + index + ')';
@@ -356,7 +202,10 @@
     }
     return clip(parts.join('/'), 1024);
   }
-  function componentNames(el) { return [el.localName]; }
+  function componentNames(el) {
+    const layer = window.reviewSandLayers?.describe(el);
+    return layer ? [el.localName,layer.kind,'Canvas 2D'] : [el.localName];
+  }
   const displayEdits = new WeakMap();
   function domVisibility(el, cache = new WeakMap()) {
     if (cache.has(el)) return cache.get(el);
@@ -528,6 +377,7 @@
     return {id, name: label(el), path: domPath(el), components: componentNames(el), scripts:window.reviewDOMScripts(el), ...value,
       ...visibilityFields(domVisibility(el)),
       materialTarget:el.tagName==='CANVAS',
+      hasCanvasLayers:el.tagName==='CANVAS' && !!window.reviewSandLayers,
       kind:'dom', gizmo:domGizmo(el, rect, value), bounds: {x: rect.x, y: rect.y, w: rect.width, h: rect.height}};
   }
   const customVisibilityEdits = new Map();
@@ -579,7 +429,11 @@
   }
   function writeTransform(id, changes, batch = false) {
     if (adapter) adapter.transform(id, changes, batch);
-    else transformDom(domIndex.get(id), changes);
+    else {
+      const el = domIndex.get(id);
+      transformDom(el, changes);
+      window.reviewSandLayers?.changed(el, batch);
+    }
   }
   function transformSelection(entries) {
     const prepared = entries.map(({id, ...changes}) => {
@@ -606,7 +460,7 @@
         try { writeTransform(item.id, item.before, true); } catch { /* Continue restoring other objects. */ }
       }
       throw error;
-    } finally { adapter?.redraw?.(); }
+    } finally { (adapter || window.reviewSandLayers)?.redraw?.(); }
   }
   function notifyPick(id, event, world = false) {
     if (typeof id === 'string') selected = id;
@@ -617,7 +471,8 @@
     let id;
     if (adapter) id = adapter.pick(x, y);
     else {
-      const el = document.elementFromPoint(x, y);
+      let el = document.elementFromPoint(x, y);
+      if (window.reviewSandLayers) el=window.reviewSandLayers.pick(el,x,y);
       if (el && document.body?.contains(el)) id = idFor(el);
     }
     notifyPick(id, event);
@@ -662,10 +517,13 @@
   window.addEventListener('blur', releaseInputs);
   function intercept(event) {
     if (paused && event.type === 'keydown' && event.isTrusted && !event.repeat && !event.isComposing &&
-        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
-        !event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])') &&
-        ['KeyQ','KeyW','KeyE','KeyR','Escape'].includes(event.code)) {
-      send('toolShortcut', {code:event.code});
+        !event.altKey && !event.shiftKey && !event.target?.isContentEditable &&
+        !event.target?.closest?.('input,textarea,select')) {
+      if (event.ctrlKey || event.metaKey) {
+        if (event.code === 'KeyZ' || event.key?.toLowerCase() === 'z') send('toolShortcut', {code:'Undo'});
+      } else if (['KeyQ','KeyW','KeyE','KeyR','Escape'].includes(event.code)) {
+        send('toolShortcut', {code:event.code});
+      }
     }
     if (event.type === 'pointerdown') swallowClick = paused || picking;
     if (paused || picking || (swallowClick && ['pointerup', 'mouseup', 'touchend', 'click'].includes(event.type))) {
@@ -712,12 +570,32 @@
     if (paused) adapter?.pause?.(false);
     adapter = candidate;
     adapterName = name;
+    observeDom();
     customVisibilityEdits.clear();
     if (paused) adapter?.pause?.(true);
     selected = null;
     send('inspection', {node: null});
     ready();
     return true;
+  }
+  // Many HTML games construct their hit targets after asynchronous resource loading.
+  // Ignore text and style churn from score counters and animation loops.
+  let pendingTree = false;
+  function publishTree() {
+    pendingTree = false;
+    send('tree', {nodes:treeNodes(), canvasLayers:!adapter && !!window.reviewSandLayers});
+  }
+  const domObserver = new MutationObserver(records => {
+    if (pendingTree || adapter) return;
+    const relevant = el => el.nodeType===1 && !hiddenTags.has(el.tagName.toUpperCase());
+    if (!records.some(r=>Array.prototype.some.call(r.addedNodes,relevant) || Array.prototype.some.call(r.removedNodes,relevant))) return;
+    pendingTree = true;
+    later(()=>{ if (pendingTree && !adapter) publishTree(); },250);
+  });
+  function observeDom() {
+    domObserver.disconnect();
+    pendingTree = false;
+    if (!adapter && document.body) domObserver.observe(document.body,{childList:true,subtree:true});
   }
   const commands = new Set(['params','material','worldCamera','cameraLens','mode', 'tree', 'inspect', 'transform', 'visibility', 'visibilityState', 'context', 'clearSelection']);
   let pendingResize=null;
@@ -771,7 +649,7 @@
         case 'material': {
           let value;
           const native=hasMaterialAPI(),materials=p.layer==='shader' || !native?shaderMaterials:projectMaterials;
-          const redrawFrom=nextId;
+          const redrawFrom=nextFrameId();
           switch(p.action) {
             case 'sceneModels': {
               const meshes=new Map();
@@ -809,6 +687,7 @@
           if (!(paused || picking) && (p.paused === true || p.picking === true)) releaseInputs();
           if (typeof p.picking === 'boolean') picking = p.picking;
           if (typeof p.paused === 'boolean') setPaused(p.paused);
+          if (pendingTree && (paused || picking)) publishTree();
           send('mode', {paused, picking, frame, elapsedMs: elapsed()});
           if (paused && p.openWorld && adapterName === 'cocos') {
             adapter.worldCommand({action:'open', optional:true});
@@ -817,7 +696,7 @@
           publishMetrics();
           break;
         case 'tree':
-          send('tree', {nodes: treeNodes()});
+          publishTree();
           break;
         case 'visibilityState': {
           const read = visibilityReader(), rows = [];
@@ -836,7 +715,11 @@
           if (adapter) {
             adapter.setVisible(p.id, value);
             if (adapterName === 'custom') { customVisibilityEdits.set(p.id, value); adapter.redraw?.(); }
-          } else setDomVisible(domIndex.get(p.id), value);
+          } else {
+            const el = domIndex.get(p.id);
+            setDomVisible(el, value);
+            window.reviewSandLayers?.changed(el, false);
+          }
           const node = inspect(p.id), after = visibilityFields(node);
           if (!after || after.localVisible !== value) throw Error('对象未接受显隐修改');
           send('visibility', {requestId: p.requestId, node, before, after, metrics: metrics(), paused});
@@ -873,7 +756,9 @@
     } catch (error) { send('error', {message: clip(error.message, 400), requestId: p.requestId}); }
   }, true);
   ready();
-  document.addEventListener('DOMContentLoaded', () => { if (!discoverAdapter()) ready(); }, {once: true});
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!discoverAdapter()) { observeDom(); ready(); }
+  }, {once: true});
   repeat(() => {
     discoverAdapter();
     if (paused) holdAnimations();

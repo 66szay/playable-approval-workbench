@@ -18,10 +18,11 @@ window.showResourceCards=function(w,term,handlers){
     if(image){const img=el('img');img.alt=a.name;img.loading='lazy';img.onload=()=>sub.textContent=img.naturalWidth+'×'+img.naturalHeight+' · '+size;img.src=url;thumb.append(img);}
     else thumb.textContent='♫';
     const actions=el('div','asset-actions');
-    if(image)actions.append(btn('复制',()=>handlers.copy(a)));
+    const lite=window.reviewPackage.edition==='lite';
+    if(image && !lite)actions.append(btn('复制',()=>handlers.copy(a)));
     actions.append(btn('替换',()=>handlers.replace(a)));
-    if(image)actions.append(btn('粘贴',()=>handlers.paste(a)));
-    actions.append(btn('导出',()=>handlers.save(a)));
+    if(image && !lite)actions.append(btn('粘贴',()=>handlers.paste(a)));
+    if(!lite)actions.append(btn('导出',()=>handlers.save(a)));
     if(w.staged.has(a.i))actions.append(btn('恢复',()=>handlers.restore(a)));
     row.append(thumb,meta,actions);return row;
   }
@@ -32,6 +33,7 @@ window.showResourceCards=function(w,term,handlers){
     const render=()=>{if(group.open)host.replaceChildren(...filtered.filter(a=>a.mime.startsWith('image/')===img).map(card));};
     group.ontoggle=render;render();
   }
+  if(window.reviewPackage.edition==='lite')return;
   const group=$('group-model');group.querySelector('summary span').textContent=handlers.models.length+' 个';
   const query=$('model-search').value.trim().toLowerCase();
   const visible=handlers.models.filter(m=>m.name.toLowerCase().includes(query)||m.users?.some(u=>u.path.toLowerCase().includes(query)));

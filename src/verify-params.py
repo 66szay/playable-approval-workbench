@@ -51,7 +51,13 @@ def run(path):
         page.goto(path.as_uri())
         expect(page.locator('#stage-empty')).to_be_visible()
         assert page.locator('#game-frame').count() == 0
-        page.locator('[data-work=assets]').click()
+        params = page.locator('[data-work=params]')
+        assets = page.locator('[data-work=assets]')
+        params.click()
+        expect(page.locator('#params-pane')).to_be_visible()
+        expect(page.locator('#assets-pane')).to_be_hidden()
+        expect(page.locator('#params-refresh')).to_be_disabled()
+        expect(page.locator('#assets-pane #params-fields')).to_have_count(0)
         for live in [True,False]:
             page.locator('#file-input').set_input_files({'name':'probe.html','mimeType':'text/html','buffer':playable(live)})
             speed = page.locator('.param-item[data-path="game.speed"]')
@@ -66,6 +72,14 @@ def run(path):
                 expect(frame(page).locator('#score')).to_have_text('0')
             game = frame(page)
             assert (before == game.evaluate('runID')) == live
+            token = game.evaluate('runID')
+            assets.click()
+            expect(page.locator('#params-pane')).to_be_hidden()
+            expect(page.locator('#assets-pane')).to_be_visible()
+            params.click()
+            expect(page.locator('#params-pane')).to_be_visible()
+            expect(speed.locator('input[type=number]')).to_have_value('7')
+            assert frame(page).evaluate('runID') == token
             game.locator('#advance').click()
             expect(game.locator('#score')).to_have_text('9' if live else '7')
             with page.expect_download() as info:
@@ -99,9 +113,12 @@ def run(path):
         page.locator('#file-input').set_input_files({'name':'plain.html','mimeType':'text/html','buffer':b'<html><p>Static</p></html>'})
         expect(page.locator('#params-status')).to_contain_text('未报告')
         expect(page.locator('#params-fields')).to_be_empty()
+        expect(page.locator('#params-filter')).to_be_hidden()
+        expect(page.locator('#params-actions')).to_be_hidden()
+        expect(page.locator('#params-refresh')).to_be_enabled()
         assert not errors, errors
         browser.close()
-        print('PASS: blank start, live and startup-only parameters, offline export and reimport, defaults, profiles, read-only fields and source switching')
+        print('PASS: independent parameter and asset panes, same game session, live and startup-only edits, offline export and reimport, defaults, profiles, read-only fields and source switching')
 
 
 if __name__ == '__main__':

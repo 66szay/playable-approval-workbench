@@ -24,7 +24,7 @@ def run(workbench, game, output, profile, channel):
         page = context.new_page()
         page.set_default_timeout(30000)
         page.goto(workbench.resolve().as_uri())
-        page.locator("[data-work=assets]").click()
+        page.locator("[data-work=params]").click()
         page.locator("#file-input").set_input_files(game.resolve())
         try:
             page.wait_for_function("() => !document.querySelector('#params-export').disabled")

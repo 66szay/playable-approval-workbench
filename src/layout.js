@@ -3,7 +3,8 @@
   const workspace = document.querySelector('.workspace');
   const dividers = [...main.querySelectorAll('[data-split]')];
   const stacked = matchMedia('(max-width:860px)');
-  const storageKey = 'playable-review-panel-sizes-v1';
+  const lite = window.reviewPackage.edition==='lite';
+  const storageKey = lite ? 'playable-review-lite-sizes-v1' : 'playable-review-panel-sizes-v1';
   let preferences = {};
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -35,6 +36,15 @@
   function render() {
     const [first, second, last] = dividers;
     const height = window.innerHeight;
+    if (lite) {
+      const width=workspace.clientWidth;
+      if (stacked.matches) {
+        describe(first,bounds('stage-height',305,Math.max(680,height),height*.57),'试玩视口高度','stage-panel','horizontal',1);
+      } else {
+        describe(first,bounds('inspector-width',290,width-345,clamp(width*.30,345,490)),'编辑区宽度','inspector-panel','vertical',-1);
+      }
+      return;
+    }
     if (stacked.matches) {
       const stage = bounds('stage-height', 320, Math.max(680, height), height * .64);
       const tree = bounds('tree-height', 150, Math.max(480, height), 245);
@@ -63,7 +73,7 @@
   function resize(divider, value) {
     const size = panels[divider.dataset.split];
     // Keep the opposite desktop sidebar stationary when starting from a constrained window.
-    if (size.orientation === 'vertical') {
+    if (!lite && size.orientation === 'vertical') {
       const other = panels[divider.dataset.split === 'first' ? 'second' : 'first'];
       if (other.value !== Math.round(other.requested)) preferences[other.key] = other.value;
     }

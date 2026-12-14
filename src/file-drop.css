@@ -1,8 +1,8 @@
 .workspace { position:relative; }
-.workspace.file-dragging { outline:2px dashed var(--accent, #a6d8b9); outline-offset:-2px; }
+.workspace.file-dragging { outline:2px dashed var(--accent); outline-offset:-2px; }
 #file-drop-hint {
   position:absolute; z-index:8; top:14px; left:50%; transform:translateX(-50%);
-  padding:8px 16px; border:1px solid #86ae9d; border-radius:6px;
-  color:#e6fff0; background:#213d31; font-size:13px; font-weight:600;
+  padding:8px 16px; border:1px solid var(--accent); border-radius:6px;
+  color:var(--accent); background:var(--tint); font-size:13px; font-weight:600;
   pointer-events:none; white-space:nowrap;
 }

@@ -9,7 +9,10 @@
   const repository = release.repository;
   const source = 'https://raw.githubusercontent.com/' + repository + '/';
   const manifestPath = '/distribution/release.json';
-  const filename = 'playable-workbench.html';
+  const edition = window.reviewPackage.edition || 'full';
+  if (edition !== 'lite' && edition !== 'full') return;
+  const lite = edition === 'lite';
+  const filename = lite ? 'playable-workbench-lite.html' : 'playable-workbench.html';
   const localFilename = location.protocol === 'file:' ? decodeURIComponent(location.pathname.split('/').pop()) : '';
   const canReplace = localFilename && window.isSecureContext && typeof window.showOpenFilePicker === 'function';
 
@@ -24,9 +27,9 @@
   dialog.setAttribute('aria-labelledby', 'update-title');
   dialog.innerHTML = [
     '<header><h2 id="update-title">工作台版本更新</h2><button type="button" id="update-close">关闭</button></header>',
-    '<p class="update-meta">本地版本 <strong id="update-current"></strong> · <a target="_blank" rel="noopener noreferrer">GitHub 发布页</a></p>',
+    '<p class="update-meta">本地' + (lite ? '精简版' : '完整版') + ' <strong id="update-current"></strong> · <a target="_blank" rel="noopener noreferrer">GitHub 发布页</a></p>',
     '<p id="update-status" role="status"></p>',
-    '<p class="update-hint" hidden>打开新版或刷新前，请先导出要保留的审阅记录和试玩修改。</p>',
+    '<p class="update-hint" hidden>打开新版或刷新前，请先导出要保留的' + (lite ? '' : '审阅记录和') + '试玩修改。</p>',
     '<div class="update-actions"><button type="button" id="update-check">检查更新</button>',
     '<button type="button" id="update-download" class="accent" hidden>下载新版 HTML</button>',
     '<button type="button" id="update-replace" hidden>替换本地工作台</button></div>'
@@ -78,13 +81,20 @@
       clearTimeout(timeout);
     }
   }
+  const validDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   async function readManifest(ref) {
     const manifest = await fetchRelease(ref, manifestPath, false);
     if (!manifest || typeof manifest.version !== 'string' || !stableVersion.test(manifest.version) ||
-        typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256)) {
+        !validDigest(manifest.sha256)) {
       throw new Error('GitHub 发行清单缺少有效的版本号或 SHA-256。');
     }
-    return {version:manifest.version, sha256:manifest.sha256};
+    // A pre-Lite release can still be compared, but its full hash must never
+    // authorize a Lite download or replacement.
+    if (lite && !validDigest(manifest.liteSha256)) {
+      if (manifest.version !== installed && !newer(manifest.version)) return {version:manifest.version};
+      throw new Error('GitHub 发行清单缺少精简版 SHA-256，请稍后再检查更新。');
+    }
+    return {version:manifest.version, sha256:lite ? manifest.liteSha256 : manifest.sha256};
   }
   async function sha256(bytes) {
     if (!globalThis.crypto?.subtle) throw new Error('浏览器缺少 SHA-256 校验功能，可使用发布页下载。');
@@ -98,6 +108,9 @@
     const header = new TextDecoder().decode(bytes.slice(0, 4096));
     if (!header.includes('<meta name="playable-review-version" content="' + latest.version + '">')) {
       throw new Error('下载文件的工作台版本标记与发行清单不符。');
+    }
+    if (!header.includes('<meta name="playable-review-edition" content="' + edition + '">')) {
+      throw new Error('下载文件与当前工作台类型不符，已停止更新。');
     }
     return bytes;
   }

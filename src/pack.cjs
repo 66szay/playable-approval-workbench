@@ -29,11 +29,11 @@ const {version, repository} = JSON.parse(read('release-config.json'));
 if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) throw Error('无效的工作台版本');
 const edition=lite?'lite':'full';
 const material = lite ? [] : ['shader-uniforms.js', 'material-driver.js'];
-const runtime = [...material, 'params-runtime.js','game-clock.js', ...(lite ? ['lite-runtime.js'] :
+const runtime = [...material, 'params-runtime.js','game-clock.js', ...(lite ? ['capture.js','lite-runtime.js'] :
   ['dom-script-info.js', 'world-camera.js', 'cocos-adapter.js', 'capture.js', 'runtime.js'])];
 const modules = [...material, 'params-runtime.js', ...(!lite?['sand-preview.js']:[]), 'source.js', 'shell-media.js', 'asset-workspace.js', 'shell-ui.js',
   'param-fields.js', 'params-panel.js', 'workbench.js', 'import-playable.js',
-  ...(!lite?['hierarchy-icons.js', 'gizmo.js', 'brush.js', 'world-controls.js']:[]),
+  'brush.js', ...(lite?['lite-review.js']:['hierarchy-icons.js', 'gizmo.js', 'world-controls.js']),
   'file-drop.js', 'layout.js', 'viewport.js', lite?'lite.js':'editor.js', 'update.js', 'theme.js'];
 const styles = ['theme.css', 'editor.css', ...(!lite?['gizmo.css']:[]), 'shell.css', 'file-drop.css', 'viewport.css', 'update.css', 'studio.css', ...(lite?['lite.css']:[])];
 const data = {
@@ -48,7 +48,7 @@ const practice = Buffer.from(read('skills/playable-parameter-shell/assets/supply
 const script = [lite?read('editor.js').split('*/')[0]+'*/':'',zip, parser, config, ...modules.map(read)].join('\n;\n').replace('{{PRACTICE_HTML}}',practice);
 
 const editor=read('editor.html');
-let html=lite ? read('lite.html').replace(/\{\{SHARED:(\w+)\}\}/g,(_,name)=>{
+let html=lite ? read('lite.html').replace(/\{\{SHARED:([\w-]+)\}\}/g,(_,name)=>{
   const part=editor.split('<!-- shared:'+name+' -->')[1]?.split('<!-- /shared:'+name+' -->');
   if(part?.length!==2)throw Error('缺少共用区块 '+name);
   return part[0].trim();

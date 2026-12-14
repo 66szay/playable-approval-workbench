@@ -1,4 +1,4 @@
-// This host has no object inspector, event journal, screenshots or metric collection.
+// The lite host collects only annotations deliberately made by the reviewer.
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
@@ -28,8 +28,9 @@
       post(type,{...data,requestId});
     });
   }
+  const review=window.createLiteReview({uid,toast,request,pause:()=>post('mode',{paused:true})});
   const workbench=window.reviewWorkbench({request,toast,reload:(html,name,existing)=>open(html,name,existing)});
-  function setPlayback(stopped) {
+  function setPlayback(stopped,ms) {
     paused=stopped;
     $('status-label').textContent=paused?'已暂停':'运行中';
     $('status-dot').dataset.state=paused?'paused':'on';
@@ -37,10 +38,17 @@
     $('pause-button').firstElementChild.textContent=paused?'▶':'Ⅱ';
     $('pause-label').textContent=paused?'继续':'暂停';
     iframe.inert=paused;
+    review.playback(paused,ms);
   }
-  function open(html,name,existing) {
+  let loadTicket=0;
+  async function open(html,name,existing) {
     if(!/<[a-z][\s\S]*>/i.test(html))throw Error('请选择包含 HTML 标记的单文件试玩');
     const id=uid(),doc=window.reviewSource.prepare(html,id,runtime);
+    const reload=!!existing?.workspace;
+    if(!review.beforeLoad(reload))return;
+    const ticket=++loadTicket;
+    await review.settle();
+    if(ticket!==loadTicket)return;
     for(const req of pending.values()) {
       clearTimeout(req.timeout);
       req.reject(Error('已切换试玩'));
@@ -49,6 +57,7 @@
     drop.reset();
     iframe?.remove();
     session=id;
+    review.open(id,name,html,reload);
     workbench.open(html,name,existing);
     $('file-name').textContent=name;
     $('file-name').title=name;
@@ -66,10 +75,10 @@
     iframe.setAttribute('sandbox','allow-scripts allow-pointer-lock');
     iframe.setAttribute('allow','autoplay');
     iframe.srcdoc=doc;
-    $('frame-wrap').append(iframe);
+    $('frame-wrap').insertBefore(iframe,$('brush-layer'));
   }
   const importFile=window.createPlayableImporter((bytes,name,kind,existing)=>{
-    open(new TextDecoder().decode(bytes),name,existing);
+    return open(new TextDecoder().decode(bytes),name,existing);
   },toast);
   const drop=window.mountReviewFileDrop(importFile,toast);
   window.addEventListener('message',event=>{
@@ -79,8 +88,9 @@
     switch(m.type) {
       case 'fileDropPort': drop.connect(event.ports[0]);break;
       case 'ready': setPlayback(false);workbench.ready('dom');break;
-      case 'mode': setPlayback(!!p.paused);break;
+      case 'mode': setPlayback(!!p.paused,p.elapsedMs);break;
       case 'paramsChanged': workbench.paramsChanged();break;
+      case 'capture':
       case 'params':
       case 'error': {
         const req=pending.get(p.requestId);
@@ -103,7 +113,10 @@
     const game=Uint8Array.from(atob('{{PRACTICE_HTML}}'),c=>c.charCodeAt(0));
     importFile(new File([game],'补给练习.html',{type:'text/html'}));
   };
-  $('pause-button').onclick=()=>post('mode',{paused:!paused});
+  $('pause-button').onclick=()=>{
+    if(paused)review.close();
+    post('mode',{paused:!paused});
+  };
   $('group-image').open=true;
   new ResizeObserver(viewport.render).observe($('stage-well'));
 })();

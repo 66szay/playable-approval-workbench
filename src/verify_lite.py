@@ -11,15 +11,16 @@ from pathlib import Path
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from review_test_support import WORKBENCH, live_frame, native_drop
+from review_test_support import WORKBENCH, live_frame, native_drop, read_export
+from verify_brush import drag
 
 
 LITE = WORKBENCH.with_name('playable-workbench-lite.html')
 SUPPLY = Path(__file__).resolve().parent / 'skills/playable-parameter-shell/assets/supply.html'
 REVIEW_KEY = 'playable-review.workspace.v1'
 ADVANCED = ('#hierarchy-panel', '#review-pane', '#materials-pane', '#journal-panel', '.metrics',
-            '#brush-button', '#world-toggle', '#world-overlay', '#pick-button', '#export-button',
-            '#copy-summary', '#note-text', '[data-work=review]', '[data-work=materials]', '[data-tool]')
+            '#world-toggle', '#world-overlay', '#pick-button', '#copy-summary',
+            '[data-work=review]', '[data-work=materials]', '[data-tool]')
 
 
 def badge(rgb):
@@ -60,7 +61,8 @@ def check_ui(page, pane):
         settings = page.locator('.lite-settings').bounding_box()
         assert min(stage['width'], settings['width']) > page.viewport_size['width'] * .95, (stage, settings)
         assert settings['y'] >= stage['y'] + stage['height'] - 1, (stage, settings)
-    for selector in ('#import-button', '#export-game', '#theme-button', '#aspect-ratio', '#pause-button'):
+    for selector in ('#import-button', '#export-game', '#theme-button', '#aspect-ratio', '#pause-button',
+                     '#brush-button', '#export-button'):
         control = page.locator(selector)
         expect(control).to_be_visible()
         box = control.bounding_box()
@@ -85,6 +87,61 @@ def click_collect(page):
 def claim(page, total):
     click_collect(page)
     expect(page.frame_locator('#game-frame').locator('#total')).to_have_text(str(total))
+
+
+def verify_annotations(page, out):
+    brush = page.locator('#brush-button')
+    note = page.locator('#note-text')
+    layer, shape = page.locator('#brush-layer'), page.locator('#brush-shape')
+    undo = page.locator('#brush-undo')
+    expect(note).to_be_hidden()
+    expect(page.locator('#pause-label')).to_have_text('暂停')
+    brush.click()
+    expect(page.locator('#pause-label')).to_have_text('继续')
+    expect(layer).to_be_visible()
+    expect(note).to_be_visible()
+    expect(page.locator('#add-note')).to_be_visible()
+    shape.select_option('rect')
+    drag(page, layer, (.20,.52), (.80,.65))
+    expect(undo).to_be_enabled()
+    page.keyboard.press('Control+z')
+    expect(undo).to_be_disabled()
+    expect(page.locator('#brush-save')).to_be_disabled()
+    drag(page, layer, (.30,.55), (.70,.63))
+    note.fill('按钮可以再大一些')
+    screen(page, out, 'lite-brush')
+    page.locator('#brush-save').click()
+    expect(note).to_have_value('')
+    expect(undo).to_be_disabled()
+    note.fill('补给数值建议改为五')
+    page.locator('#add-note').click()
+    expect(note).to_have_value('')
+    # The third annotation is still on the canvas when the user exports.
+    shape.select_option('circle')
+    drag(page, layer, (.37,.42), (.63,.54))
+    expect(undo).to_be_enabled()
+    note.fill('领取数字需要醒目些')
+    data = read_export(page)
+    assert data['schemaVersion'] == 1
+    session = next(s for s in data['sessions'] if s['id'] == data['activeSessionId'])
+    assert session['source']['name'].endswith('supply.html'), session['source']
+    assert not session.get('events') and not session.get('performance')
+    rows = [r for r in session['records'] if r.get('kind') == 'annotation']
+    assert [row['text'] for row in rows] == ['按钮可以再大一些', '补给数值建议改为五', '领取数字需要醒目些']
+    assert not rows[1].get('drawing')
+    for row, kind in [(rows[0],'rect'), (rows[2],'ellipse')]:
+        drawing = row['drawing']
+        assert drawing['space'] == 'normalized-viewport'
+        assert [stroke['shape'] for stroke in drawing['strokes']] == [kind]
+        points = drawing['strokes'][0]['points']
+        assert len(points) == 2 and all(0 <= n <= 1 for xy in points for n in xy)
+    if out:
+        (out/'lite-review.json').write_text(json.dumps(data, ensure_ascii=False, indent=2)+'\n',encoding='utf8')
+    if layer.is_visible():
+        brush.click()
+    expect(note).to_be_hidden()
+    return {'schemaVersion':1,'autoPause':True,'ctrlZ':True,'records':len(rows),
+            'drawingWithText':True,'textOnly':True,'pendingInkIncluded':True}
 
 
 def verify(page, html, tmp, out):
@@ -192,6 +249,7 @@ def verify(page, html, tmp, out):
     expect(field).to_have_value('2')
     claim(page, 2)
     check_ui(page, 'params')
+    review = verify_annotations(page, out)
     # Static games must not inherit editable settings from the previous game.
     page.locator('#file-input').set_input_files({
         'name':'plain.html', 'mimeType':'text/html', 'buffer':b'<p>Plain game</p>'
@@ -211,7 +269,7 @@ def verify(page, html, tmp, out):
             'standaloneReplacementPng':True, 'customResolution':[390,844], 'changedTheme':True,
             'layoutWidths':[320,390,768,1024,1440], 'stackedFullWidth':[320,390,768],
             'reviewDraftWritten':False,
-            'emptyParameterState':True, 'previewMessages':messages}
+            'emptyParameterState':True, 'previewMessages':messages, 'review':review}
 
 
 if __name__ == '__main__':

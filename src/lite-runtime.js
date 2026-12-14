@@ -1,4 +1,4 @@
-// Only the parameter bridge and pausable game clock are needed in this sandbox.
+// On-demand pause and redraw, without collecting a scene tree or frame statistics.
 (() => {
   'use strict';
   const session = window.__reviewSession;
@@ -8,7 +8,24 @@
   const channel='playable-review-v1';
   const send=(type,payload={})=>parent.postMessage({channel,session,type,payload},'*');
   const params=installReviewParams({},()=>send('paramsChanged'));
-  const clock=installPlayableClock();
+  let heldDirector=null,resumeDirector=false;
+  const clock=installPlayableClock({onPause(stopped){
+    if(stopped) {
+      const director=window.cc?.director;
+      if(!director?.getScene?.() || !director.tick || !director.pause || !director.resume || !director.isPaused)return;
+      heldDirector=director;
+      resumeDirector=!director.isPaused();
+      if(resumeDirector)director.pause();
+    } else if(heldDirector) {
+      if(resumeDirector)heldDirector.resume();
+      heldDirector=null;
+    }
+  }});
+  const started=clock.gameTime();
+  window.reviewCocos={
+    ready:()=>!!heldDirector,
+    redraw(){if(heldDirector?.isPaused())heldDirector.tick(0);}
+  };
   window.addEventListener('message',async event=>{
     const m=event.data;
     if (!event.isTrusted || event.source!==parent || m?.channel!==channel || m.session!==session) return;
@@ -17,7 +34,7 @@
     try {
       if(m.type==='mode') {
         clock.setPaused(!!p.paused);
-        send('mode',{paused:clock.paused});
+        send('mode',{paused:clock.paused,elapsedMs:Math.max(0,Math.round(clock.gameTime()-started))});
       } else if(m.type==='params') {
         let value;
         if(p.action==='list') value=params.list();

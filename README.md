@@ -6,12 +6,22 @@
 
 | 版本 | 适合的工作 |
 | --- | --- |
-| [下载精简版](https://github.com/66szay/playable-review-workbench/releases/download/v1.2.0/playable-workbench-lite.html) | 大画布预览，右侧只保留游戏参数和换皮资产。支持替换图片或音频、导出试玩 HTML。 |
-| [下载完整版](https://github.com/66szay/playable-review-workbench/releases/download/v1.2.0/playable-workbench.html) | 包含精简版的编辑功能，增加对象审阅、材质调节、画笔批注、审阅记录、性能采样、参数方案和批量换皮。 |
+| [下载精简版](https://github.com/66szay/playable-review-workbench/releases/download/v1.2.1/playable-workbench-lite.html) | 大画布预览、画笔和文字批注、审阅 JSON 导出、游戏参数、图片或音频替换及试玩 HTML 导出。 |
+| [下载完整版](https://github.com/66szay/playable-review-workbench/releases/download/v1.2.1/playable-workbench.html) | 包含精简版的编辑功能，增加对象审阅、材质调节、历史记录面板、性能采样、参数方案和批量换皮。 |
 
 两版均为单文件 HTML，可离线打开。「游戏参数」有独立入口。精简版在空白画布点 **打开示例试玩** 即可练习。把 **每次领取** 改成 5，按 Tab 确认，再点 **领取补给**。修改图片或音频后，在 **换皮资产** 点 **应用**。最后导出试玩 HTML，关闭页面前保存好新文件。
 
-两版都支持拖入单文件 HTML 或 ZIP、暂停继续、自定义画布尺寸和六套配色。精简版不收集审阅事件、性能数据或对象层级。下方的批注、审阅 JSON、材质与方案管理说明适用于完整版。
+两版都支持拖入单文件 HTML 或 ZIP、暂停继续、自定义画布尺寸和六套配色。
+
+### 精简版如何提交审阅反馈
+
+1. 在画布下方点 **画笔批注**，试玩自动暂停。选自由画笔、圆形或方形，也可以只写文字。
+2. 按 Ctrl+Z 或 ⌘Z 撤销一笔。点 **记录画笔和批注** 或 **记录批注** 后可继续标注，点 **完成** 返回编辑区。点 **继续** 恢复试玩。
+3. 在顶部点 **导出审阅 JSON** 保存当前试玩的全部批注。导出会收录尚未点记录的文字和笔迹，重复导出不会重复记入同一条批注。
+
+精简版使用与完整版兼容的审阅 JSON。最多附带最近 12 张可读取的主画布截图，无法截图时仍保存文字和笔迹。批注只在当前页面内存中保留，换文件或关闭页面前请导出。调参、换皮后点 **导出试玩 HTML** 保存游戏，标注不会写入游戏。
+
+精简版不收集操作事件、性能数据或对象层级。以下历史记录面板、对象操作、材质与批量方案管理说明适用于完整版。
 
 ## Agent 技能
 
@@ -137,10 +147,10 @@ node src/pack.cjs --lite distribution/playable-workbench-lite.html
 
 两项技能随工作台源码放在 `src/skills/`。修改技能后重新构建，指南内的 ZIP 和练习 HTML 会一同更新。安装了 Python、Playwright 和 Chrome 的环境可运行 `python src/verify-skill-guide.py distribution/playable-workbench.html`，检查离线下载和练习的导出结果。
 
-维护自己的发行版时，在 `src/release-config.json` 中设置 GitHub 仓库名和新的三段版本号（例如 `1.2.0`），重新构建 HTML，再生成版本清单。
+维护自己的发行版时，在 `src/release-config.json` 中设置 GitHub 仓库名和新的三段版本号（例如 `1.2.1`），重新构建 HTML，再生成版本清单。
 
 ```sh
 node src/make-release.cjs distribution/playable-workbench.html distribution/release.json distribution/playable-workbench-lite.html
 ```
 
-在 `main` 上提交两份 HTML、两份技能 ZIP 和版本清单。发布提交的标题使用 `publish: v1.2.0` 这样的格式，正文写版本说明。仅当版本清单或发布工作流有变化，且提交标题与版本号匹配时，GitHub Actions 才会复核两份 HTML 并创建标签和发行页。旧版工作台从 `main` 读取版本清单，按标签获取 HTML，再核对文件摘要。两版共用版本号，按各自的校验值更新对应文件。
+在 `main` 上提交两份 HTML、两份技能 ZIP 和版本清单。发布提交的标题使用 `publish: v1.2.1` 这样的格式，正文写版本说明。仅当版本清单或发布工作流有变化，且提交标题与版本号匹配时，GitHub Actions 才会复核两份 HTML 并创建标签和发行页。旧版工作台从 `main` 读取版本清单，按标签获取 HTML，再核对文件摘要。两版共用版本号，按各自的校验值更新对应文件。

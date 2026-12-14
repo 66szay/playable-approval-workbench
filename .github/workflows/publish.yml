@@ -2,12 +2,13 @@ name: Publish workbench release
 on:
   push:
     branches: [main]
-    paths: [distribution/release.json]
+    paths: [distribution/release.json, .github/workflows/publish.yml]
 permissions:
   contents: write
 jobs:
   publish:
-    if: startsWith(github.event.head_commit.message, 'release: v')
+    if: >-
+      startsWith(github.event.head_commit.message, 'publish: v')
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -19,7 +20,7 @@ jobs:
           set -euo pipefail
           tag="v$(jq -er '.version' distribution/release.json)"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$(git log -1 --format=%s)" = "release: $tag"
+          test "$(git log -1 --format=%s)" = "publish: $tag"
           node src/pack.cjs "$RUNNER_TEMP/playable-workbench.html"
           node src/pack.cjs --lite "$RUNNER_TEMP/playable-workbench-lite.html"
           for file in playable-workbench.html playable-workbench-lite.html; do

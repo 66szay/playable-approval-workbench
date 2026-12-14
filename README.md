@@ -143,4 +143,4 @@ node src/pack.cjs --lite distribution/playable-workbench-lite.html
 node src/make-release.cjs distribution/playable-workbench.html distribution/release.json distribution/playable-workbench-lite.html
 ```
 
-在 `main` 上提交两份 HTML、两份技能 ZIP 和版本清单。发布提交的标题使用 `release: v1.2.0` 这样的格式，正文写版本说明。仅当版本清单有变化，且提交标题与版本号匹配时，GitHub Actions 才会复核两份 HTML 并创建标签和发行页。旧版工作台从 `main` 读取版本清单，按标签获取 HTML，再核对文件摘要。两版共用版本号，按各自的校验值更新对应文件。
+在 `main` 上提交两份 HTML、两份技能 ZIP 和版本清单。发布提交的标题使用 `publish: v1.2.0` 这样的格式，正文写版本说明。仅当版本清单或发布工作流有变化，且提交标题与版本号匹配时，GitHub Actions 才会复核两份 HTML 并创建标签和发行页。旧版工作台从 `main` 读取版本清单，按标签获取 HTML，再核对文件摘要。两版共用版本号，按各自的校验值更新对应文件。

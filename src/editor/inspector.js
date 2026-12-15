@@ -24,8 +24,14 @@ export function createInspector({ state, bridge, canTransformSelection, controls
       outline.style.width = b.w + 'px';
       outline.style.height = b.h + 'px';
       if (outline === box) {
-        $('selection-label').textContent = node.name;
+        const label = $('selection-label');
+        label.textContent = node.name;
         box.hidden = false;
+        // Keep the label inside the logical viewport even on a scaled canvas.
+        label.style.maxWidth = Math.min(200, frame.clientWidth) + 'px';
+        label.style.left = Math.max(-b.x, Math.min(0, frame.clientWidth - b.x - label.offsetWidth)) + 'px';
+        label.style.bottom = b.y < label.offsetHeight ? 'auto' : '100%';
+        label.style.top = b.y < label.offsetHeight ? '100%' : 'auto';
       } else frame.insertBefore(outline, box);
     }
   }

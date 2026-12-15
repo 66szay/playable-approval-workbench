@@ -34,7 +34,7 @@ export function createAnnotations({
     }
     const session = review.active,
       recentEvents = session.events
-        .filter((e) => !recorded || e.elapsedMs <= recorded.ms)
+        .filter((e) => e.supersededBy == null && (!recorded || e.elapsedMs <= recorded.ms))
         .slice(-8)
         .map((e) => ({
           kind: e.kind,

@@ -1,6 +1,7 @@
 import { prologue } from './prologue.js';
 import { createDOMLayout } from './dom-layout.js';
 import { localizeParamReports } from './parameters.js';
+import { prepareRvRewind } from '../runtime/adapters/rv-rewind.js';
 // Prepare an in-memory copy. The selected file and its script order stay intact.
 const virtualBase = 'https://playable.invalid/';
 const manifestBase = "const base = new URL('.', location.href).href;";
@@ -74,6 +75,7 @@ function receivePreviewDrops(session) {
 }
 
 export function prepare(html, session, runtime) {
+  html = prepareRvRewind(html);
   if (window.prepareSandPreview) html = window.prepareSandPreview(html);
   html = localizeParamReports(html);
   // Our single-file Cocos packer resolves its embedded resource map against a

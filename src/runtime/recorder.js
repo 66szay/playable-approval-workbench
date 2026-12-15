@@ -1,6 +1,7 @@
 // Sampling runs on game time, encoding runs asynchronously. At most one regular
 // sample and a final pause sample can be in flight, even with a slow encoder.
 import { trackWebGL, paintRecording } from './recording-surface.js';
+import { createRewind } from './rewind.js';
 
 // Compare against the last highlighted image as well as the last sample. A
 // gradual transition can be significant even if neighbouring frames are close.
@@ -61,6 +62,7 @@ export function createHighlights() {
 }
 
 export function createRecorder({ clock, send, read, repeat }) {
+  const rewind = createRewind({ clock, send });
   let enabled = true,
     serial = 0,
     busy = 0,
@@ -68,7 +70,7 @@ export function createRecorder({ clock, send, read, repeat }) {
     failed = false;
   const gl = trackWebGL(() => enabled && !clock.paused);
   const pool = [];
-  const highlight = createHighlights();
+  let highlight = createHighlights();
   let pendingInput = false,
     thumbnail;
   function samplePixels(canvas) {
@@ -107,6 +109,7 @@ export function createRecorder({ clock, send, read, repeat }) {
       stop,
       viewport: { width: innerWidth, height: innerHeight },
     };
+    rewind.capture(info);
     busy++;
     const canvas =
       pool.pop() ||
@@ -116,14 +119,23 @@ export function createRecorder({ clock, send, read, repeat }) {
       canvas.width = Math.max(1, Math.round(innerWidth * scale));
       canvas.height = Math.max(1, Math.round(innerHeight * scale));
       info.surface = await paintRecording(canvas.getContext('2d'), gl, innerWidth, innerHeight);
+      if (info.generation !== rewind.generation || !enabled) {
+        rewind.discard(info.serial);
+        return;
+      }
       info.highlight = highlight(info, input, () => samplePixels(canvas));
       const blob = canvas.convertToBlob
         ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.78 })
         : await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78));
       if (!blob || blob.size > 300000) throw Error('录制帧不可用');
+      if (info.generation !== rewind.generation || !enabled) {
+        rewind.discard(info.serial);
+        return;
+      }
       send('recordedFrame', { ...info, blob, width: canvas.width, height: canvas.height });
       failed = false;
     } catch {
+      rewind.discard(info.serial);
       if (!failed) send('recordingError', {});
       failed = true;
     } finally {
@@ -137,6 +149,16 @@ export function createRecorder({ clock, send, read, repeat }) {
   }, 60);
   document.addEventListener('DOMContentLoaded', () => capture(), { once: true });
   return {
+    release: ({ first }) => rewind.releaseBefore(first),
+    invalidate: rewind.invalidate,
+    resume: rewind.resume,
+    restore(payload, closeCamera) {
+      const result = rewind.restore(payload, closeCamera);
+      last = -Infinity;
+      pendingInput = false;
+      highlight = createHighlights();
+      return result;
+    },
     sample: () => capture(),
     pause: () => capture(true),
     set({ active }) {

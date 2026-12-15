@@ -29,8 +29,8 @@
   <div class="tl-rail">
     <span id="timeline-start">00:00</span>
     <div class="tl-track">
-      <input id="timeline-seek" type="range" aria-label="录屏时间线，左右键逐帧回溯" step="1" min="0" max="0" value="0" disabled>
-      <div id="timeline-ticks"></div>
+      <input id="timeline-seek" type="range" aria-label="录屏时间线，左右键逐帧，Shift 加左右键跳转关键帧" aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight" step="1" min="0" max="0" value="0" disabled>
+      <div id="timeline-ticks" role="group" aria-label="关键帧标记"></div>
     </div>
     <span id="timeline-end">00:00</span>
   </div>
@@ -39,6 +39,10 @@
       <strong>关键帧</strong>
       <button type="button" id="timeline-pin" title="标记当前录制帧" disabled>＋ 标记</button>
     </div>
-    <div id="timeline-keys" aria-label="重点变化帧，悬停预览或点击回看"></div>
+    <div id="timeline-keys" aria-label="最近两个关键帧，悬停预览或点击回看"></div>
+    <div id="timeline-rewind" hidden>
+      <span id="timeline-restore-status" role="status"></span>
+      <button id="timeline-restore" type="button" aria-describedby="timeline-restore-status">回溯到此帧</button>
+    </div>
   </div>
 </section>

@@ -17,7 +17,7 @@ const bridge = createBridge({
   frame: () => iframe,
   session: () => session,
   timeoutMs: 5000,
-  replies: ['params', 'material', 'capture'],
+  replies: ['params', 'material', 'capture', 'rewind'],
 });
 const { post, request } = bridge;
 let iframe,
@@ -34,6 +34,9 @@ function toast(text) {
 }
 const timeline = createTimeline({
   post,
+  request,
+  toast,
+  matchViewport: viewport.match,
   pause: () => post('mode', { paused: true }),
   beforeMove: () => review.annotate(),
   closeBrush: () => review.close(),

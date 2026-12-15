@@ -28,6 +28,7 @@ const kindLabel = {
   undo: '撤销',
   pause: '暂停',
   resume: '继续',
+  rewind: '回溯',
   error: '错误',
   load: '载入',
 };

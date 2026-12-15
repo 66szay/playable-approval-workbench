@@ -182,6 +182,13 @@ body { font-family: sans-serif; }
   const params = window.playableReviewParams, score = document.getElementById('score');
   let points = params.get('round.initial');
   score.value = points;
+  window.playableReviewRewind = {
+    capture: () => ({ points }),
+    restore(saved) {
+      points = saved.points;
+      score.value = points;
+    }
+  };
   document.getElementById('collect').addEventListener('click', () => {
     points += params.get('reward.points');
     score.value = points;

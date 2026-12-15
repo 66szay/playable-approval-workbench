@@ -26,7 +26,7 @@ def cases(args, out):
     yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
     yield 'update', 'verify-update.py', WORKBENCH, LITE
     for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'shortcuts',
-                 'themes', 'viewport', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key'):
+                 'themes', 'viewport', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key', 'rewind'):
         yield name, f'verify_{name}.py'
     for label, html in [('full', WORKBENCH), ('lite', LITE)]:
         yield f'model-{label}', 'verify_model_preview.py', html, out / f'model-{label}', '--glb', HERE / 'fixtures/triangle.glb'
@@ -35,6 +35,9 @@ def cases(args, out):
             yield f'rv-{name}', f'verify_{name}.py', '--game', args.rv.resolve()
     if args.sand:
         yield 'sand-preview', 'verify_sand_preview.py', '--game', args.sand.resolve()
+    if args.rv_html:
+        for name in ['html_camera', 'rv_rewind']:
+            yield 'rv-' + name, f'verify_{name}.py', '--game', args.rv_html.resolve(), '--out', out / name
 
 
 def run(args, out):
@@ -67,8 +70,9 @@ if __name__ == '__main__':
     parser.add_argument('--jobs', type=int, default=1, help='Number of concurrent Chrome instances')
     parser.add_argument('--rv', type=Path, help='Optional Cocos repair level HTML for camera and picking regressions')
     parser.add_argument('--sand', type=Path, help='Optional R7 sand HTML for custom-scene regressions')
+    parser.add_argument('--rv-html', type=Path, help='Standalone daytime RV HTML v1.1 for rewind and camera tests')
     opts = parser.parse_args()
-    if opts.smoke and (opts.rv or opts.sand):
+    if opts.smoke and (opts.rv or opts.sand or opts.rv_html):
         parser.error('External game checks require the complete suite')
     if not WORKBENCH.is_file() or not LITE.is_file():
         parser.error('Run npm run build first')

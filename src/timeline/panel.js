@@ -1,20 +1,36 @@
-import { $, element } from '../ui/dom.js';
+import { $ } from '../ui/dom.js';
 import { createHistory, timecode } from './history.js';
 import { createScreen } from './screen.js';
 import { bindPauseKey } from '../runtime/pause-key.js';
 import { createKeyframes } from './keyframes.js';
 
-export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toast, busy = () => false }) {
+export function createTimeline({
+  post,
+  request,
+  pause,
+  beforeMove,
+  closeBrush,
+  sync,
+  toast,
+  matchViewport,
+  onRestore,
+  busy = () => false,
+  canRestore = () => true,
+}) {
   const history = createHistory(),
     { frames } = history;
   const screen = createScreen();
   const seek = $('timeline-seek'),
     play = $('timeline-play'),
     rate = $('timeline-rate');
-  const marks = $('timeline-marks'),
-    ticks = $('timeline-ticks');
+  const marks = $('timeline-marks');
   const keys = createKeyframes(select);
   const record = $('timeline-record');
+  const restore = $('timeline-restore');
+  const rewindStatus = $('timeline-restore-status');
+  let restoring = false,
+    generation = 0,
+    session = 0;
   let cursor = null,
     paused = false,
     enabled = true,
@@ -27,22 +43,18 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
   const current = () => cursor || latest();
 
   function renderMarks() {
-    const marked = frames.filter((f) => f.stop || f.note || f.pin).slice(-80);
+    keys.markers.render(frames);
+    const marked = frames.filter((f) => f.stop || f.note || f.pin);
     const key = marked.map((f) => f.serial + (f.note ? '*' : f.pin ? '+' : '')).join(',');
     if (markerKey !== key) {
       markerKey = key;
       marks.length = 1;
-      ticks.replaceChildren();
       for (const f of marked) {
         const label =
           (f.note ? '批注 ' : f.pin ? '标记 ' : '暂停 ') + timecode(f.ms) + ' · 录制帧 ' + f.serial;
         marks.append(new Option(label, f.serial));
-        ticks.append(element('i', f.note ? 'note' : ''));
       }
     }
-    const first = frames[0]?.ms || 0;
-    const span = Math.max(1, (latest()?.ms || 0) - first);
-    marked.forEach((f, i) => (ticks.children[i].style.left = ((f.ms - first) * 100) / span + '%'));
     marks.disabled = !marked.length;
   }
 
@@ -70,6 +82,25 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
     $('timeline-prev').disabled = !frame || frame === first;
     $('timeline-next').disabled = !frame || frame === last;
     $('timeline-live').disabled = !cursor;
+    $('timeline-rewind').hidden = !cursor;
+    if (cursor) {
+      restore.disabled = !paused || !cursor.canRestore || restoring || !canRestore();
+      const status = restoring
+        ? '正在恢复游戏状态…'
+        : cursor.invalidated
+          ? '调整前仅可回看'
+          : !cursor.canRestore
+            ? '此帧仅可回看'
+            : !canRestore()
+              ? '请先提交变换'
+              : !paused
+                ? '正在暂停…'
+                : '恢复并暂停，清除后续录屏';
+      rewindStatus.textContent = status;
+      $('timeline-rewind').title = !cursor.canRestore
+        ? '仅支持已保存游戏状态的帧。加载中、调整前或未接入状态接口的画面仅供回看。'
+        : '恢复此帧的游戏状态并保持暂停。后续录屏将被清除，已保存的批注会保留。';
+    }
     play.disabled = !frame;
     const label = playing ? '暂停回放' : '回放';
     play.setAttribute('aria-label', label);
@@ -111,7 +142,7 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
     clearTimeout(timer);
   }
   function move(frame) {
-    if (!frame || busy()) return false;
+    if (!frame || restoring || busy()) return false;
     const entering = !cursor;
     if (entering && !paused && !pending) {
       pending = true;
@@ -191,6 +222,52 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
   $('timeline-prev').onclick = () => step(-1);
   $('timeline-next').onclick = () => step(1);
   $('timeline-live').onclick = () => leave();
+  function lock(value) {
+    restoring = value;
+    $('timeline').inert = value;
+    $('timeline-screen').inert = value;
+    $('game-actions').inert = value;
+  }
+  restore.onclick = async () => {
+    if (!cursor?.canRestore || restore.disabled || restoring || busy()) return;
+    const frame = cursor,
+      ticket = session;
+    stop();
+    keys.hide();
+    beforeMove();
+    closeBrush();
+    lock(true);
+    render();
+    let undoSize;
+    try {
+      undoSize = matchViewport(frame.viewport);
+      if (undoSize) {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (ticket !== session) return;
+      }
+      const result = await request('rewind', { serial: frame.serial });
+      if (ticket !== session) return;
+      undoSize = null;
+      generation = result.generation;
+      history.truncate(frame);
+      cursor = null;
+      screen.hide();
+      keys.render(frames);
+      renderMarks();
+      onRestore?.(frame);
+      sync();
+      toast('已回溯到 ' + timecode(frame.ms) + '，暂停中 · 按 P 从这里继续');
+    } catch (error) {
+      if (ticket !== session) return;
+      undoSize?.();
+      toast('回溯失败 · ' + error.message);
+    } finally {
+      if (ticket === session) {
+        lock(false);
+        render();
+      }
+    }
+  };
   $('timeline-pin').onclick = () => {
     const frame = current();
     if (!frame || busy()) return;
@@ -211,24 +288,39 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
     marks.value = '';
   };
   seek.oninput = () => select(history.nearest(seek.valueAsNumber));
+  // Clicking the active endpoint does not fire an input event.
+  seek.onclick = () => {
+    if (!cursor || playing) select(history.nearest(seek.valueAsNumber));
+  };
   seek.onkeydown = (event) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
     event.preventDefault();
-    step(['ArrowLeft', 'ArrowDown'].includes(event.key) ? -1 : 1);
+    const by = ['ArrowLeft', 'ArrowDown'].includes(event.key) ? -1 : 1;
+    if (event.shiftKey) keys.markers.step(current(), by);
+    else step(by);
   };
   seek.onpointermove = (event) => {
+    if (event.pointerType === 'touch') return;
     const box = seek.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (event.clientX - box.x - 5) / (box.width - 10)));
-    const frame = history.nearest(+seek.min + ratio * (+seek.max - +seek.min));
-    if (!frame) return;
-    if (event.pointerType !== 'touch') keys.show(frame, event.clientX, box.top);
+    // The 11px thumb travels between its centre points, not the edges
+    // of the input. Use the same millisecond grid as the native range.
+    const ratio = Math.max(0, Math.min(1, (event.clientX - box.x - 5.5) / (box.width - 11)));
+    const frame = history.nearest(Math.round(+seek.min + ratio * (+seek.max - +seek.min)));
+    if (frame) keys.show(frame, event.clientX, box.top);
   };
   seek.onpointerleave = seek.onpointerup = keys.hide;
   $('timeline-screen').onclick = (event) => {
     if (event.target === $('timeline-image')) freeze();
   };
   // Freeze before the first stroke or keystroke, including keyboard access.
-  for (const id of ['note-text', 'brush-button', 'brush-layer', 'pkg-check', 'add-note']) {
+  for (const id of [
+    'note-text',
+    'brush-button',
+    'brush-layer',
+    'pkg-check',
+    'add-note',
+    'timeline-restore',
+  ]) {
     $(id).addEventListener('pointerdown', freeze, true);
     $(id).addEventListener('focus', freeze);
     $(id).addEventListener('input', freeze);
@@ -236,6 +328,7 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
   $('pause-button').addEventListener(
     'click',
     (event) => {
+      if (restoring) return event.stopImmediatePropagation();
       if (!cursor) return;
       leave();
       if (!paused) event.stopImmediatePropagation();
@@ -245,6 +338,7 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
   document.addEventListener('keydown', (event) => {
     if (
       !cursor ||
+      restoring ||
       document.querySelector('dialog[open]') ||
       event.target.closest?.('input, select, textarea, [contenteditable]')
     )
@@ -260,6 +354,7 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
   });
 
   function togglePause() {
+    if (restoring) return false;
     const button = cursor ? play : $('pause-button');
     if (button.disabled || document.querySelector('dialog[open]')) return false;
     button.click();
@@ -268,7 +363,15 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
 
   function receive(type, data) {
     if (type === 'pauseShortcut') togglePause();
-    else if (type === 'mode') {
+    else if (type === 'rewindInvalidated') {
+      generation = data.generation;
+      for (const frame of frames)
+        if (frame.canRestore) {
+          frame.canRestore = false;
+          frame.invalidated = true;
+        }
+      render();
+    } else if (type === 'mode') {
       paused = !!data.paused;
       pending = false;
       if (!paused && cursor) leave();
@@ -277,6 +380,7 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
       failed = enabled;
       render();
     } else if (type === 'recordedFrame' && enabled) {
+      if (data.generation !== generation) return;
       const { blob, serial, metrics, viewport, width, height } = data;
       if (
         !(blob instanceof Blob) ||
@@ -290,6 +394,7 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
         return;
       const start = frames[0];
       if (!history.add({ ...data, ms: metrics.elapsedMs })) return;
+      if (start && start !== frames[0]) post('releaseFrames', { first: frames[0].serial });
       if (start !== frames[0] || data.highlight || data.stop) keys.render(frames);
       failed = false;
       renderMarks();
@@ -306,6 +411,9 @@ export function createTimeline({ post, pause, beforeMove, closeBrush, sync, toas
     return cursor;
   }
   function reset() {
+    ++session;
+    generation = 0;
+    lock(false);
     stop();
     cursor = null;
     screen.hide();

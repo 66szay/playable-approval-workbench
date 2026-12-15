@@ -1,14 +1,6 @@
 import { $, element } from '../ui/dom.js';
 import { timecode } from './history.js';
-
-const reasons = { change: '画面变化', input: '操作', resize: '视口变化' };
-function reason(frame) {
-  if (frame.note) return '批注';
-  if (frame.pin) return '已标记';
-  if (frame.stop) return '暂停';
-  if (frame.serial === 1) return '开始';
-  return reasons[frame.highlight] || '起点';
-}
+import { createMarkers, isKey, keyframes, reason } from './markers.js';
 
 export function createKeyframes(select) {
   const strip = $('timeline-keys');
@@ -16,33 +8,47 @@ export function createKeyframes(select) {
   const cards = new Map();
   const popup = element('div');
   popup.id = 'timeline-hint';
+  popup.setAttribute('role', 'tooltip');
   popup.hidden = true;
   const img = element('img'),
-    caption = element('span');
+    caption = element('span'),
+    tip = element('small', '', '点击后按 Shift + ← / → 逐个查看关键帧');
   img.alt = '录制帧预览';
-  popup.append(img, caption);
+  popup.append(img, caption, tip);
   document.body.append(popup);
-  let preview, url, selected;
+  const markers = createMarkers($('timeline-ticks'), { select, show, hide });
+  let preview, url, selected, first;
 
   function hide() {
     popup.hidden = true;
     if (url) URL.revokeObjectURL(url);
     img.removeAttribute('src');
+    delete popup.dataset.serial;
     url = preview = null;
   }
-  function show(frame, x, top) {
+  function show(frame, x, top, dot) {
     if (!frame) return;
     if (frame !== preview) {
       hide();
       preview = frame;
       url = URL.createObjectURL(frame.blob);
       img.src = url;
-      const scale = Math.min(246 / frame.width, Math.min(280, innerHeight * 0.34) / frame.height);
+      const scale = Math.min(
+        320 / frame.width,
+        (innerWidth - 30) / frame.width,
+        Math.min(410, innerHeight * 0.48, Math.max(70, top - 58)) / frame.height,
+      );
       img.style.width = Math.round(scale * frame.width) + 'px';
       img.style.height = Math.round(scale * frame.height) + 'px';
-      caption.textContent = timecode(frame.ms) + '  ·  #' + frame.serial;
+      popup.dataset.serial = frame.serial;
       popup.hidden = false;
     }
+    const kind = frame === first || isKey(frame) ? reason(frame) : '';
+    const cluster = +dot?.dataset.count > 1 ? ' · 附近 ' + dot.dataset.count + ' 帧' : '';
+    tip.hidden = !cluster;
+    const label = (kind ? kind + ' · ' : '') + timecode(frame.ms) + ' · #' + frame.serial + cluster;
+    if (caption.textContent !== label) caption.textContent = label;
+    popup.dataset.kind = kind;
     const w = popup.offsetWidth;
     popup.style.left = Math.max(6, Math.min(x - w / 2, innerWidth - w - 6)) + 'px';
     popup.style.top = Math.max(6, top - popup.offsetHeight - 8) + 'px';
@@ -57,11 +63,13 @@ export function createKeyframes(select) {
     thumbnail.draggable = false;
     const text = element('span'),
       kind = element('b');
+    text.setAttribute('aria-hidden', 'true');
     text.append(kind, element('time', '', timecode(frame.ms)));
     button.append(thumbnail, text);
     function previewCard() {
       const box = button.getBoundingClientRect();
-      show(frame, box.left + box.width / 2, box.top);
+      const panel = $('timeline').getBoundingClientRect();
+      show(frame, box.left + box.width / 2, panel.top >= 200 ? panel.top : box.top);
     }
     button.onpointerenter = (event) => {
       if (event.pointerType !== 'touch') previewCard();
@@ -90,23 +98,17 @@ export function createKeyframes(select) {
   // Only thumbnails own long-lived object URLs. Release them on eviction and
   // reuse the same buttons while recording so keyboard focus and hover survive.
   function render(frames) {
-    const important = frames.filter((f) => f.pin || f.stop || f.note).slice(-48);
-    const auto = frames.filter((f) => f.highlight && !f.pin && !f.stop && !f.note);
-    const visible = new Set([...important, ...auto.slice(important.length - 64)]);
-    if (frames.length) visible.add(frames[0]);
-    const following =
-      strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 12 &&
-      !strip.matches(':hover,:focus-within');
+    first = frames[0];
+    const visible = keyframes(frames).slice(-2);
+    if (preview && !frames.includes(preview)) hide();
     for (const [frame, card] of cards) {
-      if (visible.has(frame)) continue;
+      if (visible.includes(frame)) continue;
       if (frame === preview) hide();
       URL.revokeObjectURL(card.thumbnail.src);
       card.button.remove();
       cards.delete(frame);
     }
-    let index = 0;
-    for (const frame of frames) {
-      if (!visible.has(frame)) continue;
+    for (const [index, frame] of visible.entries()) {
       let card = cards.get(frame);
       if (!card) {
         card = make(frame);
@@ -123,23 +125,11 @@ export function createKeyframes(select) {
         );
       }
       if (frame === selected) card.button.setAttribute('aria-current', 'true');
-      index++;
     }
-    if (following) strip.scrollLeft = strip.scrollWidth;
   }
 
-  strip.addEventListener(
-    'wheel',
-    (event) => {
-      if (event.deltaX || !event.deltaY || strip.scrollWidth <= strip.clientWidth) return;
-      const start = strip.scrollLeft;
-      strip.scrollLeft += event.deltaY;
-      if (strip.scrollLeft !== start) event.preventDefault();
-    },
-    { passive: false },
-  );
   window.addEventListener('blur', hide);
   window.addEventListener('resize', hide);
   document.addEventListener('scroll', hide, true);
-  return { render, markActive, show, hide };
+  return { render, markActive, show, hide, markers };
 }

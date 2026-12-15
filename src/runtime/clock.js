@@ -217,7 +217,52 @@ export function installPlayableClock(options) {
     }
   }
 
+  // These callbacks stay in the original sandbox. Game-owned mutable data
+  // referenced by a callback is restored by the game's checkpoint adapter.
+  function checkpoint() {
+    const now = realTime();
+    return {
+      time: gameTime(),
+      frames: [...rafs],
+      timers: Array.from(timers.values(), (timer) => ({
+        ...timer,
+        handle: null,
+        left: paused ? timer.left : Math.max(0, timer.due - now),
+      })),
+      animations: (document.getAnimations?.() || []).map((a) => ({
+        animation: a,
+        time: a.currentTime,
+        resume: heldAnimations.has(a) || a.playState === 'running',
+      })),
+    };
+  }
+  function restore(snapshot) {
+    if (!paused) throw Error('恢复时间前需要先暂停试玩');
+    pausedDuration = pausedAt - snapshot.time;
+    rafs.clear();
+    for (const [id, fn] of snapshot.frames) rafs.set(id, fn);
+    timers.clear();
+    for (const timer of snapshot.timers) timers.set(timer.id, { ...timer });
+    // Keep ID allocation monotone. Late cancellations from a discarded
+    // branch must never cancel a newly created timer with a reused ID.
+    for (const a of heldAnimations) {
+      if (!snapshot.animations.some((entry) => entry.animation === a)) a.cancel();
+    }
+    heldAnimations.clear();
+    for (const { animation, time, resume } of snapshot.animations) {
+      try {
+        animation.pause();
+        animation.currentTime = time;
+        if (resume) heldAnimations.add(animation);
+      } catch {
+        // A stylesheet animation can lose its owner when a node is removed.
+      }
+    }
+  }
+
   return {
+    checkpoint,
+    restore,
     setPaused,
     holdAnimations,
     gameTime,

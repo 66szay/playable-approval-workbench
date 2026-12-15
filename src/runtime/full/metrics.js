@@ -56,6 +56,12 @@ export function createMetrics({ clock, send, startedAt }) {
     },
     elapsed,
     read: metrics,
+    restore(snapshot) {
+      frame = sampleFrame = snapshot.frame;
+      lastFps = snapshot.fps;
+      lastDraw = snapshot.drawCalls;
+      sampleTime = gameTime();
+    },
     publish: publishMetrics,
     begin: draws.begin,
     end() {

@@ -32,6 +32,7 @@ function start() {
   const clock = installPlayableClock({
     onPause(value) {
       if (value) recorder.pause();
+      else recorder.resume();
       scene.pause(value);
     },
     onBegin: () => metrics.begin(),
@@ -53,6 +54,12 @@ function start() {
   const selection = createSelection({ scene, send, metrics, clock, layout });
   const inputs = installInputs({ clock, send, emit, choose: selection.choose });
   const discover = () => scene.discover(selection.reset);
+  function edited(command) {
+    return (payload) => {
+      command(payload);
+      recorder.invalidate();
+    };
+  }
 
   let pendingResize = null;
   window.addEventListener('resize', () => {
@@ -73,19 +80,37 @@ function start() {
   listen(
     {
       ...selection.commands,
+      transform: edited(selection.commands.transform),
+      visibility: edited(selection.commands.visibility),
+      cameraLens: edited(selection.commands.cameraLens),
       recording: recorder.set,
+      releaseFrames: recorder.release,
+      rewind(p) {
+        const result = recorder.restore(p, scene.closeCamera);
+        metrics.restore(result.metrics);
+        selection.reset();
+        discover();
+        const mode = inputs.setMode({ paused: true, picking: true });
+        send('mode', { ...mode, ...result.metrics });
+        metrics.publish();
+        send('rewind', { requestId: p.requestId, ...result });
+        scene.publishTree();
+      },
       tree: scene.publishTree,
       async params(p) {
         let value;
         if (p.action === 'list') value = params.list();
         else if (p.action === 'apply') {
           value = await params.apply(p.values || {});
+          recorder.invalidate();
           scene.redraw();
         } else throw Error('未知参数操作');
         send('params', { requestId: p.requestId, value });
       },
       material(p) {
-        send('material', { requestId: p.requestId, value: material(p) });
+        const value = material(p);
+        if (['set', 'reset', 'import'].includes(p.action)) recorder.invalidate();
+        send('material', { requestId: p.requestId, value });
       },
       mode(p) {
         const { paused, picking } = inputs.setMode(p);

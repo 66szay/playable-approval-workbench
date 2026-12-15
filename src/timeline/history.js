@@ -31,7 +31,13 @@ export function createHistory({ maxMs = 120000, maxBytes = 48 * 1024 * 1024, max
   function clear() {
     bytes = frames.length = 0;
   }
-  return { frames, add, nearest, clear };
+  function truncate(frame) {
+    const at = frames.indexOf(frame);
+    if (at < 0) throw Error('回溯点已移出录制缓存');
+    for (const obsolete of frames.splice(at + 1)) bytes -= obsolete.blob.size;
+    frame.stop = true;
+  }
+  return { frames, add, nearest, clear, truncate };
 }
 
 export function timecode(ms, detail = true) {

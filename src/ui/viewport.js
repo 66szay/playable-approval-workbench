@@ -158,5 +158,23 @@ export const createReviewViewport = function (onResolutionChange) {
     $('viewport-handles').append(handle);
   }
   window.addEventListener('blur', finish);
-  return { render };
+  // Only change the logical resolution when the recorded viewport differs.
+  // Scaling the preview alone cannot restore a game's layout or hit targets.
+  function match({ width, height }) {
+    if (current.width === width && current.height === height) return;
+    const saved = { custom, mode: mode.value, zoomLimit };
+    mode.value = 'custom';
+    custom = { width, height };
+    zoomLimit = 1;
+    fillFields();
+    render();
+    return () => {
+      custom = saved.custom;
+      mode.value = saved.mode;
+      zoomLimit = saved.zoomLimit;
+      if (custom) fillFields();
+      render();
+    };
+  }
+  return { render, match };
 };

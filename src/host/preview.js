@@ -143,5 +143,5 @@ export function createPreview({
     scheduleSave();
   }
 
-  return { loadSource, sizeFrame, closeGame };
+  return { loadSource, sizeFrame, closeGame, matchViewport: viewport.match };
 }

@@ -26,6 +26,7 @@ import { installReviewParams } from '../parameters/runtime.js';
       recorder.sample();
     },
     onPause(stopped) {
+      if (!stopped) recorder.resume();
       if (stopped) {
         recorder.pause();
         const director = window.cc?.director;
@@ -69,7 +70,13 @@ import { installReviewParams } from '../parameters/runtime.js';
       const p = m.payload || {};
       try {
         if (m.type === 'recording') recorder.set(p);
-        else if (m.type === 'mode') {
+        else if (m.type === 'releaseFrames') recorder.release(p);
+        else if (m.type === 'rewind') {
+          const result = recorder.restore(p);
+          frame = result.metrics.frame;
+          send('mode', { paused: true, ...result.metrics });
+          send('rewind', { requestId: p.requestId, ...result });
+        } else if (m.type === 'mode') {
           clock.setPaused(!!p.paused);
           send('mode', {
             paused: clock.paused,
@@ -80,8 +87,10 @@ import { installReviewParams } from '../parameters/runtime.js';
         } else if (m.type === 'params') {
           let value;
           if (p.action === 'list') value = params.list();
-          else if (p.action === 'apply') value = await params.apply(p.values || {});
-          else throw Error('未知参数操作');
+          else if (p.action === 'apply') {
+            value = await params.apply(p.values || {});
+            recorder.invalidate();
+          } else throw Error('未知参数操作');
           send('params', { requestId: p.requestId, value });
         }
       } catch (error) {

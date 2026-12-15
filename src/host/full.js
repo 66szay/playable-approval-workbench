@@ -35,7 +35,7 @@ const { review, player, scene, editing, tools } = state;
 const bridge = createBridge({
   frame: () => player.iframe,
   session: () => review.active?.id,
-  replies: ['inspection', 'visibility', 'context', 'material', 'params', 'cameraLens'],
+  replies: ['inspection', 'visibility', 'context', 'material', 'params', 'cameraLens', 'rewind'],
 });
 const { post, request } = bridge;
 let toastTimer = 0;
@@ -252,6 +252,28 @@ function wire() {
   });
   tools.timeline = createTimeline({
     post,
+    request,
+    matchViewport: preview.matchViewport,
+    onRestore(frame) {
+      scene.multiSelect = false;
+      editing.transformTool = 'hand';
+      applySelection([]);
+      const session = review.active;
+      for (const rows of [session.records, session.events, session.performance]) {
+        for (const row of rows) {
+          if (row.elapsedMs > frame.ms && row.supersededBy == null) row.supersededBy = frame.serial;
+        }
+      }
+      review.browseId = session.id;
+      addRecord('rewind', {
+        text: '回溯到录制帧 ' + frame.serial + ' · 已暂停',
+        recordedFrame: frame.serial,
+        frame: frame.metrics.frame,
+        elapsedMs: frame.ms,
+      });
+      renderSessions();
+      renderJournal();
+    },
     toast,
     pause() {
       if (player.capabilities.worldCamera) changeMode(true, false);
@@ -260,6 +282,7 @@ function wire() {
     closeBrush: exitBrush,
     sync: syncControls,
     busy: () => !player.ready || editing.busy,
+    canRestore: () => !editing.dirtyInputs,
     beforeMove: () => {
       if (tools.brush?.hasInk || $('note-text').value.trim()) annotate();
     },

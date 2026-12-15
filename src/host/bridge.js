@@ -15,7 +15,7 @@ export function createBridge({ frame, session, timeoutMs = 3500, replies }) {
       const timeout = setTimeout(() => {
         pending.delete(requestId);
         reject(new Error('试玩未及时响应，请重新读取'));
-      }, timeoutMs);
+      }, type === 'rewind' ? 20000 : timeoutMs);
       pending.set(requestId, { resolve, reject, timeout });
       post(type, { ...payload, requestId });
     });

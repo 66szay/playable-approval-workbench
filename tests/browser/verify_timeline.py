@@ -44,6 +44,8 @@ def verify(browser, html, lite):
     game = live_frame(page)
     image = loc('#timeline-image')
     slider = loc('#timeline-seek')
+    cards = loc('#timeline-keys .tl-key')
+    ticks = loc('#timeline-ticks .tl-tick')
     expect(loc('.tl-key').first).to_be_visible()
     loc('#timeline-record').click()
     expect(loc('#timeline-record')).to_have_attribute('aria-pressed', 'false')
@@ -64,7 +66,14 @@ def verify(browser, html, lite):
     # first pause. Inspect the colour transition *after* that marker.
     change = loc('.tl-key[data-kind="暂停"] ~ .tl-key[data-kind="画面变化"]').first
     expect(change).to_be_visible()
+    expect(cards).to_have_count(2)
+    expect(change.locator('span')).to_be_hidden()
+    change_serial = change.get_attribute('data-serial')
     change.hover()
+    expect(change.locator('span')).to_be_visible()
+    expect(change.locator('b')).to_have_text('画面变化')
+    expect(change.locator('time')).to_be_visible()
+    expect(pause.locator('span')).to_be_hidden()
     expect(loc('#timeline-hint')).to_be_visible()
     expect(loc('#timeline-hint span')).to_contain_text('#' + change.get_attribute('data-serial'))
     hint = loc('#timeline-hint img')
@@ -72,8 +81,52 @@ def verify(browser, html, lite):
     preview = pixels(hint.screenshot())
     assert preview[1][2] > 185, (html.name, preview, loc('#timeline-keys').inner_text())
     expect(image).to_be_hidden()
-    # Return to a genuine past pause. The blue game must stay frozen behind red.
-    pause.click()
+    # A second pause evicts the red thumbnail. The two cards remain in time
+    # order, while every sampled event stays available on the rail.
+    loc('#pause-button').click()
+    expect(cards.last).to_have_attribute('data-kind', '暂停')
+    expect(cards.first).to_have_attribute('data-serial', change_serial)
+    latest = cards.last.get_attribute('data-serial')
+    expect(cards).to_have_count(2)
+    expect(loc(f'.tl-key[data-serial="{serial}"]')).to_have_count(0)
+    expect(loc('#timeline-hint')).to_be_hidden()
+    loc('#timeline-pin').focus()
+    page.keyboard.press('Tab')
+    expect(cards.first).to_be_focused()
+    expect(cards.first.locator('span')).to_be_visible()
+    expect(cards.last.locator('span')).to_be_hidden()
+    expect(loc('#timeline-hint')).to_have_attribute('data-serial', change_serial)
+    slider.focus()
+    expect(cards.first.locator('span')).to_be_hidden()
+    expect(loc('#timeline-hint')).to_be_hidden()
+    # Clicking an ordinary position must select the sampled frame previewed
+    # there, including when the sampling intervals are uneven.
+    rail = slider.bounding_box()
+    spot = {'x': int(rail['width'] * .63), 'y': int(rail['height'] * .55)}
+    slider.hover(position=spot)
+    expect(loc('#timeline-hint')).to_be_visible()
+    shown_on_rail = loc('#timeline-hint').get_attribute('data-serial')
+    slider.click(position=spot)
+    expect(image).to_have_attribute('data-serial', shown_on_rail)
+    cards.first.click()
+    expect(image).to_have_attribute('data-serial', change_serial)
+    slider.press('Shift+ArrowLeft')
+    expect(image).to_have_attribute('data-serial', serial)
+    slider.press('Shift+ArrowRight')
+    expect(image).to_have_attribute('data-serial', change_serial)
+    # Return to the first genuine pause from its coloured marker. The blue
+    # game must stay frozen behind the red historical picture.
+    marker = loc(f'.tl-tick[data-serial="{serial}"]')
+    expect(marker).to_have_attribute('data-kind', '暂停')
+    assert ticks.count() >= 3
+    assert ticks.evaluate_all("items => new Set(items.map(i => getComputedStyle(i,'::before').backgroundColor)).size") >= 2
+    marker.hover()
+    expect(loc('#timeline-hint')).to_have_attribute('data-serial', serial)
+    expect(loc('#timeline-hint span')).to_contain_text('暂停')
+    hint.evaluate('img => img.decode()')
+    assert pixels(hint.screenshot())[1][0] > 190
+    marker.click()
+    expect(slider).to_be_focused()
     expect(image).to_have_attribute('data-serial', serial)
     expect(loc('#status-dot')).to_have_attribute('data-state', 'paused')
     image.evaluate('image => image.decode()')
@@ -86,7 +139,8 @@ def verify(browser, html, lite):
     loc('#timeline-prev').click()
     expect(image).to_have_attribute('data-serial', serial)
     loc('#timeline-pin').click()
-    expect(loc('.tl-key[data-kind="已标记"]')).to_be_visible()
+    expect(marker).to_have_attribute('data-kind', '已标记')
+    expect(loc(f'#timeline-marks option[value="{serial}"]')).to_contain_text('标记')
     loc('#brush-button').click()
     ink = loc('#brush-layer')
     box = ink.bounding_box()
@@ -96,7 +150,11 @@ def verify(browser, html, lite):
     page.mouse.up()
     loc('#note-text').fill('painted red frame')
     loc('#brush-save').click()
-    expect(loc('.tl-key[data-kind="批注"]')).to_be_visible()
+    expect(marker).to_have_attribute('data-kind', '批注')
+    expect(loc(f'#timeline-marks option[value="{serial}"]')).to_contain_text('批注')
+    # Pinning or annotating an older frame must not displace either of the
+    # two most recent thumbnails.
+    assert cards.evaluate_all("items => items.map(i => i.dataset.serial)") == [change_serial, latest]
     bundle = read_export(page)
     r = next(r for r in bundle['sessions'][0]['records'] if r.get('text') == 'painted red frame')
     assert r['frameSource'] == 'recording' and r['recordedFrame'] == int(serial)
@@ -116,6 +174,8 @@ def verify(browser, html, lite):
     loc('#close-game').click()
     expect(loc('#timeline')).to_be_hidden()
     expect(loc('.tl-key')).to_have_count(0)
+    expect(ticks).to_have_count(0)
+    expect(loc('#timeline-hint')).to_be_hidden()
 
     # The DOM-only demo has no canvas. Include the optional frame in a changes
     # request and verify the approval still refers to the exact original bytes.
@@ -148,12 +208,18 @@ def verify(browser, html, lite):
         page.set_viewport_size({'width':w, 'height':844})
         page.wait_for_timeout(70)
         assert loc('#timeline').evaluate('t=>t.scrollWidth<=t.clientWidth+1'), w
+        assert loc('#timeline-keys').evaluate('t=>t.scrollWidth<=t.clientWidth+1'), w
+        assert cards.count() == 2
+        expect(loc('#timeline-restore')).to_be_visible()
+        assert loc('#timeline-rewind').evaluate('t=>t.scrollHeight<=t.clientHeight+1'), w
         assert loc('.tl-key').first.bounding_box()['y'] >= slider.bounding_box()['y']
     assert not errors, errors
     page.close()
     return {'recordedPauseMs':at_pause, 'pastFrame':int(serial), 'liveFrame':frozen,
             'pauseMarker':True,'changeDetected':True,'preview':True,'layerPixels':colors,
-            'pastInk':True,'domApproval':True,'noHorizontalOverflow':True,'pageErrors':errors}
+            'pastInk':True,'domApproval':True,'noHorizontalOverflow':True,'pageErrors':errors,
+            'recentCards':2,'historicalMarkers':True,'keyStep':True,'focusHint':True,
+            'hoverAndClickAgree':True}
 
 
 if __name__ == '__main__':

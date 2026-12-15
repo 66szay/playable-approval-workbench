@@ -176,17 +176,61 @@ body:not([data-replay]) #timeline-stats {
 #timeline-ticks {
   pointer-events: none;
   position: absolute;
-  inset: 0 6px;
+  inset: 0 5.5px auto;
+  height: 8px;
 }
-#timeline-ticks i {
+:is(.tl-key, .tl-tick, #timeline-hint) {
+  --mark: var(--muted);
+}
+:is(.tl-key, .tl-tick, #timeline-hint)[data-kind='操作'] {
+  --mark: var(--accent);
+}
+:is(.tl-key, .tl-tick, #timeline-hint)[data-kind='画面变化'] {
+  --mark: var(--plum);
+}
+:is(.tl-key, .tl-tick, #timeline-hint)[data-kind='视口变化'] {
+  --mark: var(--text);
+}
+:is(.tl-key, .tl-tick, #timeline-hint)[data-kind='暂停'] {
+  --mark: var(--warning);
+}
+:is(.tl-key, .tl-tick, #timeline-hint)[data-kind='已标记'] {
+  --mark: var(--success);
+}
+:is(.tl-key, .tl-tick, #timeline-hint)[data-kind='批注'] {
+  --mark: var(--danger);
+}
+#timeline #timeline-ticks button {
   position: absolute;
   top: 0;
-  width: 2px;
-  height: 6px;
-  background: var(--warning);
+  pointer-events: auto;
+  width: 9px;
+  height: 8px;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  transform: translateX(-50%);
 }
-#timeline-ticks i.note {
-  background: var(--success);
+#timeline-ticks button::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mark);
+}
+#timeline-ticks button:is([data-kind='暂停'], [data-kind='已标记'], [data-kind='批注'])::before {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+#timeline-ticks button:not([data-count='1'])::before {
+  width: 7px;
+  border-radius: 1px;
+  transform: none;
+}
+#timeline-ticks button:hover::before {
+  box-shadow:
+    0 0 0 1px var(--surface),
+    0 0 0 2px var(--mark);
 }
 #timeline-hint {
   pointer-events: none;
@@ -206,6 +250,9 @@ body:not([data-replay]) #timeline-stats {
 }
 #timeline-hint img {
   border-radius: 4px;
+}
+#timeline-hint span {
+  color: var(--mark);
 }
 .tl-strip {
   display: flex;
@@ -228,15 +275,14 @@ body:not([data-replay]) #timeline-stats {
   color: var(--accent);
 }
 #timeline-keys {
+  position: relative;
   min-width: 0;
-  flex: 1;
+  max-width: 344px;
+  flex: 0 1 auto;
   display: flex;
   gap: 6px;
-  align-items: stretch;
-  padding: 1px 1px 4px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
+  align-items: center;
+  padding: 1px 65px 1px 1px;
 }
 #timeline-keys:empty::before {
   content: '等待录制画面…';
@@ -244,11 +290,13 @@ body:not([data-replay]) #timeline-stats {
   margin-block: auto;
 }
 #timeline button.tl-key {
-  gap: 7px;
-  padding: 3px 7px 3px 3px;
+  flex: 0 1 auto;
+  min-width: 28px;
+  padding: 2px;
   border-color: var(--line-muted);
   background: var(--field);
-  max-height: 112px;
+  height: 100%;
+  max-height: 126px;
 }
 #timeline button.tl-key:is(:focus-visible, :hover, [aria-current='true']) {
   background: var(--tint);
@@ -258,15 +306,26 @@ body:not([data-replay]) #timeline-stats {
 .tl-key img {
   height: 100%;
   width: auto;
-  max-width: 105px;
-  min-width: 24px;
+  max-width: 130px;
+  min-width: 0;
   object-fit: contain;
   border-radius: 3px;
 }
+/* The same space to the right of both thumbnails holds the active label.
+   Moving between images leaves the buttons and the rewind control in place. */
 .tl-key span {
-  display: grid;
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
   text-align: left;
   gap: 3px;
+}
+.tl-key:hover span,
+#timeline-keys:not(:has(.tl-key:hover)) .tl-key:focus-visible span {
+  display: grid;
 }
 .tl-key time {
   color: var(--muted);
@@ -274,12 +333,63 @@ body:not([data-replay]) #timeline-stats {
 }
 .tl-key b {
   font-weight: 500;
+  color: var(--mark);
 }
-.tl-key[data-kind='暂停'] b {
-  color: var(--warning);
+#timeline-rewind {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 150px;
 }
-.tl-key:is([data-kind='批注'], [data-kind='已标记']) b {
-  color: var(--success);
+#timeline-restore-status {
+  color: var(--muted);
+  line-height: 1.45;
+  text-align: right;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+#timeline #timeline-restore {
+  min-height: 29px;
+  color: var(--on-solid);
+  background: var(--solid);
+  padding-inline: 10px;
+}
+#timeline #timeline-restore:hover:enabled {
+  filter: brightness(1.08);
+}
+@container timeline (max-width: 630px) {
+  #timeline-rewind {
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-end;
+    min-width: 116px;
+    gap: 2px;
+  }
+  #timeline-restore-status {
+    line-height: 1.3;
+    font-size: 10px;
+  }
+  #timeline #timeline-restore {
+    min-height: 26px;
+    padding-inline: 6px;
+  }
+}
+@container timeline (max-width: 360px) {
+  .tl-strip {
+    gap: 4px;
+  }
+  #timeline-keys {
+    gap: 3px;
+    padding-right: 58px;
+  }
+  .tl-key span {
+    right: 2px;
+  }
+  #timeline-rewind {
+    min-width: 87px;
+  }
 }
 .lite .tl-strip {
   height: 68px;
@@ -352,7 +462,7 @@ body[data-replay] #viewport-preview {
   opacity: 0;
 }
 body[data-replay] #review-pane::before {
-  content: '正在回看录制帧，可在画面上标记或写批注。返回现场后可继续选择和编辑对象。';
+  content: '当前为录制画面，可画圈或批注。回溯到支持的帧后可点选对象、调整相机，按 P 继续运行。';
   padding: 12px;
   color: var(--accent);
   font-size: 12px;

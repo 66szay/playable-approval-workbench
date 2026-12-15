@@ -24,7 +24,9 @@ description: 使用离线「试玩工作台」（试玩审阅台）导入 HTML �
 
 两版自动录制运行画面。完整版在画面下方「审阅记录」里显示本轮时间线。悬停时间线或关键帧预览，点击缩略图或从「标记点」选择暂停帧。按 P 控制回放，左右键逐帧查看。回看时试玩保持暂停，批注使用该帧的时间、截图和录制帧号。审批弹窗可勾选附上预览截图。点「返回现场」再操作对象或继续试玩。
 
-脚本可用 `#timeline-play`、`#timeline-seek`、`#timeline-prev`、`#timeline-next`、`#timeline-marks`、`#timeline-keys .tl-key`、`#timeline-live`。核对 `#timeline-image` 的 `data-serial` 与导出记录的 `recordedFrame`。运行帧号另存为 `frame`。回看图像不回滚游戏内部状态。录制仅在内存保留最近 2 分钟或 48 MiB，性能对照时可点 `#timeline-record` 停录。
+脚本可用 `#timeline-play`、`#timeline-seek`、`#timeline-prev`、`#timeline-next`、`#timeline-marks`、`#timeline-keys .tl-key`、`#timeline-live`。核对 `#timeline-image` 的 `data-serial` 与导出记录的 `recordedFrame`。运行帧号另存为 `frame`。下方仅保留最新两张关键帧，操作和时间在悬停或键盘聚焦时显示。历史关键帧在 `#timeline-ticks` 以彩色标记展示。时间条上按 Shift 和左右方向键可逐个定位。
+
+房车旅行白天纯 HTML v1.1、内置练习和接入 `window.playableReviewRewind` 的项目支持状态回溯。只预览或批注时使用「返回现场」。要改变运行进度，选好帧后点击可用的 `#timeline-restore`，确认退出画面预览且试玩仍暂停。回溯会清除后续录屏，保留批注。完整版可继续点选、多选、切换支持的编辑器相机。按 P 从该帧恢复运行。复验时应核对游戏数据和继续操作的结果。加载中、调整前或未保存状态的帧仅能回看。录屏在内存保留最近 2 分钟或 48 MiB，状态另占内存。性能对照时可点 `#timeline-record` 停录。
 
 「重玩」保留已应用修改并从头运行。「换包」「关闭」无需刷新页面。重玩、重新加载、换包、关闭都会清空录屏，请先导出批注和需要保留的修改。
 

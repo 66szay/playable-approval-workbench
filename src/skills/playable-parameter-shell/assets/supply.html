@@ -27,6 +27,13 @@
 
     let perClaim = reward.default;
     let total = 0;
+    window.playableReviewRewind = {
+      capture: () => ({ total }),
+      restore(saved) {
+        total = saved.total;
+        document.getElementById('total').value = String(total);
+      }
+    };
     function apply(values) {
       if (!values || !Object.hasOwn(values, reward.path)) return;
       const amount = values[reward.path];

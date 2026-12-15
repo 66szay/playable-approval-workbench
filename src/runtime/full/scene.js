@@ -106,6 +106,10 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
       return htmlCamera.command(p, adapter);
     },
     refreshCamera: () => htmlCamera.render(true),
+    closeCamera() {
+      if (kind === 'cocos') adapter.worldCommand({ action: 'close' });
+      else htmlCamera.close();
+    },
     pause(value) {
       if (!value) {
         try {

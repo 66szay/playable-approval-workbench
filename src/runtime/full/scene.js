@@ -1,4 +1,6 @@
 import { createCustomAdapter, isCustomScene } from './custom-adapter.js';
+import { createHtmlCamera } from '../adapters/html-camera.js';
+import { setCameraCapture } from '../capture.js';
 
 // Resolve the adapter lazily: DOM and custom scenes can be available long before
 // Cocos loads. Once the Director is attached it owns the frame and scene hooks.
@@ -8,6 +10,10 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     kind = 'dom';
   let pendingTree = false,
     stopObserving;
+  const publishWorld = (state) => send('worldView', state);
+  const htmlCamera = createHtmlCamera(publishWorld);
+  let worldAvailable = false;
+  setCameraCapture(() => kind !== 'cocos' && htmlCamera.capture());
 
   function ready() {
     send('ready', {
@@ -17,7 +23,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
         pick: true,
         transform: true,
         pause: true,
-        worldCamera: kind === 'cocos',
+        worldCamera: worldAvailable,
         visibility: typeof adapter.setVisible === 'function',
         events: true,
         metrics: true,
@@ -27,7 +33,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
 
   function publishTree() {
     pendingTree = false;
-    send('tree', { nodes: adapter.nodes(), canvasLayers: adapter === dom && !!window.reviewSandLayers });
+    send('tree', { nodes: adapter.nodes(), canvasLayers: adapter === dom && dom.canvasLayers });
   }
 
   function observeDom() {
@@ -51,11 +57,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     let candidate, name;
     if (
       engine?.ready() &&
-      engine.attach(
-        (calls) => metrics.directorFrame(calls, engine),
-        emit,
-        (state) => send('worldView', state),
-      ) !== false
+      engine.attach((calls) => metrics.directorFrame(calls, engine), emit, publishWorld) !== false
     ) {
       candidate = engine;
       name = 'cocos';
@@ -64,7 +66,14 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
       candidate = isCustomScene(provided) ? provided : null;
       name = candidate ? 'custom' : 'dom';
     }
-    if (candidate === source && name === kind) return false;
+    // A renderer may arrive later than the manifest or the DOM tree.
+    const previousWorld = worldAvailable;
+    worldAvailable = name === 'cocos' || htmlCamera.discover();
+    if (candidate === source && name === kind) {
+      if (previousWorld !== worldAvailable) ready();
+      return false;
+    }
+    htmlCamera.close();
     if (clock.paused) adapter.pause?.(false);
     source = candidate;
     kind = name;
@@ -88,6 +97,25 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     get kind() {
       return kind;
     },
+    get worldAvailable() {
+      return worldAvailable;
+    },
+    worldCommand(p) {
+      if (!clock.paused) throw Error('请先暂停试玩');
+      if (kind === 'cocos') return adapter.worldCommand(p);
+      return htmlCamera.command(p, adapter);
+    },
+    refreshCamera: () => htmlCamera.render(true),
+    pause(value) {
+      if (!value) {
+        try {
+          htmlCamera.close();
+        } catch (error) {
+          emit('error', '主视角重绘失败', String(error));
+        }
+      }
+      adapter.pause?.(value);
+    },
     discover,
     ready,
     observeDom,
@@ -98,6 +126,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     },
     redraw() {
       if (adapter !== dom) adapter.redraw?.();
+      htmlCamera.render(true);
     },
   };
 }

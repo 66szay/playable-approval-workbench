@@ -224,8 +224,27 @@ export function createAssetPanel({
     },
     reset() {
       const opened = current();
+      // Hidden groups still own preview links and handlers for the previous game.
+      for (const id of ['group-model', 'group-image', 'group-audio']) {
+        const group = $(id);
+        group.ontoggle = null;
+        group.querySelector('summary span').textContent = '';
+        (id === 'group-image' ? $('image-cards') : group.querySelector('.resource-list')).replaceChildren();
+      }
+      const refresh = $('model-refresh');
+      if (refresh) {
+        refresh.onclick = null;
+        refresh.disabled = !opened;
+      }
       $('model-search').value = '';
       $('asset-search').value = '';
+      if (!opened) {
+        $('workspace-name').value = '';
+        $('asset-apply').disabled = $('asset-reset').disabled = true;
+        $('asset-write').hidden = true;
+        say('asset-status', '请先导入试玩');
+        return;
+      }
       $('workspace-name').value = opened.workspace.folder.replace(/-assets$/, '');
       renderAssets();
       opened.workspace.ready.then(() => {

@@ -1,6 +1,7 @@
 import { reviewBrush } from './brush.js';
+import { recordedCapture, recordedNote } from '../timeline/history.js';
 // Keep only author-created annotations for the current file, in memory.
-export const createLiteReview = ({ uid, toast, request, pause }) => {
+export const createLiteReview = ({ uid, toast, request, pause, timeline }) => {
   const $ = (id) => document.getElementById(id);
   const note = $('note-text'),
     download = $('export-button'),
@@ -48,8 +49,8 @@ export const createLiteReview = ({ uid, toast, request, pause }) => {
     $('lite-note').hidden = true;
     sync();
   }
-  async function attach(row, session) {
-    const p = await request('capture');
+  async function attach(row, session, recorded) {
+    const p = recorded ? await recordedCapture(recorded) : await request('capture');
     if (
       session !== active ||
       typeof p.image !== 'string' ||
@@ -68,7 +69,8 @@ export const createLiteReview = ({ uid, toast, request, pause }) => {
   }
   function annotate(silent = false) {
     if (!active || !hasDraft()) return;
-    const drawing = brush.snapshot(),
+    const recorded = timeline.mark(),
+      drawing = brush.snapshot(),
       frame = $('game-frame');
     const row = {
       id: uid(),
@@ -82,10 +84,11 @@ export const createLiteReview = ({ uid, toast, request, pause }) => {
       text: note.value.trim(),
       recentEvents: [],
       viewport: { width: frame.clientWidth, height: frame.clientHeight },
+      ...(recorded ? recordedNote(recorded) : {}),
       ...(drawing ? { drawing } : {}),
     };
     active.records.push(row);
-    const shot = attach(row, active)
+    const shot = attach(row, active, recorded)
       .catch(() => {})
       .finally(() => captures.delete(shot));
     captures.add(shot);
@@ -170,15 +173,24 @@ export const createLiteReview = ({ uid, toast, request, pause }) => {
   });
   sync();
   return {
+    annotate,
     close,
-    beforeLoad(reload) {
-      if (!reload && unsaved() && !confirm('当前试玩有未导出的批注。继续导入会清除这些批注，是否继续？'))
+    beforeLoad(reload, action = '换包') {
+      if (!reload && unsaved() && !confirm('当前试玩有未导出的批注。' + action + '会清除这些批注，是否继续？'))
         return false;
       if (reload) close();
       return true;
     },
     async settle() {
       await Promise.allSettled([...captures]);
+    },
+    unload() {
+      active = fingerprint = null;
+      ready = paused = false;
+      note.value = '';
+      brush.close();
+      $('lite-note').hidden = true;
+      sync();
     },
     open(id, name, html, reload) {
       ready = paused = false;

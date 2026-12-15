@@ -1,8 +1,9 @@
 import '../ui/layout.js';
 import { createBridge, uid } from './bridge.js';
-import { mountFrame, readRuntime } from './frame.js';
+import { mountFrame, readRuntime, showFrame, bindGameActions } from './frame.js';
 import { createReviewViewport } from '../ui/viewport.js';
 import { createLiteReview } from '../review/lite.js';
+import { createTimeline } from '../timeline/panel.js';
 import { createWorkspace } from '../workspace/index.js';
 import { prepare } from '../source/index.js';
 import { mountReviewFileDrop } from '../files/drop.js';
@@ -31,47 +32,74 @@ function toast(text) {
     $('toast').hidden = true;
   }, 3800);
 }
-const review = createLiteReview({ uid, toast, request, pause: () => post('mode', { paused: true }) });
+const timeline = createTimeline({
+  post,
+  pause: () => post('mode', { paused: true }),
+  beforeMove: () => review.annotate(),
+  closeBrush: () => review.close(),
+  sync: syncLabels,
+});
+const review = createLiteReview({
+  uid,
+  toast,
+  request,
+  timeline,
+  pause: () => post('mode', { paused: true }),
+});
 const workbench = createWorkspace({
+  reviewFrame: () => timeline.current,
   request,
   toast,
   reload: (html, name, existing) => open(html, name, existing),
 });
+function syncLabels() {
+  $('status-label').textContent = timeline.active ? '历史画面' : paused ? '已暂停' : '运行中';
+  $('pause-label').textContent = timeline.active ? '继续试玩' : paused ? '继续' : '暂停';
+}
 function setPlayback(stopped, ms) {
   paused = stopped;
-  $('status-label').textContent = paused ? '已暂停' : '运行中';
+  syncLabels();
   $('status-dot').dataset.state = paused ? 'paused' : 'on';
   $('pause-button').disabled = false;
   $('pause-button').firstElementChild.textContent = paused ? '▶' : 'Ⅱ';
-  $('pause-label').textContent = paused ? '继续' : '暂停';
   iframe.inert = paused;
   review.playback(paused, ms);
 }
 let loadTicket = 0;
+async function unmount() {
+  const ticket = ++loadTicket;
+  await review.settle();
+  if (ticket !== loadTicket) return false;
+  timeline.reset();
+  bridge.reset();
+  drop.reset();
+  iframe?.remove();
+  iframe = session = null;
+  paused = false;
+  $('status-dot').removeAttribute('data-state');
+  $('pause-button').disabled = true;
+  $('pause-label').textContent = '暂停';
+  $('pause-button').firstElementChild.textContent = 'Ⅱ';
+  return true;
+}
+async function closeGame() {
+  if (!review.beforeLoad(false, '关闭') || !(await unmount())) return;
+  review.unload();
+  workbench.close();
+  showFrame(null);
+  $('status-label').textContent = '等待导入';
+}
 async function open(html, name, existing) {
   if (!/<[a-z][\s\S]*>/i.test(html)) throw Error('请选择包含 HTML 标记的单文件试玩');
   const id = uid(),
     doc = prepare(html, id, runtime);
   const reload = !!existing?.workspace;
-  if (!review.beforeLoad(reload)) return;
-  const ticket = ++loadTicket;
-  await review.settle();
-  if (ticket !== loadTicket) return;
-  bridge.reset();
-  drop.reset();
-  iframe?.remove();
+  if (!review.beforeLoad(reload) || !(await unmount())) return;
   session = id;
   review.open(id, name, html, reload);
   workbench.open(html, name, existing);
-  $('file-name').textContent = name;
-  $('file-name').title = name;
+  showFrame(name);
   $('status-label').textContent = '正在载入';
-  $('status-dot').removeAttribute('data-state');
-  $('pause-button').disabled = true;
-  $('pause-label').textContent = '暂停';
-  $('pause-button').firstElementChild.textContent = 'Ⅱ';
-  $('stage-empty').hidden = true;
-  $('frame-wrap').hidden = false;
   viewport.render();
   iframe = mountFrame(name, doc, 'brush-layer');
 }
@@ -79,10 +107,12 @@ const importFile = createPlayableImporter((bytes, name, kind, existing) => {
   return open(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), name, existing);
 }, toast);
 const drop = mountReviewFileDrop(importFile, toast);
+bindGameActions(importFile, workbench, closeGame);
 window.addEventListener('message', (event) => {
   const m = bridge.receive(event);
   if (!m) return;
   const p = m.payload || {};
+  timeline.receive(m.type, p);
   switch (m.type) {
     case 'fileDropPort':
       drop.connect(event.ports[0]);

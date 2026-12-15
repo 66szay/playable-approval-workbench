@@ -1,5 +1,5 @@
 import { $ } from '../ui/dom.js';
-import { readRuntime, mountFrame } from './frame.js';
+import { readRuntime, mountFrame, showFrame } from './frame.js';
 import { createReviewViewport } from '../ui/viewport.js';
 import { prepare } from '../source/index.js';
 import { iso } from './values.js';
@@ -51,6 +51,7 @@ export function createPreview({
     viewport.render();
   }
   function resetModel() {
+    clearTimeout(inspectAfterResize);
     if (editing.slide) clearSlide(editing.slide);
     editing.slide = null;
     tools.worldControls?.update({ active: false });
@@ -77,10 +78,39 @@ export function createPreview({
     $('adapter-label').textContent = '等待连接';
     $('tree-search').value = '';
     $('note-text').value = '';
+    $('note-text').disabled = !review.active;
     $('transform-status').textContent = '';
     renderTree();
     showInspection(null);
     syncControls();
+  }
+  async function unmount() {
+    const ticket = ++loadTicket;
+    if (review.active) {
+      if (tools.timeline?.active) annotations.annotate();
+      exitBrush();
+      if (review.captureTimers.size) await settleAttachments(review.active);
+      if (ticket !== loadTicket) return false;
+      review.active.endedAt = iso();
+      review.active.draft = $('note-text').value;
+    }
+    ++player.epoch;
+    tools.timeline?.reset();
+    tools.fileDrop.reset();
+    player.iframe?.remove();
+    player.iframe = null;
+    review.active = null;
+    return true;
+  }
+  async function closeGame() {
+    if (!(await unmount())) return;
+    tools.workbench.close();
+    resetModel();
+    renderSessions();
+    renderJournal();
+    drafts.saveNow();
+    showFrame(null);
+    setStatus('等待导入');
   }
   async function loadSource(bytes, name, kind, assetWorkspace = null) {
     let session = newSession(name, kind, bytes.byteLength),
@@ -95,18 +125,7 @@ export function createPreview({
       toast('载入失败 · ' + err.message);
       return;
     }
-    const ticket = ++loadTicket;
-    if (review.active) {
-      exitBrush();
-      if (review.captureTimers.size) await settleAttachments(review.active);
-      if (ticket !== loadTicket) return;
-      review.active.endedAt = iso();
-      review.active.draft = $('note-text').value;
-    }
-    ++player.epoch;
-    tools.fileDrop.reset();
-    player.iframe?.remove();
-    player.iframe = null;
+    if (!(await unmount())) return;
     review.active = session;
     review.sessions.push(session);
     review.browseId = review.active.id;
@@ -115,17 +134,14 @@ export function createPreview({
     renderSessions();
     renderJournal();
     tools.workbench.open(html, name, assetWorkspace);
-    $('file-name').textContent = name;
-    $('file-name').title = name;
+    showFrame(name);
     setStatus('正在载入');
     player.iframe = mountFrame(name, doc, 'selection-box');
-    $('stage-empty').hidden = true;
-    $('frame-wrap').hidden = false;
     sizeFrame();
     fingerprint(bytes, session);
     addRecord('load', { text: '载入 ' + name });
     scheduleSave();
   }
 
-  return { loadSource, sizeFrame };
+  return { loadSource, sizeFrame, closeGame };
 }

@@ -17,8 +17,16 @@ description: 使用离线「试玩工作台」（试玩审阅台）导入 HTML �
 
 1. 用桌面浏览器打开工作台。独立发行包的入口是 `distribution/playable-workbench.html`，房车项目的入口是 `dist/试玩审阅台.html`。首次取用可从[工作台发行页](https://github.com/66szay/playable-approval-workbench/releases/latest)下载 `playable-workbench.html`。
 2. 在工作台顶部点 **导入 HTML / ZIP**，选择要审阅的试玩。手头没有试玩时，可在 **使用指南** 下载补给练习。ZIP 含多个 HTML 时选择对应入口。工作台只读取选中的 HTML 条目，引用同包其他文件的试玩需先打成自包含 HTML。
-3. 在视口右上角选屏幕比例，运行到要反馈的画面，点 **暂停**。可从 **对象层级** 按名称或路径选择；支持编辑器相机的 Cocos 3D 场景可直接在暂停视口点选。要从游戏原视角选择 UI，可在运行时点 **点选对象**。对普通 Canvas 自绘内容可用 **画笔 → 记录画笔** 圈出位置。接入 `window.playableReviewScene` 的游戏还可点选其暴露的对象。
+3. 在视口右上角选屏幕比例，按 **P** 暂停。完整版的 2D 试玩默认开启连续点选，可按 Ctrl 或 ⌘ 增减对象，或打开「多选」后连续点选。普通 Canvas 2D 的最近绘制区域可近似选取和批注。Cocos、房车纯 HTML、可访问场景的 Three.js 和提供 `window.playableReviewCamera` 的 3D 包可使用编辑器相机。
 4. 在 **添加批注** 写清触发步骤、实际表现和期望效果，按需勾选 **关联所选对象**，点 **记录批注**。在 **审阅记录** 选回本次会话，点顶部 **导出审阅 JSON**，打开文件核对试玩名和刚记下的批注。只需贴文字时可点 **复制 AI 摘要**。
+
+## 回放和切换包体
+
+两版自动录制运行画面。完整版在画面下方「审阅记录」里显示本轮时间线。悬停时间线或关键帧预览，点击缩略图或从「标记点」选择暂停帧。按 P 控制回放，左右键逐帧查看。回看时试玩保持暂停，批注使用该帧的时间、截图和录制帧号。审批弹窗可勾选附上预览截图。点「返回现场」再操作对象或继续试玩。
+
+脚本可用 `#timeline-play`、`#timeline-seek`、`#timeline-prev`、`#timeline-next`、`#timeline-marks`、`#timeline-keys .tl-key`、`#timeline-live`。核对 `#timeline-image` 的 `data-serial` 与导出记录的 `recordedFrame`。运行帧号另存为 `frame`。回看图像不回滚游戏内部状态。录制仅在内存保留最近 2 分钟或 48 MiB，性能对照时可点 `#timeline-record` 停录。
+
+「重玩」保留已应用修改并从头运行。「换包」「关闭」无需刷新页面。重玩、重新加载、换包、关闭都会清空录屏，请先导出批注和需要保留的修改。
 
 ## 视口、外观与标注
 

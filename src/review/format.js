@@ -98,6 +98,7 @@ function makeSummary(s) {
     if (!['annotation', 'transform', 'lens', 'visibility', 'undo'].includes(r.kind)) continue;
     const context = [
       fmtTime(r.elapsedMs),
+      r.recordedFrame ? '录制帧 ' + r.recordedFrame : '',
       r.frame == null ? '' : '帧 ' + r.frame,
       r.target?.path || '当前画面',
     ]

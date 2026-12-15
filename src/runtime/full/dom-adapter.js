@@ -1,5 +1,6 @@
 import { clip } from './protocol.js';
 import { domGizmo } from './dom-gizmo.js';
+import { createCanvasPicks } from './canvas-picks.js';
 
 const hiddenTags = new Set(['SCRIPT', 'STYLE', 'META', 'LINK', 'TEMPLATE', 'NOSCRIPT', 'BASE', 'TITLE']);
 
@@ -72,6 +73,7 @@ function componentNames(el) {
 // Ignore text and style churn from counters and animation loops.
 export function createDomAdapter(layout) {
   const { edits, domVisibility, visibilityFields, setDomVisible, readTransform, transformDom } = layout;
+  const canvas = createCanvasPicks(domVisibility);
   const maxNodes = 10000,
     domIds = new WeakMap(),
     domIndex = new Map();
@@ -88,6 +90,7 @@ export function createDomAdapter(layout) {
 
   function domNodes() {
     domIndex.clear();
+    canvas.reset();
     if (!document.body) return [];
     const nodes = [],
       seen = new WeakMap(),
@@ -114,12 +117,14 @@ export function createDomAdapter(layout) {
         kind: 'dom',
         ...visibilityFields(domVisibility(el, visibilityCache)),
       });
+      if (el.tagName === 'CANVAS') canvas.append(el, nodes.at(-1), nodes, maxNodes);
     }
     return nodes;
   }
 
   function inspectDom(id) {
     const el = domIndex.get(id);
+    if (!el) return canvas.inspect(id);
     if (!el?.isConnected) return null;
     const rect = el.getBoundingClientRect(),
       value = edits.get(el)?.current || readTransform(el).value;
@@ -144,13 +149,14 @@ export function createDomAdapter(layout) {
     const cache = new WeakMap();
     return (id) => {
       const el = domIndex.get(id);
-      return el?.isConnected ? visibilityFields(domVisibility(el, cache)) : null;
+      return el?.isConnected ? visibilityFields(domVisibility(el, cache)) : canvas.visibility(id, cache);
     };
   }
 
   function pick(x, y) {
     let el = document.elementFromPoint(x, y);
     if (window.reviewSandLayers) el = window.reviewSandLayers.pick(el, x, y);
+    else if (el?.tagName === 'CANVAS') return canvas.pick(el, x, y) ?? idFor(el);
     if (el && document.body?.contains(el)) return idFor(el);
   }
 
@@ -162,11 +168,13 @@ export function createDomAdapter(layout) {
 
   function setVisible(id, value) {
     const el = domIndex.get(id);
+    if (!el) throw Error('画布绘制项仅支持选取和批注');
     setDomVisible(el, value);
     window.reviewSandLayers?.changed(el, false);
   }
 
   function observe(onChange) {
+    canvas.observe(onChange);
     const observer = new MutationObserver((records) => {
       const relevant = (el) => el.nodeType === 1 && !hiddenTags.has(el.tagName.toUpperCase());
       if (
@@ -186,11 +194,18 @@ export function createDomAdapter(layout) {
         attributeFilter: ['data-review-name', 'data-node-name'],
       });
     }
-    return () => observer.disconnect();
+    return () => {
+      canvas.observe(null);
+      observer.disconnect();
+    };
   }
 
   return {
     nodes: domNodes,
+    pause: canvas.pause,
+    get canvasLayers() {
+      return !!window.reviewSandLayers || canvas.active;
+    },
     inspect: inspectDom,
     visibilityReader,
     pick,

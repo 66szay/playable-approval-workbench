@@ -3,6 +3,13 @@
     <div class="panel-head"><h2 id="pkg-approval-title">场景节点树和参数审批</h2><button value="cancel">关闭</button></div>
     <p id="pkg-subject"></p>
     <div id="pkg-summary"></div>
+    <div id="pkg-replay-reference" hidden>
+      <img id="pkg-replay-picture" alt="回放定位画面">
+      <div>
+        <label><input type="checkbox" id="pkg-include-replay"><span id="pkg-replay-caption"></span></label>
+        <small>预览截图可能包含临时调整，仅供定位。审批仍对应导入原件。</small>
+      </div>
+    </div>
     <label>布局与点选实测<textarea id="pkg-scene-note" placeholder="记录移动的节点、命中位置和重开效果"></textarea></label>
     <label>玩法参数实测<textarea id="pkg-param-note" placeholder="记录参数修改前后，实际画面或玩法如何变化"></textarea></label>
     <label>审阅人<input id="pkg-reviewer" maxlength="80"></label>

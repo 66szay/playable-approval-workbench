@@ -25,7 +25,8 @@ def cases(args, out):
     yield 'param-groups', 'verify_param_groups.py', WORKBENCH, LITE
     yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
     yield 'update', 'verify-update.py', WORKBENCH, LITE
-    for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'shortcuts', 'themes', 'viewport'):
+    for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'shortcuts',
+                 'themes', 'viewport', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key'):
         yield name, f'verify_{name}.py'
     for label, html in [('full', WORKBENCH), ('lite', LITE)]:
         yield f'model-{label}', 'verify_model_preview.py', html, out / f'model-{label}', '--glb', HERE / 'fixtures/triangle.glb'

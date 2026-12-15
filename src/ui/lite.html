@@ -48,12 +48,14 @@
             <div class="lite-transport">
               <span id="note-count" hidden aria-live="polite"></span>
               <button id="brush-button" type="button" aria-controls="lite-note" aria-pressed="false" title="暂停后画笔标记或写下批注" disabled>画笔批注</button>
-              <button id="pause-button" type="button" disabled>
+              <button id="pause-button" type="button" disabled aria-keyshortcuts="P" title="暂停或继续试玩 · P">
                 <span class="control-icon" aria-hidden="true">Ⅱ</span>
                 <span id="pause-label">暂停</span>
+                <kbd>P</kbd>
               </button>
             </div>
           </div>
+          {{include:timeline/panel}}
         </section>
         <div class="splitter" data-split="second" role="separator" tabindex="0"></div>
         <div class="lite-settings">
@@ -106,6 +108,7 @@
         <p>点画布下方「画笔批注」自动暂停，可单独写字或在画面上标记。圆形和方形从左上角拖到对角，按住 Shift 锁定等比，Ctrl+Z 或 ⌘Z 撤销一笔。</p>
         <p>「导出审阅 JSON」保存本次试玩的批注、笔迹和可用截图，也会收录当前未记录的内容。「导出试玩 HTML」保存调参与换皮结果。切换试玩或关闭页面前请先导出。</p>
       </section>
+      {{include:timeline/guide}}
       {{include:approval/guide}}
     </dialog>
     {{include:ui/dialogs}}

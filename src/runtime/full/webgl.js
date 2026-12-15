@@ -14,6 +14,10 @@ export function installDrawCounter() {
         continue;
       }
       function counted(...args) {
+        // A later wrapper (recorder, renderer, shader inspector) can change
+        // drawArrays identity before getContext returns. A counted call is
+        // direct evidence that this context is instrumented.
+        glSeen = true;
         if (drawBatch !== null) drawBatch++;
         return Reflect.apply(original, this, args);
       }

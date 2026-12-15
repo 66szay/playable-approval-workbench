@@ -67,12 +67,12 @@ export function createHierarchy({
   function paintEye(button, node) {
     const local = node.localVisible !== false,
       inherited = node.hiddenByParent === true,
-      supported = player.capabilities.visibility === true;
+      supported = player.capabilities.visibility === true && node.kind !== 'canvas-draw';
     const state = inherited ? '父级隐藏' : local ? '显示' : '隐藏';
     button.disabled = !supported;
     button.setAttribute('aria-pressed', String(local));
     button.setAttribute('aria-label', (local ? '隐藏 ' : '显示 ') + node.name + '，当前' + state);
-    button.title = supported ? (local ? '隐藏' : '显示') + '此对象 · ' + state : '此试玩未提供对象显隐接口';
+    button.title = supported ? (local ? '隐藏' : '显示') + '此对象 · ' + state : '此对象未提供显隐接口';
     button.dataset.visibility = inherited && local ? 'inherited' : local ? 'shown' : 'hidden';
     button.parentElement?.classList.toggle('tree-object-hidden', node.visible === false);
     button.querySelector('.visibility-origin').textContent = inherited ? '父隐' : '';

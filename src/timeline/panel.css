@@ -1,0 +1,414 @@
+body:has(#frame-wrap[hidden]) #timeline {
+  display: none;
+}
+.journal-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.journal-body #timeline {
+  flex: 0 0 61%;
+  min-width: 0;
+  overflow: auto;
+  border-top: none;
+  border-right: 1px solid var(--line-muted);
+  scrollbar-width: thin;
+}
+.journal-body #journal-rows {
+  min-width: 0;
+}
+.journal-body .journal-row {
+  grid-template-columns: 58px 56px minmax(0, 1fr);
+  gap: 7px;
+}
+body:has(#frame-wrap[hidden]) .journal-body .journal-row {
+  grid-template-columns: 68px 75px minmax(0, 1fr);
+}
+#pause-button kbd {
+  font: 11px var(--mono);
+  color: var(--muted);
+  padding-inline: 3px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+body[data-replay] #pause-button kbd,
+body[data-replay] .stage-controls .metrics,
+body:not([data-replay]) #timeline-stats {
+  display: none;
+}
+#timeline-stats {
+  color: var(--accent);
+  font: 11px var(--mono);
+}
+#timeline {
+  container: timeline / inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  padding: 6px 12px 2px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.journal-row .seek-record {
+  background: none;
+  color: var(--accent);
+  border: 0;
+  font: 11px var(--mono);
+  text-align: left;
+  padding: 0;
+  min-height: 16px;
+  align-self: start;
+}
+.journal-row .seek-record time {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.tl-actions strong {
+  font-weight: 600;
+  font-size: 12px;
+}
+.tl-actions,
+.tl-playback,
+.tl-rail,
+#timeline button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#timeline :is(button, select) {
+  min-height: 26px;
+  font-size: 11px;
+  padding: 3px 5px;
+  flex: none;
+  white-space: nowrap;
+}
+#timeline button {
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+}
+#timeline button:hover:enabled {
+  background: var(--hover);
+}
+#timeline-record i {
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: var(--muted);
+}
+#timeline-record[data-running='true'] i {
+  background: var(--danger);
+}
+#timeline-record {
+  color: var(--muted);
+}
+.tl-playback {
+  gap: 0;
+  background: var(--field);
+  border-radius: 6px;
+}
+.tl-playback button {
+  min-width: 26px;
+}
+.tl-playback svg {
+  fill: currentColor;
+  width: 13px;
+  height: 13px;
+}
+#timeline-time {
+  margin-left: 6px;
+  font: 13px var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+}
+#timeline-marks {
+  width: 74px;
+  margin-left: auto;
+}
+#timeline-frame {
+  color: var(--muted);
+  margin-inline: 4px;
+  white-space: nowrap;
+}
+#timeline :is(#timeline-live:enabled, #timeline-play:enabled) {
+  color: var(--accent);
+}
+#timeline #timeline-live:enabled {
+  background: var(--tint);
+}
+.tl-rail {
+  flex: none;
+  font: 11px var(--mono);
+  color: var(--muted);
+  gap: 9px;
+  height: 23px;
+}
+.tl-track {
+  position: relative;
+  flex: 1;
+  min-width: 20px;
+  height: 100%;
+}
+#timeline-seek {
+  --progress: 0%;
+  width: 100%;
+  margin: 0;
+  height: 100%;
+  cursor: ew-resize;
+  display: block;
+  appearance: none;
+  background: linear-gradient(to right, var(--accent) var(--progress), var(--line) var(--progress)) center /
+    100% 4px no-repeat;
+  accent-color: var(--accent);
+  touch-action: none;
+}
+#timeline-seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+#timeline-ticks {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 6px;
+}
+#timeline-ticks i {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 6px;
+  background: var(--warning);
+}
+#timeline-ticks i.note {
+  background: var(--success);
+}
+#timeline-hint {
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  position: fixed;
+  padding: 6px;
+  color: var(--text);
+  font: 12px var(--mono);
+  white-space: nowrap;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 22px #0005;
+  z-index: 25;
+}
+#timeline-hint img {
+  border-radius: 4px;
+}
+.tl-strip {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-height: 56px;
+  gap: 8px;
+  padding-bottom: 3px;
+}
+.tl-key-label {
+  flex: none;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  color: var(--muted);
+}
+#timeline #timeline-pin {
+  padding-inline: 2px;
+  min-width: 51px;
+  color: var(--accent);
+}
+#timeline-keys {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+  padding: 1px 1px 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+#timeline-keys:empty::before {
+  content: '等待录制画面…';
+  color: var(--muted);
+  margin-block: auto;
+}
+#timeline button.tl-key {
+  gap: 7px;
+  padding: 3px 7px 3px 3px;
+  border-color: var(--line-muted);
+  background: var(--field);
+  max-height: 112px;
+}
+#timeline button.tl-key:is(:focus-visible, :hover, [aria-current='true']) {
+  background: var(--tint);
+  border-color: var(--accent);
+  outline-offset: -2px;
+}
+.tl-key img {
+  height: 100%;
+  width: auto;
+  max-width: 105px;
+  min-width: 24px;
+  object-fit: contain;
+  border-radius: 3px;
+}
+.tl-key span {
+  display: grid;
+  text-align: left;
+  gap: 3px;
+}
+.tl-key time {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.tl-key b {
+  font-weight: 500;
+}
+.tl-key[data-kind='暂停'] b {
+  color: var(--warning);
+}
+.tl-key:is([data-kind='批注'], [data-kind='已标记']) b {
+  color: var(--success);
+}
+.lite .tl-strip {
+  height: 68px;
+  flex: none;
+}
+@media (max-width: 860px) {
+  body:not(.lite) main {
+    display: flex;
+    flex-direction: column;
+  }
+  body:not(.lite) .workspace {
+    display: contents;
+  }
+  #stage-panel {
+    order: 1;
+  }
+  body:not(.lite) [data-split='first'] {
+    order: 2;
+  }
+  #journal-panel {
+    order: 3;
+  }
+  body:not(.lite) [data-split='journal'] {
+    order: 4;
+  }
+  #hierarchy-panel {
+    order: 5;
+  }
+  body:not(.lite) [data-split='second'] {
+    order: 6;
+  }
+  body:not(.lite) #inspector-panel {
+    order: 7;
+  }
+  .journal-body {
+    flex-direction: column;
+  }
+  .journal-body #timeline {
+    flex-basis: auto;
+    height: 120px;
+    overflow: hidden;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    padding-inline: 7px;
+  }
+  .lite #timeline {
+    padding-inline: 7px;
+  }
+  .lite .tl-strip {
+    height: 56px;
+  }
+}
+#timeline-screen {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+#timeline-image {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+body[data-replay] :is(#world-tools, #main-preview, #inspect-content, #inspect-empty) {
+  display: none !important;
+}
+body[data-replay] #viewport-preview {
+  pointer-events: none;
+  opacity: 0;
+}
+body[data-replay] #review-pane::before {
+  content: '正在回看录制帧，可在画面上标记或写批注。返回现场后可继续选择和编辑对象。';
+  padding: 12px;
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1.6;
+  display: block;
+}
+body[data-replay] [inert]:not(#viewport-preview) {
+  opacity: 0.5;
+}
+body[data-replay] #timeline {
+  border-color: var(--accent);
+}
+@container timeline (max-width: 625px) {
+  .tl-actions strong {
+    display: none;
+  }
+}
+@container timeline (max-width: 565px) {
+  #timeline-frame {
+    display: none;
+  }
+  .tl-actions {
+    gap: 3px;
+  }
+  #timeline-time {
+    margin-left: 2px;
+  }
+}
+@container timeline (max-width: 445px) {
+  #timeline-play span,
+  #timeline-record span {
+    display: none;
+  }
+  #timeline #timeline-record {
+    padding: 4px;
+  }
+  #timeline #timeline-marks {
+    width: 63px;
+    padding-inline: 2px;
+  }
+  #timeline-time {
+    font-size: 11px;
+  }
+  #timeline :is(button, select) {
+    padding-inline: 3px;
+  }
+  #timeline #timeline-rate {
+    width: 44px;
+  }
+}
+@container timeline (max-width: 350px) {
+  #timeline-time {
+    position: absolute;
+    left: -9999px;
+  }
+  .tl-actions {
+    position: relative;
+  }
+}

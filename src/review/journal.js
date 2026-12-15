@@ -68,7 +68,14 @@ export function createJournal({ state, chartState }) {
       const item = element('div', 'journal-row'),
         time = element('time', '', fmtTime(row.elapsedMs));
       time.title = row.at || '';
-      item.append(time);
+      if (s === review.active && Number.isFinite(row.elapsedMs)) {
+        const seek = element('button', 'seek-record');
+        seek.title = '在时间线上回看 ' + time.textContent;
+        seek.type = 'button';
+        seek.append(time);
+        seek.onclick = () => state.tools.timeline.jump(row);
+        item.append(seek);
+      } else item.append(time);
       const type =
         review.filter === 'performance'
           ? '性能'
@@ -81,6 +88,7 @@ export function createJournal({ state, chartState }) {
         desc.textContent = 'FPS ' + (row.fps ?? '—') + '  ·  Draw calls ' + (row.drawCalls ?? '—');
       else desc.textContent = review.filter === 'events' ? eventDetail(row) : describe(row);
       const context = [
+        row.recordedFrame ? '录制帧 ' + row.recordedFrame : '',
         row.frame == null ? '' : '帧 ' + row.frame,
         row.target?.path || row.target?.name || '',
         review.filter === 'performance' ? row.source || '' : '',

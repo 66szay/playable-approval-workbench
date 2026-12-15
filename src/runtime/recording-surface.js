@@ -1,0 +1,187 @@
+// Keep the most recently painted back buffer, including on frames where only
+// a 2D HUD changes. Do not request preserveDrawingBuffer on the game's behalf.
+export function trackWebGL(isRecording) {
+  const copies = new WeakMap();
+  const pending = new Set();
+  const proto = HTMLCanvasElement.prototype;
+  const getContext = proto.getContext;
+  proto.getContext = function (kind, ...args) {
+    const context = Reflect.apply(getContext, this, [kind, ...args]);
+    if (context && /^(experimental-)?webgl2?$/i.test(kind) && !copies.has(this)) {
+      const canvas = this;
+      copies.set(canvas, null);
+      for (const method of [
+        'clear',
+        'drawArrays',
+        'drawElements',
+        'drawRangeElements',
+        'drawArraysInstanced',
+        'drawElementsInstanced',
+        'blitFramebuffer',
+        'clearBufferfv',
+      ]) {
+        const original = context[method];
+        if (typeof original !== 'function') continue;
+        context[method] = function (...params) {
+          if (isRecording() && !pending.has(canvas)) {
+            if (!pending.size) queueMicrotask(flush);
+            pending.add(canvas);
+          }
+          return Reflect.apply(original, this, params);
+        };
+      }
+    }
+    return context;
+  };
+
+  function flush() {
+    for (const source of pending) {
+      if (!source.isConnected || !source.width || !source.height) continue;
+      try {
+        const copy = copies.get(source) || document.createElement('canvas');
+        const scale = Math.min(1, 640 / Math.max(source.width, source.height));
+        const w = Math.max(1, Math.round(source.width * scale));
+        const h = Math.max(1, Math.round(source.height * scale));
+        if (copy.width !== w || copy.height !== h) {
+          copy.width = w;
+          copy.height = h;
+        }
+        const ctx = copy.getContext('2d');
+        ctx.globalCompositeOperation = 'copy';
+        ctx.drawImage(source, 0, 0, w, h);
+        copies.set(source, copy);
+      } catch {
+        copies.set(source, null);
+      }
+    }
+    pending.clear();
+  }
+  return {
+    flush,
+    image: (canvas) => (copies.has(canvas) ? copies.get(canvas) : canvas),
+  };
+}
+
+function visible(element) {
+  const box = element.getBoundingClientRect();
+  return (
+    box.width &&
+    box.height &&
+    box.right > 0 &&
+    box.bottom > 0 &&
+    box.left < innerWidth &&
+    box.top < innerHeight &&
+    element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false
+  );
+}
+
+// Serialize only a small, inert visual copy. No game script, iframe or
+// executable HTML crosses the sandbox. Leave the actual canvases to drawImage.
+function domImage(hasCanvas) {
+  const skip = 'script,iframe,object,embed,link,meta,base,title,template,noscript,audio,source';
+  if (hasCanvas) {
+    // Canvas-only playables (including WebGL + HUD) never need SVG decoding.
+    const other = document.body.querySelectorAll(':not(canvas,video,style,' + skip + ')');
+    if (
+      ![...other].some((el) => !el.querySelector('canvas,video') && visible(el)) &&
+      ![...document.body.childNodes].some((el) => el.nodeType === 3 && el.data.trim())
+    )
+      return null;
+  }
+  const scratch = document.implementation.createHTMLDocument('');
+  const animated = new Set(document.getAnimations().map((animation) => animation.effect?.target));
+  let count = 0;
+  function copy(node) {
+    if (++count > 2500) throw Error('DOM 过大');
+    if (node.nodeType === 3) return scratch.createTextNode(node.data);
+    if (node.nodeType !== 1 || node.matches(skip)) return;
+    const item = scratch.importNode(node, false);
+    for (const attr of [...item.attributes]) {
+      if (/^on|^srcdoc$/i.test(attr.name)) item.removeAttribute(attr.name);
+    }
+    if (node.matches('canvas,video')) item.style.setProperty('opacity', '0', 'important');
+    if (node.matches('input[type=password]')) item.removeAttribute('value');
+    if (animated.has(node)) {
+      const current = getComputedStyle(node);
+      for (const key of [
+        'opacity',
+        'transform',
+        'scale',
+        'rotate',
+        'translate',
+        'left',
+        'top',
+        'color',
+        'background-color',
+      ])
+        item.style.setProperty(key, current.getPropertyValue(key), 'important');
+    }
+    for (const child of node.childNodes) {
+      const nested = copy(child);
+      if (nested) item.append(nested);
+    }
+    return item;
+  }
+  const html = copy(document.documentElement);
+  const style = scratch.createElement('style');
+  style.textContent =
+    '*{animation:none!important;transition:none!important}' +
+    (hasCanvas ? 'html,body{background:transparent!important}' : '');
+  html.append(style);
+  const markup = new XMLSerializer().serializeToString(html);
+  if (markup.length > 2500000) throw Error('DOM 素材过大');
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' +
+    innerWidth +
+    '" height="' +
+    innerHeight +
+    '"><foreignObject width="100%" height="100%">' +
+    markup +
+    '</foreignObject></svg>';
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  return img;
+}
+
+export async function paintRecording(ctx, gl, width, height) {
+  const w = ctx.canvas.width,
+    h = ctx.canvas.height;
+  ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
+  for (const color of [
+    '#11171b',
+    getComputedStyle(document.documentElement).backgroundColor,
+    getComputedStyle(document.body).backgroundColor,
+  ]) {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, width, height);
+  }
+  gl.flush();
+  const layers = Array.from(document.querySelectorAll('canvas,video'))
+    .filter(visible)
+    .map((el) => ({ el, style: getComputedStyle(el) }))
+    .sort((a, b) => (Number(a.style.zIndex) || 0) - (Number(b.style.zIndex) || 0));
+  let painted = 0;
+  for (const { el, style } of layers) {
+    const image = gl.image(el);
+    if (!image || (el.localName === 'video' && el.readyState < 2)) continue;
+    const box = el.getBoundingClientRect();
+    ctx.globalAlpha = Number(style.opacity);
+    ctx.fillStyle = style.backgroundColor;
+    ctx.fillRect(box.left, box.top, box.width, box.height);
+    ctx.drawImage(image, box.left, box.top, box.width, box.height);
+    painted++;
+  }
+  ctx.globalAlpha = 1;
+  try {
+    const overlay = domImage(layers.length > 0);
+    if (overlay) {
+      await overlay.decode();
+      ctx.drawImage(overlay, 0, 0, width, height);
+      return painted ? 'composite' : 'dom';
+    }
+  } catch {
+    if (painted) return 'canvas-only';
+  }
+  if (!painted) throw Error('无法读取画面');
+  return 'canvas';
+}

@@ -33,3 +33,17 @@
 #pkg-approval::backdrop {
   background: rgb(0 0 0 / 0.4);
 }
+#pkg-replay-reference, #pkg-replay-reference label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#pkg-replay-picture {
+  width: 68px;
+  height: 70px;
+  object-fit: contain;
+  background: var(--canvas);
+}
+#pkg-replay-reference small {
+  color: var(--muted);
+}

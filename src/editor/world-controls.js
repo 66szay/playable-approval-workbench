@@ -4,6 +4,7 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     image = $('main-image');
   let active = false,
     mainId = null,
+    canFocus = true,
     nav = 'orbit',
     drag = null,
     pending = null,
@@ -66,14 +67,19 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
       return;
     }
     mainId = state.id;
-    $('edit-main-camera').title = '编辑项目主相机 · ' + state.name;
+    canFocus = state.focus !== false;
+    $('world-focus').hidden = !canFocus;
+    $('edit-main-camera').title = mainId ? '编辑项目主相机 · ' + state.name : '关闭编辑器相机并恢复主视角';
+    $('edit-main-camera').lastElementChild.textContent = mainId ? '编辑相机 ↗' : '返回主视角 ↗';
     if (state.image) image.src = state.image;
+    image.hidden = !image.hasAttribute('src');
     lines = state.lines || [];
     drawGuides();
   }
   $('world-toggle').onclick = () => toggle(active ? 'close' : 'open');
   $('edit-main-camera').onclick = () => {
     if (mainId) select(mainId);
+    else if (active) toggle('close');
   };
   $('world-reset').onclick = () => send('reset');
   $('world-focus').onclick = () => send('focus', { id: selectedId() });
@@ -150,9 +156,9 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     update,
     sync(enabled, busy) {
       $('world-toggle').disabled = !enabled || busy;
-      $('world-toggle').title = enabled ? '切换独立观察视角' : '需要 Cocos 3D 场景';
+      $('world-toggle').title = enabled ? '切换独立观察视角' : '需要可重绘的 HTML 3D 或 Cocos 相机';
       overlay.style.pointerEvents = busy ? 'none' : '';
-      $('world-focus').disabled = !selectedId() || busy;
+      $('world-focus').disabled = !canFocus || selectedId() == null || busy;
       $('edit-main-camera').disabled = busy;
     },
   };

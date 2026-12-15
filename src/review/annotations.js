@@ -4,6 +4,7 @@ import { iso, clone } from '../host/values.js';
 import { vectors, editable } from '../editor/vectors.js';
 import { limits } from './metrics.js';
 import { exportBundle, makeSummary } from './format.js';
+import { recordedCapture, recordedNote } from '../timeline/history.js';
 
 export function createAnnotations({
   state,
@@ -25,19 +26,23 @@ export function createAnnotations({
     const text = $('note-text').value.trim(),
       drawing = tools.brush?.snapshot();
     if ((!text && !drawing) || !review.active) return;
-    const target = $('attach-object').checked ? objectRef(scene.selected) : null;
+    const recorded = tools.timeline.mark();
+    const target = !recorded && $('attach-object').checked ? objectRef(scene.selected) : null;
     if (target) {
       target.transform = editable(scene.selected) ? vectors(scene.selected) : null;
       target.bounds = clone(scene.selected.bounds) || null;
     }
     const session = review.active,
-      recentEvents = session.events.slice(-8).map((e) => ({
-        kind: e.kind,
-        name: e.name,
-        detail: clone(e.detail),
-        elapsedMs: e.elapsedMs,
-        frame: e.frame,
-      }));
+      recentEvents = session.events
+        .filter((e) => !recorded || e.elapsedMs <= recorded.ms)
+        .slice(-8)
+        .map((e) => ({
+          kind: e.kind,
+          name: e.name,
+          detail: clone(e.detail),
+          elapsedMs: e.elapsedMs,
+          frame: e.frame,
+        }));
     const targets =
       target && scene.selectedIds.size > 1
         ? [...scene.inspected.values()].map((node) => ({
@@ -53,9 +58,19 @@ export function createAnnotations({
       recentEvents,
       viewport: { width: player.iframe.clientWidth, height: player.iframe.clientHeight },
       frameSource: 'latest-sample',
+      ...(recorded ? recordedNote(recorded) : {}),
       ...(drawing ? { drawing } : {}),
     });
-    if (player.ready) {
+    if (recorded) {
+      const requestId = record.id;
+      review.captureTimers.set(
+        requestId,
+        setTimeout(() => review.captureTimers.delete(requestId), 6000),
+      );
+      recordedCapture(recorded)
+        .then((image) => attachCapture({ ...image, requestId }))
+        .catch(() => attachCapture({ requestId }));
+    } else if (player.ready) {
       request('context', { id: target?.id })
         .then((context) => {
           record.frame = context.frame;
@@ -133,7 +148,7 @@ export function createAnnotations({
   async function download() {
     const session = chartState();
     if (!session) return;
-    if (session === review.active && tools.brush?.hasInk) annotate();
+    if (session === review.active && (tools.brush?.hasInk || tools.timeline.active)) annotate();
     await settleAttachments(session);
     const data = exportBundle(session),
       json = JSON.stringify(data, null, 2);
@@ -150,7 +165,7 @@ export function createAnnotations({
     toast('已导出 ' + session.source.name + ' 的审阅记录');
   }
   async function copySummary() {
-    if (chartState() === review.active && tools.brush?.hasInk) annotate();
+    if (chartState() === review.active && (tools.brush?.hasInk || tools.timeline.active)) annotate();
     const text = makeSummary(chartState());
     if (!text) return;
     try {

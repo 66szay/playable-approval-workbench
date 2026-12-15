@@ -65,8 +65,8 @@
     if (stacked.matches) {
       const stage = bounds('stage-height', 320, Math.max(680, height), height * 0.64);
       const tree = bounds('tree-height', 150, Math.max(480, height), 245);
-      const pairHeight = clamp(height * 0.8, 520, 760);
-      const inspector = bounds('inspector-height', 205, pairHeight - 135, pairHeight - 195);
+      const pairHeight = clamp(height * 0.93, 670, 900);
+      const inspector = bounds('inspector-height', 205, pairHeight - 266, pairHeight - 340);
       describe(first, stage, '试玩视口高度', 'stage-panel', 'horizontal', 1);
       describe(second, tree, '对象层级高度', 'hierarchy-panel', 'horizontal', 1);
       describe(last, inspector, '检查器高度', 'inspector-panel', 'horizontal', 1);
@@ -84,7 +84,7 @@
     const contentHeight =
       main.clientHeight - parseFloat(mainStyle.paddingTop) - parseFloat(mainStyle.paddingBottom);
     const journalMax = Math.max(100, contentHeight - last.offsetHeight - 315);
-    const journal = bounds('journal-height', 100, journalMax, clamp(height * 0.16, 115, 175));
+    const journal = bounds('journal-height', Math.min(165, journalMax), journalMax, clamp(height * 0.23, 182, 238));
     describe(last, journal, '审阅记录高度', 'journal-panel', 'horizontal', -1);
   }
 

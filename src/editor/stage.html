@@ -1,7 +1,7 @@
 <section class="panel stage" id="stage-panel">
   {{include:ui/viewport}}
   <div class="stage-edit-tools">
-    <button id="world-toggle" type="button" aria-pressed="false" title="暂停并从独立视角观察 Cocos 关卡" disabled="">
+    <button id="world-toggle" type="button" aria-pressed="false" title="暂停并从独立视角观察 3D 关卡" disabled="">
       编辑器相机
     </button>
     <div class="transform-tools" role="toolbar" aria-label="对象变换工具">
@@ -65,15 +65,18 @@
   </div>
   <div class="stage-controls">
     <div class="transport">
-      <button id="pause-button" type="button" disabled="">
+      <button id="pause-button" type="button" disabled="" aria-keyshortcuts="P" title="暂停或继续试玩 · P">
         <span class="control-icon" aria-hidden="true">Ⅱ</span>
         <span id="pause-label">暂停</span>
+        <kbd>P</kbd>
       </button>
-      <button id="pick-button" type="button" aria-pressed="false" disabled="">
+      <button id="pick-button" type="button" title="连续点选对象 · Ctrl 或 ⌘ 增减选区，Shift 追加" aria-pressed="false" disabled="">
         <span class="control-icon" aria-hidden="true">⌖</span>
         点选对象
       </button>
+      <button id="pick-multiple" type="button" title="连续点击画面中的对象，加入或移出选区" aria-pressed="false" disabled="">多选</button>
     </div>
+    <span id="timeline-stats"></span>
     <div class="metrics" aria-label="运行统计">
       <span>
         <b id="fps-value">—</b>

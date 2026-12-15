@@ -1,0 +1,44 @@
+<section id="timeline" aria-label="录屏时间线">
+  <div class="tl-actions">
+    <strong title="只录制当前打开的试玩">本轮时间线</strong>
+    <button id="timeline-record" type="button" aria-label="录制运行画面" aria-pressed="true" title="运行时自动录制画面，最多保留最近 2 分钟或 48 MiB。点击停止录制">
+      <i></i><span>录制中</span>
+    </button>
+    <div class="tl-playback">
+      <button id="timeline-prev" type="button" aria-label="上一录制帧" title="上一录制帧 · ←" disabled>
+        <svg viewBox="0 0 16 16"><path d="M2 2h2v12H2zM14 2 5 8l9 6z"/></svg>
+      </button>
+      <button id="timeline-play" type="button" aria-label="回放" title="回放录制画面" disabled>
+        <svg viewBox="0 0 16 16"><path d="M3 1v14l11-7z"/></svg><span>回放</span>
+      </button>
+      <button id="timeline-next" type="button" aria-label="下一录制帧" title="下一录制帧 · →" disabled>
+        <svg viewBox="0 0 16 16"><path d="M12 2h2v12h-2zM2 2l9 6-9 6z"/></svg>
+      </button>
+    </div>
+    <select id="timeline-rate" aria-label="回放速度" title="回放速度">
+      <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option><option value="2">2×</option>
+    </select>
+    <span id="timeline-time">00:00.00</span>
+    <span id="timeline-frame"></span>
+    <select id="timeline-marks" title="跳转到暂停或批注所在的录制帧" aria-label="跳转到暂停或批注帧" disabled>
+      <option value="">标记点</option>
+    </select>
+    <button type="button" id="timeline-live" title="退出回放并回到试玩暂停处" disabled>返回现场</button>
+  </div>
+  <div class="tl-rail">
+    <span id="timeline-start">00:00</span>
+    <div class="tl-track">
+      <input id="timeline-seek" type="range" aria-label="录屏时间线，左右键逐帧回溯" step="1" min="0" max="0" value="0" disabled>
+      <div id="timeline-ticks"></div>
+    </div>
+    <span id="timeline-end">00:00</span>
+  </div>
+  <div class="tl-strip">
+    <div class="tl-key-label">
+      <strong>关键帧</strong>
+      <button type="button" id="timeline-pin" title="标记当前录制帧" disabled>＋ 标记</button>
+    </div>
+    <div id="timeline-keys" aria-label="重点变化帧，悬停预览或点击回看"></div>
+  </div>
+</section>

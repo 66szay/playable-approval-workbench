@@ -15,8 +15,8 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
   }
 
   function notifyPick(id, event, world = false) {
-    if (typeof id === 'string') selected = id;
-    else if (!world || id !== null) return;
+    if (typeof id === 'string' || Number.isFinite(id)) selected = id;
+    else if (id != null || (world && id !== null)) return;
     send('selected', {
       id,
       world,
@@ -27,12 +27,12 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
   }
 
   function refresh() {
-    if (selected) reportInspection();
+    if (selected != null) reportInspection();
   }
 
   function openWorld() {
-    if (clock.paused && scene.kind === 'cocos') {
-      scene.active.worldCommand({ action: 'open', optional: true });
+    if (clock.paused && scene.worldAvailable) {
+      scene.worldCommand({ action: 'open', optional: true });
       refresh();
     }
   }
@@ -56,12 +56,13 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
         elapsedMs: reading.elapsedMs,
         paused: clock.paused,
         metrics: reading,
-        node: p.id ? scene.active.inspect(p.id) : null,
+        node: p.id != null ? scene.active.inspect(p.id) : null,
       });
     },
     transform(p) {
       if (Array.isArray(p.entries)) {
         applyTransforms(scene.active, p.entries, layout);
+        scene.refreshCamera();
         selectionIds = p.ids || p.entries.map((item) => item.id);
       } else {
         applyTransform(scene.active, p, layout);
@@ -86,6 +87,7 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
       if (!before) throw Error('该对象已离开当前场景');
       const value = typeof p.visible === 'boolean' ? p.visible : !before.localVisible;
       adapter.setVisible(p.id, value);
+      scene.refreshCamera();
       const node = adapter.inspect(p.id),
         after = layout.visibilityFields(node);
       if (!after || after.localVisible !== value) throw Error('对象未接受显隐修改');
@@ -99,12 +101,11 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
       });
     },
     worldCamera(p) {
-      if (scene.kind !== 'cocos') throw Error('当前试玩未提供世界相机');
       if (p.action === 'pick') {
-        if (clock.paused) notifyPick(scene.active.worldCommand(p), p, true);
+        if (clock.paused) notifyPick(scene.worldCommand(p), p, true);
         return;
       }
-      scene.active.worldCommand(p);
+      scene.worldCommand(p);
       refresh();
     },
     cameraLens(p) {
@@ -125,6 +126,7 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
     },
     reset() {
       selected = null;
+      selectionIds = [];
       send('inspection', { node: null });
     },
   };

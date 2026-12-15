@@ -14,12 +14,14 @@ export function createWorkspace({
   chooseNode,
   beforeExport,
   createMaterialPanel,
+  reviewFrame,
 }) {
   const lite = !createMaterialPanel;
   const panes = lite
     ? ['params', 'assets', 'packages']
     : ['review', 'materials', 'params', 'assets', 'packages'];
   let state = null,
+    savedHtml = null,
     pane = panes[0];
   const current = () => state;
   const commands = createQueue(current, toast);
@@ -41,7 +43,7 @@ export function createWorkspace({
     queue,
     restart,
   });
-  const packages = createPackages({ profiles: parameters.profiles, exportSource });
+  const packages = createPackages({ profiles: parameters.profiles, exportSource, reviewFrame });
   // Compatibility with local scripts. The panels themselves use explicit dependencies.
   window.reviewParamProfiles = parameters.profiles;
   window.exportPlayableSource = exportSource;
@@ -80,7 +82,9 @@ export function createWorkspace({
     });
   }
   action('export-game', async (s) => {
-    download(title(s) + '-已调节.html', exportHtml(s), 'text/html;charset=utf-8');
+    const html = exportHtml(s);
+    download(title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
+    savedHtml = html;
   });
   const sourceInputs = [
     'export-game',
@@ -90,8 +94,45 @@ export function createWorkspace({
     'asset-search',
     'model-search',
   ];
-  for (const id of [...sourceInputs, 'asset-bind', 'asset-zip', 'asset-import']) $(id).disabled = true;
+  function disableSource() {
+    for (const id of [...sourceInputs, 'asset-bind', 'asset-zip', 'asset-import']) $(id).disabled = true;
+  }
+  disableSource();
   return {
+    restart() {
+      return queue((s) => {
+        beforeExport?.('重玩');
+        return restart(s);
+      });
+    },
+    confirmLeave(action) {
+      if (!state) return true;
+      if (packages.busy) {
+        toast('请等待包体操作完成后再' + action);
+        return false;
+      }
+      let changed = state.workspace.pending();
+      try {
+        beforeExport?.(action);
+        if (!changed) changed = renderedGame(state) !== savedHtml;
+      } catch {
+        // A partially edited field or a failed export should never trap a game.
+        changed = true;
+      }
+      if (!changed && !packages.multiple) return true;
+      const warning = [changed && '未导出的试玩修改', packages.multiple && '当前批量包列表']
+        .filter(Boolean)
+        .join('和');
+      return confirm(action + '会清除' + warning + '。是否继续？');
+    },
+    close() {
+      state = savedHtml = null;
+      packages.close();
+      parameters.reset(false);
+      disableSource();
+      materials?.reset();
+      assets.reset();
+    },
     layoutEdit(adapter, record) {
       if (!state) return;
       if (record.kind === 'undo') state.layoutEdits.delete(record.undoOf);
@@ -103,6 +144,7 @@ export function createWorkspace({
       materials?.selectNode(node);
     },
     open(html, name, existing) {
+      if (!existing?.workspace) savedHtml = html;
       state = {
         name,
         workspace: existing?.workspace || reviewAssets.create(html, name, existing?.entry),

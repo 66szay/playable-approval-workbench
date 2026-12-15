@@ -410,6 +410,10 @@ export function createMaterialPanel({
       $('mat-layer-label').hidden = true;
       for (const id of materialInputs) $(id).disabled = true;
       select.replaceChildren();
+      select.title = '';
+      $('material-object').replaceChildren();
+      $('material-object').title = '';
+      $('material-users').replaceChildren();
       $('material-fields').replaceChildren();
       $('material-usage').hidden = true;
       $('material-object-label').hidden = true;

@@ -1,5 +1,10 @@
 // Attach a bounded canvas image to a note. Read WebGL inside the render event,
 // before the browser discards the back buffer. The host draws the selection UI.
+let cameraCapture;
+export function setCameraCapture(callback) {
+  cameraCapture = callback;
+}
+
 (() => {
   const nativeTimeout = window.setTimeout.bind(window);
   const session = window.__reviewSession;
@@ -53,7 +58,13 @@
       // In DOM playables a canvas can be just a coin effect or a portrait.
       // Only export it as a visual reference if it occupies most of the viewport.
       const main = candidates.find((item) => item.area >= innerWidth * innerHeight * 0.5);
-      const canvas = cc?.game?.canvas || main?.canvas;
+      let camera;
+      try {
+        camera = cameraCapture?.();
+      } catch {
+        return reply();
+      }
+      const canvas = camera?.canvas || cc?.game?.canvas || main?.canvas;
       if (!canvas?.width || !canvas.height) return reply();
       function capture() {
         if (done) return;
@@ -64,6 +75,7 @@
           copy.height = Math.max(1, Math.round(canvas.height * scale));
           const ctx = copy.getContext('2d');
           ctx.drawImage(canvas, 0, 0, copy.width, copy.height);
+          if (camera?.hud) ctx.drawImage(camera.hud, 0, 0, copy.width, copy.height);
           // A discarded transparent framebuffer would export as a misleading black JPEG.
           const pixels = ctx.getImageData(0, 0, copy.width, copy.height).data;
           if (!pixels.some((value, index) => index % 4 === 3 && value > 0)) return reply();

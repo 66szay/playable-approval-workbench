@@ -6,9 +6,9 @@ import { chooseTarget, downloadJSON, safeName, saveBatch, stem } from './output.
 import { probeStartup } from './probe.js';
 
 // Full and lite share this coordinator. Package state belongs to one workbench.
-export function createPackages({ profiles: parameterProfiles, exportSource }) {
+export function createPackages({ profiles: parameterProfiles, exportSource, reviewFrame }) {
   const $ = (id) => document.getElementById('pkg-' + id);
-  const showApproval = createApprovalDialog($, downloadJSON);
+  const showApproval = createApprovalDialog($, downloadJSON, reviewFrame);
   const entries = [],
     profiles = new Map();
   let active,
@@ -217,5 +217,21 @@ export function createPackages({ profiles: parameterProfiles, exportSource }) {
   for (const mode of ['apply', 'export', 'save']) $(mode).onclick = () => run(() => batch(mode));
   $('check').onclick = () => run(async () => showApproval(await snapshot()));
   render();
-  return { opened, refresh: render };
+  return {
+    opened,
+    refresh: render,
+    get busy() {
+      return busy;
+    },
+    get multiple() {
+      return entries.length > 1;
+    },
+    close() {
+      active = switching = null;
+      entries.length = 0;
+      $('name').value = $('profile-name').value = '';
+      status('');
+      render();
+    },
+  };
 }

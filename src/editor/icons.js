@@ -44,7 +44,7 @@ function roles(node, adapter) {
     );
   } else if (adapter === 'dom') {
     const tag = components[0];
-    add(tag === 'canvas' ? 'canvas' : 'ui', tag ? [tag] : []);
+    add(tag === 'canvas' || node.kind === 'canvas-draw' ? 'canvas' : 'ui', tag ? [tag] : []);
   } else {
     const kind = String(node.kind || '').toLowerCase();
     if (['mesh', 'model', 'camera', 'light', 'ui', 'canvas', 'sprite'].includes(kind)) {

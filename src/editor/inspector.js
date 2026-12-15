@@ -52,8 +52,11 @@ export function createInspector({ state, bridge, canTransformSelection, controls
       $('object-path').textContent = (multiple ? '主选 · ' : '') + (node.path || node.name || '');
       $('object-components').replaceChildren(...(node.components || []).map((c) => element('span', '', c)));
       const canvas = node.kind === 'dom' && node.components?.includes('canvas');
-      $('canvas-scope').hidden = multiple || !canvas;
-      if (canvas)
+      const draws = [...scene.inspected.values()].some((n) => n.kind === 'canvas-draw');
+      $('canvas-scope').hidden = !draws && (multiple || !canvas);
+      if (draws)
+        $('canvas-scope').textContent = '画布绘制项按最近绘制区域估算，可多选批注。继续运行后将清除这些临时选区。';
+      else if (canvas)
         $('canvas-scope').textContent = node.hasCanvasLayers
           ? '已选中整张画布。可在层级中选择沙画区域、输送机或候桶架中的沙桶。'
           : '已选中整张画布。内部对象需由试玩提供 playableReviewScene 接口才能单独编辑。';

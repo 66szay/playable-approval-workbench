@@ -1,4 +1,6 @@
 import { installPlayableClock } from '../clock.js';
+import { createRecorder } from '../recorder.js';
+import { bindPauseKey } from '../pause-key.js';
 import { installReviewParams } from '../../parameters/runtime.js';
 import { createProtocol } from './protocol.js';
 import { createMetrics } from './metrics.js';
@@ -17,6 +19,7 @@ function start() {
   // loading the adapters, so the game does not need a copy in its DOM tree.
   document.currentScript?.remove();
   const { send, listen } = createProtocol(session);
+  bindPauseKey(() => send('pauseShortcut', {}));
 
   // Capture native scheduling before freezing the game's clock. The session,
   // DOM updates and resize redraws stay responsive even while paused.
@@ -27,9 +30,15 @@ function start() {
   const repeat = window.setInterval.bind(window);
   const startedAt = realTime();
   const clock = installPlayableClock({
-    onPause: (value) => scene.active.pause?.(value),
+    onPause(value) {
+      if (value) recorder.pause();
+      scene.pause(value);
+    },
     onBegin: () => metrics.begin(),
-    onEnd: () => metrics.end(),
+    onEnd() {
+      metrics.end();
+      recorder.sample();
+    },
   });
 
   const params = installReviewParams({}, () => send('paramsChanged', {}));
@@ -38,6 +47,7 @@ function start() {
   // Capture shader operations before wrapping WebGL calls to count draws.
   const material = createMaterialHandler({ dom, clock, redraw: () => scene.redraw() });
   const metrics = createMetrics({ clock, send, startedAt });
+  const recorder = createRecorder({ clock, send, read: metrics.read, repeat });
   const emit = installEventCapture({ realTime, send, metrics });
   const scene = createScene({ dom, clock, metrics, emit, send, later });
   const selection = createSelection({ scene, send, metrics, clock, layout });
@@ -63,6 +73,7 @@ function start() {
   listen(
     {
       ...selection.commands,
+      recording: recorder.set,
       tree: scene.publishTree,
       async params(p) {
         let value;
@@ -78,7 +89,7 @@ function start() {
       },
       mode(p) {
         const { paused, picking } = inputs.setMode(p);
-        if (paused || picking) scene.flushTree();
+        scene.flushTree();
         send('mode', { paused, picking, frame: metrics.frame, elapsedMs: metrics.elapsed() });
         if (p.openWorld) selection.openWorld();
         metrics.publish();

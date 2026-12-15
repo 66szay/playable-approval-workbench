@@ -33,8 +33,10 @@ export const createPlayableImporter = (loadSource, toast) => {
       }
       if (ticket === importTicket) await loadSource(bytes, name, 'import', { entry });
     } catch (err) {
-      toast('导入失败 · ' + err.message);
+      if (ticket === importTicket) toast('导入失败 · ' + err.message);
     }
   }
+  // A delayed file read must not reopen a package after a close or restart.
+  importFile.cancel = () => ++importTicket;
   return importFile;
 };

@@ -27,6 +27,8 @@ import { createGestures } from '../editor/gestures.js';
 import { createTransformInputs } from '../editor/inputs.js';
 import { createEvents } from './events.js';
 import { createPreview } from './preview.js';
+import { bindGameActions } from './frame.js';
+import { createTimeline } from '../timeline/panel.js';
 
 const state = createState();
 const { review, player, scene, editing, tools } = state;
@@ -193,7 +195,9 @@ function wire() {
     toggle: (action) => {
       if (editing.busy || !player.ready || !player.capabilities.worldCamera) return;
       exitBrush();
-      changeMode(true, false);
+      const pick = action === 'close' && review.active.adapter !== 'cocos';
+      if (pick) editing.transformTool = 'hand';
+      changeMode(true, pick);
       post('worldCamera', { action });
     },
   });
@@ -206,16 +210,18 @@ function wire() {
   };
   tools.workbench = createWorkspace({
     createMaterialPanel,
+    reviewFrame: () => tools.timeline.current,
     request,
     toast,
     record: addRecord,
     chooseNode: selectObject,
-    beforeExport: () => {
-      if (editing.busy) throw Error('请等待当前对象操作完成后再导出');
+    beforeExport: (action = '导出') => {
+      if (editing.busy) throw Error('请等待当前对象操作完成后再' + action);
       if (editing.dirtyInputs) throw Error('局部变换有未提交的数值，请先点击「应用变换」或重新选择对象');
     },
     reload: (html, name, workspace) => loadSource(new TextEncoder().encode(html), name, 'variant', workspace),
   });
+  bindGameActions(importFile, tools.workbench, preview.closeGame);
   reviewHierarchyIcons.legend($('type-legend'));
   setInterval(refreshVisibleRows, 700);
   tools.gizmo = reviewGizmo.mount($('frame-wrap'), {
@@ -244,9 +250,23 @@ function wire() {
       event.stopPropagation();
     }
   });
+  tools.timeline = createTimeline({
+    post,
+    toast,
+    pause() {
+      if (player.capabilities.worldCamera) changeMode(true, false);
+      else chooseTool('hand');
+    },
+    closeBrush: exitBrush,
+    sync: syncControls,
+    busy: () => !player.ready || editing.busy,
+    beforeMove: () => {
+      if (tools.brush?.hasInk || $('note-text').value.trim()) annotate();
+    },
+  });
   tools.brush = reviewBrush.create({
-    enter: () => changeMode(true, false),
-    leave: exitBrush,
+    enter: () => (tools.timeline.active ? tools.timeline.freeze() : changeMode(true, false)),
+    leave: controls.leaveBrush,
     save: annotate,
     change: syncControls,
   });
@@ -259,15 +279,32 @@ function wire() {
     e.target.value = '';
     importFile(file);
   });
-  $('pause-button').addEventListener('click', () => changeMode(!player.paused, false, !player.paused));
-  $('pick-button').addEventListener('click', () =>
-    changeMode(player.picking ? player.paused : true, !player.picking),
-  );
-  $('refresh-tree').addEventListener('click', () => post('tree'));
-  $('multi-select').addEventListener('click', () => {
-    scene.multiSelect = !scene.multiSelect;
-    syncControls();
+  $('pause-button').addEventListener('click', () => {
+    const pause = !player.paused;
+    const camera = pause && player.capabilities.worldCamera;
+    if (pause && !camera) chooseTool('hand');
+    else changeMode(pause, false, camera);
   });
+  $('pick-button').addEventListener('click', () => {
+    if (!player.picking) chooseTool('hand');
+    else {
+      if (editing.transformTool === 'hand') editing.transformTool = 'move';
+      changeMode(true, false);
+    }
+  });
+  $('refresh-tree').addEventListener('click', () => post('tree'));
+  function toggleMulti(event) {
+    scene.multiSelect = !scene.multiSelect;
+    // Tree selection is also useful while playing. The viewport toggle always
+    // enters inspection so touch users can add/remove objects immediately.
+    if (scene.multiSelect && (player.paused || event.currentTarget.id === 'pick-multiple')) {
+      if ($('world-overlay').hidden) chooseTool('hand');
+      else exitBrush();
+    }
+    syncControls();
+  }
+  $('multi-select').addEventListener('click', toggleMulti);
+  $('pick-multiple').addEventListener('click', toggleMulti);
   $('tree-search').addEventListener('input', renderTree);
   $('clear-selection').addEventListener('click', () => {
     applySelection([]);

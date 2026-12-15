@@ -56,6 +56,7 @@ function render(edition) {
     'packages/panel',
     'approval/dialog',
     'models/viewer',
+    'timeline/panel',
   ]
     .map((file) => read('src/' + file + '.css'))
     .join('\n');

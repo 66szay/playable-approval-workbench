@@ -28,6 +28,7 @@ export function createEvents({
     const m = bridge.receive(event);
     if (!m) return;
     const p = m.payload || {};
+    tools.timeline.receive(m.type, p);
     switch (m.type) {
       case 'fileDropPort':
         tools.fileDrop.connect(event.ports[0]);
@@ -71,22 +72,26 @@ export function createEvents({
           if (finite(p.frame)) player.metric.frame = p.frame;
           if (finite(p.elapsedMs)) player.metric.elapsedMs = p.elapsedMs;
           addRecord(player.paused ? 'pause' : 'resume');
-          if (player.paused && scene.selectedId && !editing.busy) post('inspect', { id: scene.selectedId });
+          if (player.paused && scene.selectedId != null && !editing.busy)
+            post('inspect', { id: scene.selectedId, ids: [...scene.selectedIds] });
           if (!player.paused) showBounds(null);
         }
         break;
       }
       case 'tree':
-        if (p.canvasLayers) $('adapter-label').textContent = 'DOM + Canvas 2D';
+        if (review.active.adapter === 'dom')
+          $('adapter-label').textContent = p.canvasLayers ? 'DOM + Canvas 2D' : 'dom';
         if (Array.isArray(p.nodes)) indexTree(p.nodes);
         break;
       case 'visibilityState':
         if (Array.isArray(p.rows)) applyVisibilityState(p.rows);
         break;
       case 'selected':
-        if (!editing.busy && (p.id != null || p.world)) {
+        if (!editing.busy && (p.id != null || p.world || player.picking)) {
           selectObject(p.id, p);
-          if (player.picking && !scene.multiSelect && !p.ctrlKey && !p.metaKey && !p.shiftKey)
+          // Stay in selection mode for repeated clicks. W/E/R with no target
+          // use a single pick to reveal the requested transform handles.
+          if (player.picking && p.id != null && editing.transformTool !== 'hand' && !scene.multiSelect)
             changeMode(player.paused, false);
         }
         break;

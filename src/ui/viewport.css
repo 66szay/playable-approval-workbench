@@ -1,6 +1,32 @@
 .stage-title {
   flex-wrap: wrap;
 }
+#game-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#game-actions button {
+  min-height: 28px;
+  padding: 3px 8px;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#game-actions .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+@container stage (max-width: 620px) {
+  #game-actions .ui-icon {
+    display: none;
+  }
+}
+@container stage (max-width: 400px) {
+  #game-actions button {
+    padding-inline: 5px;
+  }
+}
 .viewport-controls {
   display: flex;
   flex-wrap: wrap;

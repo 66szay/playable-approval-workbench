@@ -1,5 +1,7 @@
 import './capture.js';
 import { installPlayableClock } from './clock.js';
+import { createRecorder } from './recorder.js';
+import { bindPauseKey } from './pause-key.js';
 import { createReviewModelReader } from './models.js';
 import { installReviewParams } from '../parameters/runtime.js';
 // On-demand pause and redraw, without collecting a scene tree or frame statistics.
@@ -11,13 +13,21 @@ import { installReviewParams } from '../parameters/runtime.js';
   document.currentScript?.remove();
   const channel = 'playable-review-v1';
   const send = (type, payload = {}) => parent.postMessage({ channel, session, type, payload }, '*');
+  bindPauseKey(() => send('pauseShortcut'));
   const params = installReviewParams({}, () => send('paramsChanged'));
   const modelReader = createReviewModelReader();
   let heldDirector = null,
     resumeDirector = false;
+  const repeat = window.setInterval.bind(window);
+  let frame = 0;
   const clock = installPlayableClock({
+    onEnd() {
+      frame++;
+      recorder.sample();
+    },
     onPause(stopped) {
       if (stopped) {
+        recorder.pause();
         const director = window.cc?.director;
         if (
           !director?.getScene?.() ||
@@ -37,6 +47,12 @@ import { installReviewParams } from '../parameters/runtime.js';
     },
   });
   const started = clock.gameTime();
+  const recorder = createRecorder({
+    clock,
+    send,
+    repeat,
+    read: () => ({ frame, elapsedMs: Math.max(0, Math.round(clock.gameTime() - started)) }),
+  });
   window.reviewCocos = {
     ready: () => !!heldDirector,
     redraw() {
@@ -52,7 +68,8 @@ import { installReviewParams } from '../parameters/runtime.js';
       event.stopImmediatePropagation();
       const p = m.payload || {};
       try {
-        if (m.type === 'mode') {
+        if (m.type === 'recording') recorder.set(p);
+        else if (m.type === 'mode') {
           clock.setPaused(!!p.paused);
           send('mode', {
             paused: clock.paused,

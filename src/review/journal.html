@@ -1,0 +1,22 @@
+<section class="panel journal" id="journal-panel">
+  <div class="journal-heading">
+    <div class="journal-title">
+      <h2>审阅记录</h2>
+      <span id="record-count" class="count">0</span>
+    </div>
+    <div class="journal-tabs" aria-label="筛选记录">
+      <button type="button" data-filter="review" aria-pressed="true">批注与变更</button>
+      <button type="button" data-filter="events" aria-pressed="false">运行事件</button>
+      <button type="button" data-filter="performance" aria-pressed="false">性能采样</button>
+      <span id="save-state" role="status">本地草稿</span>
+    </div>
+    <div class="journal-tools">
+      <label>
+        <span class="sr-only">查看会话</span>
+        <select id="history-select"></select>
+      </label>
+      <button id="copy-summary" type="button">复制 AI 摘要</button>
+    </div>
+  </div>
+  <div id="journal-rows"></div>
+</section>

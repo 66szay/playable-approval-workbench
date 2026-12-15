@@ -1,0 +1,204 @@
+import { clip } from './protocol.js';
+import { domGizmo } from './dom-gizmo.js';
+
+const hiddenTags = new Set(['SCRIPT', 'STYLE', 'META', 'LINK', 'TEMPLATE', 'NOSCRIPT', 'BASE', 'TITLE']);
+
+function label(el) {
+  const layer = window.reviewSandLayers?.describe(el);
+  if (layer) return layer.name;
+  const authored = sceneName(el);
+  if (authored) return clip(authored, 160);
+  const tag = el.localName || el.tagName;
+  if (el.id) return clip(tag + '#' + el.id, 160);
+  const cls = Array.from(el.classList || []).slice(0, 2);
+  const title =
+    el.getAttribute('aria-label') ||
+    el.getAttribute('alt') ||
+    el.getAttribute('title') ||
+    el.getAttribute('data-id');
+  return clip(tag + (cls.length ? '.' + cls.join('.') : '') + (title ? ' · ' + title : ''), 160);
+}
+function sceneName(el) {
+  return (el.getAttribute('data-review-name') || el.getAttribute('data-node-name') || '').trim();
+}
+function segment(el, index) {
+  return el.id || el === document.body || sceneName(el)
+    ? label(el)
+    : label(el) + ':nth-of-type(' + index + ')';
+}
+// Session DOM ids are deliberately ephemeral. Save a stable selector instead,
+// anchored to the closest unique authored id. Never export the sandbox-only
+// Sand R7 hit targets as modifications to unrelated pixels in the real game.
+function layoutSelector(el) {
+  if (window.reviewSandLayers) return null;
+  const parts = [];
+  for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
+    if (node === document.body) {
+      parts.unshift('body');
+      break;
+    }
+    for (const attr of ['data-review-id', 'id', 'data-id', 'data-review-name', 'data-node-name']) {
+      const value = node.getAttribute(attr);
+      if (!value) continue;
+      const selector = '[' + attr + '="' + CSS.escape(value) + '"]';
+      if (document.querySelectorAll(selector).length === 1) return [selector, ...parts].join('>');
+    }
+    let index = 1;
+    for (let p = node.previousElementSibling; p; p = p.previousElementSibling)
+      if (p.localName === node.localName) index++;
+    parts.unshift(CSS.escape(node.localName) + ':nth-of-type(' + index + ')');
+  }
+  return parts.join('>');
+}
+function domPath(el) {
+  const parts = [];
+  for (let p = el; p && p !== document.documentElement; p = p.parentElement) {
+    let index = 1;
+    if (!p.id) {
+      for (let prior = p.previousElementSibling; prior; prior = prior.previousElementSibling) {
+        if (prior.localName === p.localName) index++;
+      }
+    }
+    parts.unshift(segment(p, index));
+  }
+  return clip(parts.join('/'), 1024);
+}
+function componentNames(el) {
+  const layer = window.reviewSandLayers?.describe(el);
+  return layer ? [el.localName, layer.kind, 'Canvas 2D'] : [el.localName];
+}
+
+// Many HTML games construct hit targets after loading resources asynchronously.
+// Ignore text and style churn from counters and animation loops.
+export function createDomAdapter(layout) {
+  const { edits, domVisibility, visibilityFields, setDomVisible, readTransform, transformDom } = layout;
+  const maxNodes = 10000,
+    domIds = new WeakMap(),
+    domIndex = new Map();
+  let nodeSerial = 0;
+  function idFor(el) {
+    let id = domIds.get(el);
+    if (!id) {
+      id = 'dom:' + ++nodeSerial;
+      domIds.set(el, id);
+    }
+    domIndex.set(id, el);
+    return id;
+  }
+
+  function domNodes() {
+    domIndex.clear();
+    if (!document.body) return [];
+    const nodes = [],
+      seen = new WeakMap(),
+      visibilityCache = new WeakMap();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
+      acceptNode: (el) =>
+        hiddenTags.has(el.tagName.toUpperCase()) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    });
+    for (let el = document.body; el && nodes.length < maxNodes; el = walker.nextNode()) {
+      const parent = seen.get(el.parentElement);
+      const index = (parent?.counts.get(el.localName) || 0) + 1;
+      parent?.counts.set(el.localName, index);
+      const name = label(el),
+        id = idFor(el);
+      const path = clip((parent ? parent.path + '/' : '') + segment(el, index), 1024);
+      seen.set(el, { id, path, counts: new Map() });
+      nodes.push({
+        id,
+        parentId: parent?.id || null,
+        name,
+        path,
+        components: componentNames(el),
+        scripts: window.reviewDOMScripts(el),
+        kind: 'dom',
+        ...visibilityFields(domVisibility(el, visibilityCache)),
+      });
+    }
+    return nodes;
+  }
+
+  function inspectDom(id) {
+    const el = domIndex.get(id);
+    if (!el?.isConnected) return null;
+    const rect = el.getBoundingClientRect(),
+      value = edits.get(el)?.current || readTransform(el).value;
+    return {
+      id,
+      name: label(el),
+      path: domPath(el),
+      layoutSelector: layoutSelector(el),
+      components: componentNames(el),
+      scripts: window.reviewDOMScripts(el),
+      ...value,
+      ...visibilityFields(domVisibility(el)),
+      materialTarget: el.tagName === 'CANVAS',
+      hasCanvasLayers: el.tagName === 'CANVAS' && !!window.reviewSandLayers,
+      kind: 'dom',
+      gizmo: domGizmo(el, rect, value),
+      bounds: { x: rect.x, y: rect.y, w: rect.width, h: rect.height },
+    };
+  }
+
+  function visibilityReader() {
+    const cache = new WeakMap();
+    return (id) => {
+      const el = domIndex.get(id);
+      return el?.isConnected ? visibilityFields(domVisibility(el, cache)) : null;
+    };
+  }
+
+  function pick(x, y) {
+    let el = document.elementFromPoint(x, y);
+    if (window.reviewSandLayers) el = window.reviewSandLayers.pick(el, x, y);
+    if (el && document.body?.contains(el)) return idFor(el);
+  }
+
+  function transform(id, changes, batch) {
+    const el = domIndex.get(id);
+    transformDom(el, changes);
+    window.reviewSandLayers?.changed(el, batch);
+  }
+
+  function setVisible(id, value) {
+    const el = domIndex.get(id);
+    setDomVisible(el, value);
+    window.reviewSandLayers?.changed(el, false);
+  }
+
+  function observe(onChange) {
+    const observer = new MutationObserver((records) => {
+      const relevant = (el) => el.nodeType === 1 && !hiddenTags.has(el.tagName.toUpperCase());
+      if (
+        records.some(
+          (r) =>
+            r.type === 'attributes' ||
+            Array.prototype.some.call(r.addedNodes, relevant) ||
+            Array.prototype.some.call(r.removedNodes, relevant),
+        )
+      )
+        onChange();
+    });
+    if (document.body) {
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ['data-review-name', 'data-node-name'],
+      });
+    }
+    return () => observer.disconnect();
+  }
+
+  return {
+    nodes: domNodes,
+    inspect: inspectDom,
+    visibilityReader,
+    pick,
+    transform,
+    setVisible,
+    redraw: () => window.reviewSandLayers?.redraw?.(),
+    elementFor: (id) => domIndex.get(id),
+    idFor,
+    observe,
+  };
+}

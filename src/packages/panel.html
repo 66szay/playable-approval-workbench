@@ -1,0 +1,39 @@
+<section id="packages-pane" class="tool-pane" aria-label="包体与审批" hidden>
+  <div class="panel-head"><h2>包体与审批 <span class="count" id="pkg-count">0 个</span></h2>
+    <button id="pkg-check" type="button" class="text-button">节点与参数审批</button>
+  </div>
+  <div class="pkg-section">
+    <h3>批量导出</h3>
+    <label class="pkg-name">导出名称<input id="pkg-name" placeholder="默认沿用基准文件名" maxlength="100"></label>
+    <div class="pkg-actions">
+      <button id="pkg-apply" class="primary">应用全部</button>
+      <button id="pkg-export">导出全部</button>
+      <button id="pkg-save" title="选择本地目标文件，浏览器会请求写入权限">覆盖导出</button>
+    </div>
+    <label class="pkg-option"><input id="pkg-strict" type="checkbox">检查参数结构和启动值</label>
+    <p>批量同步基准包中改过的参数。布局、素材和材质保留在各自包中。多包导出为 ZIP。旧包缺少清单时会检查启动值。</p>
+    <p id="pkg-status" role="status"></p>
+  </div>
+  <div class="pkg-section">
+    <h3>参数方案</h3>
+    <input id="pkg-profile-name" placeholder="方案名称，如「加快节奏」" aria-label="参数方案名称" maxlength="80">
+    <div class="pkg-actions">
+      <button id="pkg-all" class="primary">保存全部</button>
+      <button id="pkg-delta">仅保存修改</button>
+      <button id="pkg-import">导入</button>
+      <input type="file" id="pkg-profile" accept=".json,application/json" hidden>
+    </div>
+    <div id="pkg-profiles"></div>
+  </div>
+  <div class="pkg-section">
+    <h3>包列表</h3>
+    <div id="pkg-drop">
+      <p>拖入 HTML、ZIP 或文件夹，可分次追加</p>
+      <button id="pkg-add">选择文件</button> <button id="pkg-folder">选择目录</button>
+      <input type="file" id="pkg-files" accept=".html,.htm,.zip" multiple hidden>
+      <input type="file" id="pkg-dir" multiple webkitdirectory hidden>
+    </div>
+    <div id="pkg-list"></div>
+  </div>
+  {{include:approval/dialog}}
+</section>

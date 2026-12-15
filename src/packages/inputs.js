@@ -1,0 +1,90 @@
+const decode = (bytes) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+
+function extractHTML(bytes) {
+  let total = 0;
+  const zip = fflate.unzipSync(new Uint8Array(bytes), {
+    filter(entry) {
+      if (!/\.html?$/i.test(entry.name) || entry.name.startsWith('__MACOSX/')) return false;
+      total += entry.originalSize;
+      if (total > 150 * 1024 * 1024) throw Error('ZIP 中的 HTML 超过 150 MB，请分批添加');
+      return true;
+    },
+  });
+  if (!Object.keys(zip).length) throw Error('ZIP 中没有 HTML');
+  return Object.entries(zip);
+}
+
+export async function readPackages(files, existing) {
+  const names = new Set(existing.map((item) => item.name.toLowerCase()));
+  const added = [],
+    errors = [];
+  function add(path, bytes) {
+    const name = path.split(/[\\/]/).pop();
+    const html = decode(bytes);
+    if (names.has(name.toLowerCase())) return errors.push(name + ' 重名，已跳过');
+    if (!/<[a-z][\s\S]*>/i.test(html)) return errors.push(name + ' 内容无效');
+    names.add(name.toLowerCase());
+    added.push({ name, html, originalHTML: html });
+  }
+  for (const file of files) {
+    try {
+      if (/\.html?$/i.test(file.name)) add(file.name, await file.arrayBuffer());
+      else if (/\.zip$/i.test(file.name)) {
+        for (const [path, bytes] of extractHTML(await file.arrayBuffer())) add(path, bytes);
+      }
+    } catch (error) {
+      errors.push(file.name + ' · ' + error.message);
+    }
+  }
+  return { added, errors };
+}
+
+async function collect(entry, files) {
+  if (entry.isFile) {
+    files.push(await new Promise((ok, fail) => entry.file(ok, fail)));
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    for (;;) {
+      const children = await new Promise((ok, fail) => reader.readEntries(ok, fail));
+      if (!children.length) break;
+      for (const child of children) await collect(child, files);
+    }
+  }
+}
+
+export function bindInputs($, run, add, addProfile) {
+  const drop = $('drop');
+  drop.ondragover = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    drop.classList.add('over');
+  };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    drop.classList.remove('over');
+    const roots = Array.from(event.dataTransfer.items, (i) => i.webkitGetAsEntry?.()).filter(Boolean);
+    const files = roots.length ? [] : Array.from(event.dataTransfer.files);
+    run(async () => {
+      for (const root of roots) await collect(root, files);
+      await add(files);
+    });
+  };
+  for (const [button, input] of [
+    ['folder', 'dir'],
+    ['add', 'files'],
+    ['import', 'profile'],
+  ]) {
+    $(button).onclick = () => $(input).click();
+    $(input).onchange = (event) => {
+      const files = Array.from(event.target.files);
+      event.target.value = '';
+      if (files.length)
+        run(async () => {
+          if (input === 'profile') addProfile(JSON.parse(await files[0].text()));
+          else await add(files);
+        });
+    };
+  }
+}

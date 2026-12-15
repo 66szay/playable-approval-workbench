@@ -1,0 +1,32 @@
+<dialog id="skill-guide" aria-labelledby="skill-guide-title">
+  <header>
+    <h2 id="skill-guide-title">工作台使用指南</h2>
+    <form method="dialog"><button type="submit" autofocus>关闭</button></form>
+  </header>
+  <section>
+    <h3>第一次审阅试玩</h3>
+    <p>拖入单文件试玩或 ZIP。用视口右上角的「自定义尺寸」输入宽高，或拖动画布边缘和四角。点「暂停」后可选中对象，写下问题并记录批注，最后点「导出审阅 JSON」。</p>
+    <p>画笔的圆形和方形从左上角拖到右下角。按住 Shift 或勾选「等比」可画正圆和正方形。Ctrl+Z 或 ⌘Z 可撤销最近一笔，退出画笔后可撤销对象变换、显隐和镜头调整。</p>
+  </section>
+  {{include:approval/guide}}
+  <section>
+    <h3>练习调整参数</h3>
+    <p><a download="supply.html" href="data:text/html;base64,{{PRACTICE_HTML}}">下载补给练习试玩</a>，关闭指南后导入。点顶部「游戏参数」，将「每次领取」从 2 改为 5，再点「导出当前试玩 HTML」。独立打开导出的文件，第一次点「领取补给」应得到 5。</p>
+  </section>
+  <section>
+    <h3>保存布局、查看模型和审批</h3>
+    <p>通用 DOM 和接入场景接口的纯 HTML 可在暂停时调整位置、缩放与显隐，点击「导出当前试玩 HTML」保存。Cocos 的场景变换与相机仅供审阅。</p>
+    <p>进入「换皮资产 → 模型」查看 3D 网格与贴图。切换场景后点刷新。Cocos 使用独立灯光，部分骨骼显示绑定姿势。</p>
+    <p>「包体与审批」可添加多个独立 HTML 或 ZIP，选择基准后批量同步修改过的参数。导出后请逐一重开核对。新建纯 HTML 项目的「节点与参数审批」核对导入原件，修改后的文件需重新导入审批。</p>
+  </section>
+  <section>
+    <h3>交给 Agent 操作</h3>
+    <p>下载需要的技能 ZIP，将里面的同名文件夹解压到 <code>~/.codex/skills/</code>。在新的 Codex 聊天中附上试玩或项目路径，使用下面的指令。</p>
+    <dl>
+      <dt><a download="playable-review-workbench.zip" href="data:application/zip;base64,{{WORKBENCH_SKILL_ZIP}}">下载工作台使用技能</a></dt>
+      <dd>用 <code>$playable-review-workbench</code> 检查这个试玩的竖屏首屏，导出带对象批注的审阅 JSON。</dd>
+      <dt><a download="playable-parameter-shell.zip" href="data:application/zip;base64,{{PARAMETER_SKILL_ZIP}}">下载参数壳注入与使用技能</a></dt>
+      <dd>用 <code>$playable-parameter-shell</code> 把每次领取的补给数量接入工作台，调成 5，导出后再领取一次验证。</dd>
+    </dl>
+  </section>
+</dialog>

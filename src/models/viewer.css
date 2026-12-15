@@ -1,0 +1,299 @@
+/* Isolate the model viewport from the game canvas and inspector dimensions. */
+.model-toolbar,
+.model-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.model-toolbar {
+  margin-top: 8px;
+}
+.model-toolbar #model-search {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.model-heading strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+#assets-pane .model-open {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: transparent;
+}
+.model-card details summary {
+  font-size: 12px;
+  font-weight: 550;
+  padding: 0 10px;
+  height: 34px;
+}
+.model-card details summary::after {
+  margin-left: auto;
+}
+.model-card details button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.model-card details > button {
+  margin-top: 4px;
+  text-align: left;
+}
+.model-card .asset-card {
+  margin-top: 6px;
+}
+.model-viewer {
+  margin: auto;
+  padding: 0;
+  width: min(1120px, 95vw);
+  max-width: none;
+  height: min(780px, 91dvh);
+  max-height: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  box-shadow: 0 20px 72px #0006;
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--surface);
+  font:
+    13px/1.45 system-ui,
+    'Microsoft Yahei UI',
+    sans-serif;
+}
+.model-viewer[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.model-viewer::backdrop {
+  background: #090d18a6;
+  backdrop-filter: blur(3px);
+}
+.mv-head,
+.mv-tools,
+.mv-modes,
+.mv-animation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mv-head {
+  flex-wrap: wrap;
+  padding: 13px 16px;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.mv-head h2 {
+  margin: 0;
+  font-weight: 620;
+  font-size: 15px;
+  min-width: 80px;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.mv-tools {
+  flex-wrap: wrap;
+}
+.model-viewer button,
+.model-viewer select {
+  padding: 6px 10px;
+  background: var(--raised);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.model-viewer button:enabled:hover {
+  background: var(--hover);
+}
+.model-viewer button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+}
+.model-viewer [data-close] {
+  background: transparent;
+  border-color: transparent;
+  font-size: 14px;
+}
+.mv-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 270px;
+  min-height: 0;
+}
+.mv-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.mv-stage {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: radial-gradient(ellipse at 50% 38%, #364057, #1b2030 75%);
+  isolation: isolate;
+}
+.mv-stage.mv-light {
+  background: radial-gradient(ellipse at 50% 38%, #fff, #d7e0ed 84%);
+}
+.mv-stage canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.mv-stage canvas:active {
+  cursor: grabbing;
+}
+.mv-status {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 10px 15px;
+  border-radius: 9px;
+  max-width: 90%;
+  background: #101723c9;
+  color: #fff;
+  text-align: center;
+}
+.mv-info {
+  border-left: 1px solid var(--line);
+  min-width: 0;
+  min-height: 0;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mv-info h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.mv-caption,
+.mv-stats,
+.mv-foot,
+.mv-animation output {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.mv-foot {
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.mv-modes button {
+  flex: 1;
+}
+.mv-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  padding-right: 3px;
+}
+.mv-parts button {
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.mv-parts small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.mv-animation {
+  padding: 10px 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.mv-animation[hidden],
+.mv-status[hidden] {
+  display: none;
+}
+.mv-animation select {
+  max-width: 40%;
+}
+.mv-animation input {
+  flex: 1;
+  min-width: 55px;
+}
+.mv-animation output {
+  font-variant-numeric: tabular-nums;
+  min-width: 58px;
+}
+@media (max-width: 780px) {
+  .model-viewer {
+    width: 98vw;
+    height: 97dvh;
+  }
+  .mv-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1.8fr) minmax(0, 1fr);
+  }
+  .mv-info {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 8px;
+    gap: 6px;
+    overflow: auto;
+  }
+  .mv-parts {
+    min-height: 64px;
+  }
+  .mv-info h3 {
+    display: none;
+  }
+  .mv-head {
+    padding: 8px;
+    gap: 6px;
+  }
+  .mv-head h2 {
+    flex-basis: 100%;
+  }
+  .mv-tools {
+    gap: 4px;
+  }
+  .mv-tools button {
+    padding: 4px 7px;
+  }
+  .mv-foot,
+  .mv-stats,
+  .mv-caption {
+    font-size: 11px;
+  }
+}
+@media (max-height: 550px) {
+  .mv-layout {
+    grid-template-columns: minmax(0, 1fr) min(225px, 35vw);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .mv-info {
+    overflow: auto;
+  }
+  .mv-parts {
+    min-height: 70px;
+  }
+  .mv-info h3,
+  .mv-foot {
+    display: none;
+  }
+}

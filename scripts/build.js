@@ -1,0 +1,108 @@
+import { buildSync } from 'esbuild';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { root, read, template, inject } from './templates.js';
+import { filesForDistribution } from './skills.js';
+
+const release = JSON.parse(read('src/release-config.json'));
+if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(release.version)) throw Error('无效的工作台版本');
+const skills = filesForDistribution();
+const practice = Buffer.from(read('src/skills/playable-parameter-shell/assets/supply.html')).toString(
+  'base64',
+);
+const output = join(root, 'distribution');
+const vendor = [
+  ['fflate', 'fflate-0.8.2.min.js'],
+  ['acorn', 'acorn-8.14.1.js'],
+  ['three', 'preview-0.171.0.js'],
+]
+  .map(
+    ([dir, file]) =>
+      '/* ' + file + '\n' + read('vendor/' + dir + '/LICENSE') + '*/\n' + read('vendor/' + dir + '/' + file),
+  )
+  .join('\n;\n');
+
+function bundle(entry) {
+  // Exported playables serialize a small set of functions with toString().
+  // Keep their bodies self-contained and free of transpiler helper references.
+  const result = buildSync({
+    absWorkingDir: root,
+    entryPoints: ['src/' + entry + '.js'],
+    write: false,
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    banner: { js: "'use strict';" },
+    charset: 'utf8',
+    target: 'esnext',
+    legalComments: 'inline',
+  });
+  return result.outputFiles[0].text;
+}
+
+function render(edition) {
+  const full = edition === 'full';
+  const styles = [
+    'ui/theme',
+    'ui/base',
+    ...(full ? ['editor/gizmo'] : []),
+    'workspace/panels',
+    'files/drop',
+    'ui/viewport',
+    'ui/update',
+    'ui/layout',
+    ...(!full ? ['ui/lite'] : []),
+    'packages/panel',
+    'approval/dialog',
+    'models/viewer',
+  ]
+    .map((file) => read('src/' + file + '.css'))
+    .join('\n');
+  const runtimeBase64 = Buffer.from(bundle('runtime/' + edition)).toString('base64');
+  const config =
+    'window.reviewPackage = ' +
+    JSON.stringify({ edition, release, runtimeBase64 }).replace(/</g, '\\u003c') +
+    ';';
+  const host = bundle('host/' + edition).replace('{{PRACTICE_HTML}}', practice);
+  const script = ['/*\n' + read('LICENSE') + '*/', vendor, config, host].join('\n;\n');
+  return inject(template('ui/' + edition), {
+    '{{APPROVAL_DEMO}}': Buffer.from(read('examples/approval-demo.html')).toString('base64'),
+    ...(full
+      ? {
+          '{{WORKBENCH_SKILL_ZIP}}': skills['playable-review-workbench'].toString('base64'),
+          '{{PARAMETER_SKILL_ZIP}}': skills['playable-parameter-shell'].toString('base64'),
+          '{{PRACTICE_HTML}}': practice,
+        }
+      : {}),
+    '<!-- REVIEW_VERSION -->':
+      '<meta name="playable-review-version" content="' +
+      release.version +
+      '">\n<meta name="playable-review-edition" content="' +
+      edition +
+      '">',
+    '<!-- REVIEW_STYLES -->': '<style>\n' + styles + '\n</style>',
+    '<!-- REVIEW_SCRIPTS -->': '<script>\n' + script.replace(/<\/script/gi, '<\\/script') + '\n</script>',
+  });
+}
+
+const manifest = { version: release.version };
+const files = new Map();
+for (const edition of ['full', 'lite']) {
+  const file = edition === 'full' ? 'playable-workbench.html' : 'playable-workbench-lite.html';
+  if (existsSync(join(output, file))) {
+    const prior = read('distribution/' + file);
+    if (!prior.includes('window.reviewPackage = ') || !prior.includes('id="stage-well"'))
+      throw Error('拒绝覆盖其他文件 ' + file);
+  }
+  const html = render(edition);
+  manifest[edition === 'full' ? 'sha256' : 'liteSha256'] = createHash('sha256').update(html).digest('hex');
+  files.set(file, html);
+}
+for (const [name, bytes] of Object.entries(skills)) files.set('skills/' + name + '.zip', bytes);
+files.set('release.json', JSON.stringify(manifest, null, 2) + '\n');
+mkdirSync(join(output, 'skills'), { recursive: true });
+for (const [file, bytes] of files) {
+  writeFileSync(join(output, file), bytes);
+  console.log('distribution/' + file, Buffer.byteLength(bytes), 'bytes');
+}

@@ -1,0 +1,320 @@
+import '../source/sand-preview.js';
+import '../ui/layout.js';
+import '../ui/update.js';
+import '../ui/theme.js';
+import { $ } from '../ui/dom.js';
+import { createBridge } from './bridge.js';
+import { mountReviewFileDrop } from '../files/drop.js';
+import { createPlayableImporter } from '../files/import.js';
+import { reviewBrush } from '../review/brush.js';
+import { reviewGizmo } from '../editor/gizmo.js';
+import { reviewHierarchyIcons } from '../editor/icons.js';
+import { createReviewWorldControls } from '../editor/world-controls.js';
+import { createWorkspace } from '../workspace/index.js';
+import { createMaterialPanel } from '../materials/panel.js';
+import { clone } from './values.js';
+import { editable } from '../editor/vectors.js';
+import { createState } from './state.js';
+import { createJournal } from '../review/journal.js';
+import { createDrafts } from '../review/drafts.js';
+import { createRecords } from '../review/records.js';
+import { createAnnotations } from '../review/annotations.js';
+import { createControls } from '../editor/controls.js';
+import { createHierarchy } from '../editor/hierarchy.js';
+import { createInspector } from '../editor/inspector.js';
+import { createCommands } from '../editor/commands.js';
+import { createGestures } from '../editor/gestures.js';
+import { createTransformInputs } from '../editor/inputs.js';
+import { createEvents } from './events.js';
+import { createPreview } from './preview.js';
+
+const state = createState();
+const { review, player, scene, editing, tools } = state;
+const bridge = createBridge({
+  frame: () => player.iframe,
+  session: () => review.active?.id,
+  replies: ['inspection', 'visibility', 'context', 'material', 'params', 'cameraLens'],
+});
+const { post, request } = bridge;
+let toastTimer = 0;
+const objectRef = (node) =>
+  node
+    ? {
+        id: node.id,
+        name: node.name,
+        path: node.path,
+        components: clone(node.components || []),
+        ...(node.layoutSelector ? { layoutSelector: node.layoutSelector } : {}),
+        scripts: clone(node.scripts || []),
+        roles: Array.from(reviewHierarchyIcons.roles(node, review.active?.adapter).keys()),
+      }
+    : null;
+const chartState = () => review.sessions.find((s) => s.id === review.browseId) || review.active;
+function canTransformSelection() {
+  return editable(scene.selected) && [...scene.selectedIds].every((id) => editable(scene.inspected.get(id)));
+}
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    $('toast').hidden = true;
+  }, 3600);
+}
+function changeMode(nextPause, nextPick, openWorld = false) {
+  if (!player.ready || editing.busy) return;
+  if ((!nextPause || nextPick) && tools.brush?.active) exitBrush();
+  post('mode', { paused: nextPause, picking: nextPick, openWorld });
+}
+async function pauseForEdit() {
+  if (player.paused || player.capabilities.pause === false) return;
+  post('mode', { paused: true, picking: false });
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 25));
+    if (player.paused) return;
+  }
+  throw new Error('等待暂停超时，请重试');
+}
+const journal = createJournal({ state, chartState });
+const { renderSessions, renderJournal } = journal;
+const drafts = createDrafts({ state });
+const { restore, saveNow, scheduleSave } = drafts;
+const records = createRecords({ state, journal, drafts });
+const { addRecord } = records;
+const annotations = createAnnotations({
+  state,
+  chartState,
+  objectRef,
+  toast,
+  bridge,
+  journal,
+  drafts,
+  records,
+  syncControls: (...args) => syncControls(...args),
+});
+const { annotate, exitBrush, download, copySummary } = annotations;
+const controls = createControls({
+  state,
+  canTransformSelection,
+  changeMode,
+  annotations,
+  editTransform: (...args) => editTransform(...args),
+});
+const { syncControls, chooseTool, shortcut } = controls;
+const hierarchy = createHierarchy({
+  state,
+  objectRef,
+  toast,
+  bridge,
+  drafts,
+  records,
+  annotations,
+  controls,
+  showInspection: (...args) => showInspection(...args),
+  applySelection: (...args) => applySelection(...args),
+  selectObject: (...args) => selectObject(...args),
+});
+const { renderTree, refreshVisibleRows } = hierarchy;
+const inspector = createInspector({ state, bridge, canTransformSelection, controls, hierarchy });
+const { showInspection, applySelection, selectObject } = inspector;
+const commands = createCommands({
+  state,
+  objectRef,
+  toast,
+  bridge,
+  canTransformSelection,
+  pauseForEdit,
+  drafts,
+  records,
+  annotations,
+  controls,
+  hierarchy,
+  inspector,
+});
+const { editTransform, editLens } = commands;
+const gestures = createGestures({
+  state,
+  objectRef,
+  toast,
+  bridge,
+  canTransformSelection,
+  drafts,
+  records,
+  controls,
+  inspector,
+});
+const { beginGesture, previewGesture, finishGesture } = gestures;
+const inputs = createTransformInputs({
+  state,
+  toast,
+  bridge,
+  canTransformSelection,
+  pauseForEdit,
+  controls,
+  inspector,
+  gestures,
+});
+const { buildTransformFields, endSlide } = inputs;
+const events = createEvents({
+  state,
+  toast,
+  bridge,
+  changeMode,
+  journal,
+  drafts,
+  records,
+  annotations,
+  controls,
+  hierarchy,
+  inspector,
+});
+const { receive } = events;
+const preview = createPreview({
+  state,
+  toast,
+  bridge,
+  journal,
+  drafts,
+  records,
+  annotations,
+  controls,
+  hierarchy,
+  inspector,
+  inputs,
+});
+const { loadSource, sizeFrame } = preview;
+const importFile = createPlayableImporter(loadSource, toast);
+function wire() {
+  tools.fileDrop = mountReviewFileDrop(importFile, toast);
+  tools.worldControls = createReviewWorldControls({
+    post,
+    select: selectObject,
+    selectedId: () => scene.selectedId,
+    toggle: (action) => {
+      if (editing.busy || !player.ready || !player.capabilities.worldCamera) return;
+      exitBrush();
+      changeMode(true, false);
+      post('worldCamera', { action });
+    },
+  });
+  window.addEventListener('blur', () => {
+    if (editing.slide) endSlide(editing.slide.control, true);
+  });
+  $('camera-lens').onsubmit = (e) => {
+    e.preventDefault();
+    editLens();
+  };
+  tools.workbench = createWorkspace({
+    createMaterialPanel,
+    request,
+    toast,
+    record: addRecord,
+    chooseNode: selectObject,
+    beforeExport: () => {
+      if (editing.busy) throw Error('请等待当前对象操作完成后再导出');
+      if (editing.dirtyInputs) throw Error('局部变换有未提交的数值，请先点击「应用变换」或重新选择对象');
+    },
+    reload: (html, name, workspace) => loadSource(new TextEncoder().encode(html), name, 'variant', workspace),
+  });
+  reviewHierarchyIcons.legend($('type-legend'));
+  setInterval(refreshVisibleRows, 700);
+  tools.gizmo = reviewGizmo.mount($('frame-wrap'), {
+    onBegin: beginGesture,
+    onPreview: previewGesture,
+    onCommit: (node, patch) => finishGesture(node, patch, false),
+    onCancel: (node) => finishGesture(node, null, true),
+  });
+  document.querySelectorAll('button[data-tool]').forEach((button) => {
+    button.addEventListener('click', () => chooseTool(button.dataset.tool));
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return;
+    const modified = event.ctrlKey || event.metaKey;
+    const undo = modified && (event.code === 'KeyZ' || event.key?.toLowerCase() === 'z');
+    if (modified && !undo) return;
+    const target = event.target;
+    if (
+      target?.isContentEditable ||
+      target?.closest?.('textarea, input:not([type=checkbox],[type=range],[type=color])')
+    )
+      return;
+    if (!undo && target?.closest?.('input,select')) return;
+    if (shortcut(undo ? 'Undo' : event.code) || (undo && player.ready)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+  tools.brush = reviewBrush.create({
+    enter: () => changeMode(true, false),
+    leave: exitBrush,
+    save: annotate,
+    change: syncControls,
+  });
+  window.addEventListener('message', receive);
+  $('skill-guide-button').addEventListener('click', () => $('skill-guide').showModal());
+  $('stage-import').addEventListener('click', () => $('file-input').click());
+  $('import-button').addEventListener('click', () => $('file-input').click());
+  $('file-input').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    importFile(file);
+  });
+  $('pause-button').addEventListener('click', () => changeMode(!player.paused, false, !player.paused));
+  $('pick-button').addEventListener('click', () =>
+    changeMode(player.picking ? player.paused : true, !player.picking),
+  );
+  $('refresh-tree').addEventListener('click', () => post('tree'));
+  $('multi-select').addEventListener('click', () => {
+    scene.multiSelect = !scene.multiSelect;
+    syncControls();
+  });
+  $('tree-search').addEventListener('input', renderTree);
+  $('clear-selection').addEventListener('click', () => {
+    applySelection([]);
+  });
+  $('attach-object').addEventListener('change', syncControls);
+  $('note-text').addEventListener('input', () => {
+    if (review.active) review.active.draft = $('note-text').value;
+    syncControls();
+    scheduleSave();
+  });
+  $('note-text').addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      annotate();
+    }
+  });
+  $('transform-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    editTransform(false);
+  });
+  $('undo-transform').addEventListener('click', () => editTransform(true));
+  $('add-note').addEventListener('click', annotate);
+  $('history-select').addEventListener('change', (e) => {
+    review.browseId = e.target.value;
+    renderJournal();
+  });
+  document.querySelectorAll('[data-filter]').forEach((button) =>
+    button.addEventListener('click', () => {
+      review.filter = button.dataset.filter;
+      renderJournal();
+    }),
+  );
+  $('copy-summary').addEventListener('click', copySummary);
+  $('export-button').addEventListener('click', download);
+  window.addEventListener('pagehide', () => {
+    if (tools.brush?.hasInk) annotate();
+    saveNow();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveNow();
+  });
+  new ResizeObserver(sizeFrame).observe($('stage-well'));
+}
+restore();
+review.browseId = review.sessions.at(-1)?.id || null;
+buildTransformFields();
+wire();
+renderSessions();
+renderJournal();
+syncControls();

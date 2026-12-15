@@ -1,0 +1,58 @@
+<div id="review-pane">
+  <div class="panel-title">
+    <h2>对象检查器</h2>
+    <button id="clear-selection" class="text-button" type="button" disabled="">取消选中</button>
+  </div>
+  <div id="inspect-empty" class="empty-state">
+    <span class="object-symbol" aria-hidden="true"></span>
+    <strong>选择对象</strong>
+    <p>在左侧层级或用「点选对象」选择画面中的对象。</p>
+    <p class="hint-keys"><kbd>Ctrl</kbd> 多选 <kbd>Shift</kbd> 连选</p>
+  </div>
+  <div id="inspect-content" hidden="">
+    <div class="inspection-body">
+      <h3 id="object-name"></h3>
+      <p id="object-path" class="object-path"></p>
+      <div id="object-components" class="components"></div>
+      <p class="quiet" id="canvas-scope" hidden></p>
+      <button id="edit-object-material" type="button" class="accent-quiet" hidden="">编辑对象材质</button>
+      <form id="transform-form">
+        <div class="section-title">
+          <h3>局部变换</h3>
+          <label class="step-label">
+            滑动步长
+            <input id="transform-step" type="number" step="any" value="1" aria-label="滑动步长" />
+          </label>
+        </div>
+        <div id="transform-fields"></div>
+        <div class="edit-actions">
+          <button id="apply-transform" class="accent-quiet" type="submit">应用变换</button>
+          <button id="undo-transform" type="button" title="撤销上次编辑 · Ctrl+Z / ⌘Z" aria-keyshortcuts="Control+z Meta+z" disabled="">撤销</button>
+        </div>
+        <p id="transform-status" class="quiet" aria-live="polite"></p>
+      </form>
+      <form id="camera-lens" hidden="">
+        <label class="step-label">
+          <span id="lens-label"></span>
+          <input id="lens-value" type="number" step="any" required="" />
+        </label>
+        <button type="submit" class="accent-quiet">应用镜头</button>
+      </form>
+    </div>
+  </div>
+  <div class="note-composer">
+    <div class="section-title">
+      <h2>添加批注</h2>
+      <span id="note-context" class="context-badge">当前画面</span>
+    </div>
+    <label for="note-text" class="sr-only">批注内容</label>
+    <textarea id="note-text" rows="3" placeholder="描述看到的问题或希望调整的效果…" maxlength="12000"></textarea>
+    <div class="note-actions">
+      <label>
+        <input id="attach-object" type="checkbox" checked="" disabled="" />
+        关联所选对象
+      </label>
+      <button class="accent-quiet" id="add-note" type="button" disabled="">记录批注</button>
+    </div>
+  </div>
+</div>

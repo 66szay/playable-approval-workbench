@@ -1,0 +1,48 @@
+<section id="assets-pane" hidden="">
+  <div class="resource-title">
+    <h2>换皮资产</h2>
+    <div>
+      <button id="asset-apply" class="primary" title="应用资源修改到预览" disabled="">应用</button>
+      <button id="asset-reset" title="恢复原始资源" disabled="">重置</button>
+      <button id="shell-reload" title="重新载入预览" aria-label="重新载入预览">⟳</button>
+    </div>
+  </div>
+  <div class="workspace-strip">
+    <div class="workspace-actions">
+      <input id="workspace-name" aria-label="工作区名称" title="工作区名称" />
+      <button id="asset-bind">设置工作区</button>
+      <button id="asset-zip" title="导出资源 ZIP">导出</button>
+      <button id="asset-import" title="导入资源 ZIP">导入</button>
+      <button id="asset-refresh">刷新</button>
+      <button id="asset-write" hidden="">写回目录</button>
+    </div>
+    <input id="asset-file" type="file" hidden="" />
+    <input id="workspace-file" type="file" accept=".zip" hidden="" />
+    <p id="asset-status" role="status"></p>
+  </div>
+  <div class="resource-groups">
+    <details id="group-model">
+      <summary>
+        模型
+        <span></span>
+      </summary>
+      <input type="search" id="model-search" placeholder="搜索模型名称或路径" aria-label="搜索模型名称或路径" />
+      <div class="resource-list"></div>
+    </details>
+    <details id="group-image">
+      <summary>
+        图片
+        <input id="asset-search" type="search" placeholder="搜索" aria-label="搜索资产" />
+        <span></span>
+      </summary>
+      <div class="resource-list"><div id="image-cards"></div></div>
+    </details>
+    <details id="group-audio">
+      <summary>
+        音频
+        <span></span>
+      </summary>
+      <div class="resource-list"></div>
+    </details>
+  </div>
+</section>

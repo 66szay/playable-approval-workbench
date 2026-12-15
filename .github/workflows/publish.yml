@@ -15,19 +15,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check requested version and both downloadable files
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check release version and rebuild all five assets
         run: |
           set -euo pipefail
           tag="v$(jq -er '.version' distribution/release.json)"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$(git log -1 --format=%s)" = "publish: $tag"
-          node src/pack.cjs "$RUNNER_TEMP/playable-workbench.html"
-          node src/pack.cjs --lite "$RUNNER_TEMP/playable-workbench-lite.html"
-          for file in playable-workbench.html playable-workbench-lite.html; do
-            cmp "$RUNNER_TEMP/$file" "distribution/$file"
-          done
-          node src/make-release.cjs distribution/playable-workbench.html "$RUNNER_TEMP/release.json" distribution/playable-workbench-lite.html
-          cmp "$RUNNER_TEMP/release.json" distribution/release.json
+          npm ci
+          npm run check
+          git diff --exit-code --stat -- distribution/
+          test -z "$(git ls-files --others --exclude-standard -- distribution/)"
           echo "TAG=$tag" >> "$GITHUB_ENV"
           git log -1 --format=%b > "$RUNNER_TEMP/notes.md"
       - name: Publish tag and release assets

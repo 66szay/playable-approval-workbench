@@ -1,0 +1,35 @@
+#pkg-approval {
+  width: min(570px, 92vw);
+  max-height: 90vh;
+  overflow: auto;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  padding: 18px;
+}
+#pkg-approval form {
+  display: grid;
+  gap: 11px;
+}
+#pkg-approval label {
+  display: grid;
+  gap: 4px;
+}
+#pkg-approval textarea {
+  resize: vertical;
+  min-height: 55px;
+}
+#pkg-summary {
+  max-height: 30vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.75;
+  padding: 12px;
+  background: var(--field);
+  border-radius: 6px;
+}
+#pkg-approval::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}

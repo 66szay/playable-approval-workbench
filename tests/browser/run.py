@@ -1,0 +1,77 @@
+"""Run the local workbench against the packaged browser regressions."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from review_test_support import APPROVAL_DEMO, WORKBENCH
+
+HERE = Path(__file__).resolve().parent
+LITE = WORKBENCH.with_name('playable-workbench-lite.html')
+
+
+def cases(args, out):
+    yield 'packages', 'verify_packages.py', WORKBENCH, APPROVAL_DEMO, out / 'packages'
+    yield 'packages-lite', 'verify_packages.py', LITE, APPROVAL_DEMO, out / 'packages-lite'
+    yield 'layout-export', 'verify_layout_export.py'
+    yield 'lite', 'verify_lite.py'
+    if args.smoke:
+        return
+    yield 'params', 'verify-params.py', WORKBENCH
+    yield 'param-groups', 'verify_param_groups.py', WORKBENCH, LITE
+    yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
+    yield 'update', 'verify-update.py', WORKBENCH, LITE
+    for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'shortcuts', 'themes', 'viewport'):
+        yield name, f'verify_{name}.py'
+    for label, html in [('full', WORKBENCH), ('lite', LITE)]:
+        yield f'model-{label}', 'verify_model_preview.py', html, out / f'model-{label}', '--glb', HERE / 'fixtures/triangle.glb'
+    if args.rv:
+        for name in ('viewport_selection', 'world_camera', 'viewport'):
+            yield f'rv-{name}', f'verify_{name}.py', '--game', args.rv.resolve()
+    if args.sand:
+        yield 'sand-preview', 'verify_sand_preview.py', '--game', args.sand.resolve()
+
+
+def run(args, out):
+    out.mkdir(parents=True, exist_ok=True)
+    hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in (WORKBENCH, LITE)}
+
+    def check(case):
+        name, script, *params = case
+        result = subprocess.run([sys.executable, '-B', '-X', 'utf8', HERE / script, *params],
+                                cwd=HERE, capture_output=True, encoding='utf8', errors='replace')
+        (out / (name + '.log')).write_text(result.stdout + result.stderr, encoding='utf8')
+        print(('FAIL ' if result.returncode else 'PASS ') + name, flush=True)
+        if result.returncode:
+            print(result.stdout + result.stderr, file=sys.stderr, flush=True)
+        return name, result.returncode
+
+    with ThreadPoolExecutor(args.jobs) as pool:
+        results = dict(pool.map(check, cases(args, out)))
+    report = {'sha256': hashes, 'exitCodes': results}
+    (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')
+    failures = sum(code != 0 for code in results.values())
+    print(f'{len(results)-failures}/{len(results)} passed')
+    return int(bool(failures))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--smoke', action='store_true', help='Only test packages, approval, layout export and Lite')
+    parser.add_argument('--out', type=Path, help='Keep logs, reports and fixture exports in this directory')
+    parser.add_argument('--jobs', type=int, default=1, help='Number of concurrent Chrome instances')
+    parser.add_argument('--rv', type=Path, help='Optional Cocos repair level HTML for camera and picking regressions')
+    parser.add_argument('--sand', type=Path, help='Optional R7 sand HTML for custom-scene regressions')
+    opts = parser.parse_args()
+    if opts.smoke and (opts.rv or opts.sand):
+        parser.error('External game checks require the complete suite')
+    if not WORKBENCH.is_file() or not LITE.is_file():
+        parser.error('Run npm run build first')
+    if opts.out:
+        sys.exit(run(opts, opts.out.resolve()))
+    with tempfile.TemporaryDirectory() as tmp:
+        sys.exit(run(opts, Path(tmp)))

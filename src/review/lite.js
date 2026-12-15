@@ -1,0 +1,224 @@
+import { reviewBrush } from './brush.js';
+// Keep only author-created annotations for the current file, in memory.
+export const createLiteReview = ({ uid, toast, request, pause }) => {
+  const $ = (id) => document.getElementById(id);
+  const note = $('note-text'),
+    download = $('export-button'),
+    counter = $('note-count');
+  const iso = () => new Date().toISOString();
+  const captures = new Set(),
+    limit = 12;
+  let active,
+    ready = false,
+    paused = false,
+    exporting = false,
+    elapsedMs = null,
+    exported = 0;
+  let fingerprint;
+  const brush = reviewBrush.create({
+    enter() {
+      $('lite-note').hidden = false;
+      if (!paused) pause();
+    },
+    leave: close,
+    save: () => annotate(),
+    change: sync,
+  });
+
+  function hasDraft() {
+    return brush.hasInk || !!note.value.trim();
+  }
+  function unsaved() {
+    return hasDraft() || (active?.records.length || 0) > exported;
+  }
+  function sync() {
+    brush.sync(ready, paused, false);
+    const count = active?.records.length || 0;
+    counter.hidden = !count;
+    counter.textContent = '已记 ' + count + ' 条';
+    $('brush-save').hidden = !brush.hasInk;
+    $('add-note').hidden = brush.hasInk;
+    $('add-note').disabled = !ready || !note.value.trim();
+    download.disabled = !ready || exporting || !(count || hasDraft());
+  }
+  function close() {
+    if (!brush.active) return;
+    annotate();
+    brush.close();
+    $('lite-note').hidden = true;
+    sync();
+  }
+  async function attach(row, session) {
+    const p = await request('capture');
+    if (
+      session !== active ||
+      typeof p.image !== 'string' ||
+      p.image.length > 400000 ||
+      !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.image)
+    )
+      return;
+    row.screenshot = row.drawing
+      ? await reviewBrush.composite(p, row.drawing)
+      : { scope: 'canvas', dataUrl: p.image, width: p.width, height: p.height };
+    const shots = session.records.filter((r) => r.screenshot);
+    for (const oldest of shots.slice(0, -limit)) {
+      delete oldest.screenshot;
+      oldest.screenshotOmitted = 'capture-limit';
+    }
+  }
+  function annotate(silent = false) {
+    if (!active || !hasDraft()) return;
+    const drawing = brush.snapshot(),
+      frame = $('game-frame');
+    const row = {
+      id: uid(),
+      kind: 'annotation',
+      at: iso(),
+      elapsedMs,
+      frame: null,
+      paused,
+      metrics: {},
+      target: null,
+      text: note.value.trim(),
+      recentEvents: [],
+      viewport: { width: frame.clientWidth, height: frame.clientHeight },
+      ...(drawing ? { drawing } : {}),
+    };
+    active.records.push(row);
+    const shot = attach(row, active)
+      .catch(() => {})
+      .finally(() => captures.delete(shot));
+    captures.add(shot);
+    note.value = '';
+    brush.clear();
+    sync();
+    if (!silent) toast('已记录第 ' + active.records.length + ' 条批注');
+  }
+  async function save() {
+    if (exporting || !active) return;
+    exporting = true;
+    annotate(true);
+    sync();
+    const session = active,
+      records = session.records.slice();
+    try {
+      await Promise.allSettled([fingerprint, ...captures]);
+      const bundle = {
+        schemaVersion: 1,
+        exportedAt: iso(),
+        activeSessionId: session.id,
+        units: { elapsedMs: 'ms', rotation: 'degrees', bounds: 'iframe CSS pixels', transforms: 'local' },
+        limits: {
+          eventsPerSession: 0,
+          recentPerformanceSamples: 0,
+          performanceBuckets: 0,
+          canvasSnapshotsAcrossSessions: limit,
+        },
+        sessions: [{ ...session, records }],
+      };
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(
+        new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' }),
+      );
+      const base = session.source.name.replace(/\.html?$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+      link.download = base + '-审阅记录-' + iso().slice(0, 19).replace(/[:T]/g, '-') + '.json';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 15000);
+      if (session === active) exported = records.length;
+      toast('已导出 ' + records.length + ' 条审阅批注');
+    } catch (e) {
+      toast('导出失败 · ' + e.message);
+    } finally {
+      exporting = false;
+      sync();
+    }
+  }
+  download.onclick = save;
+  note.oninput = sync;
+  $('add-note').onclick = () => annotate();
+  $('close-note').onclick = close;
+  window.addEventListener('keydown', (event) => {
+    if (
+      !brush.active ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      document.querySelector('dialog[open]')
+    )
+      return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    if (event.key === 'Enter' && event.target === note) {
+      event.preventDefault();
+      annotate();
+      return;
+    }
+    if (
+      event.target?.isContentEditable ||
+      event.target?.closest?.('textarea,input:not([type=checkbox],[type=color])')
+    )
+      return;
+    if (event.code === 'KeyZ' || event.key?.toLowerCase() === 'z') {
+      event.preventDefault();
+      if (!event.repeat) brush.undoStroke();
+    }
+  });
+  sync();
+  return {
+    close,
+    beforeLoad(reload) {
+      if (!reload && unsaved() && !confirm('当前试玩有未导出的批注。继续导入会清除这些批注，是否继续？'))
+        return false;
+      if (reload) close();
+      return true;
+    },
+    async settle() {
+      await Promise.allSettled([...captures]);
+    },
+    open(id, name, html, reload) {
+      ready = paused = false;
+      elapsedMs = null;
+      note.value = '';
+      brush.close();
+      $('lite-note').hidden = true;
+      if (!reload || !active) {
+        const bytes = new TextEncoder().encode(html);
+        const source = { name, kind: 'import', sizeBytes: bytes.length };
+        active = {
+          id,
+          startedAt: iso(),
+          endedAt: null,
+          source,
+          adapter: null,
+          capabilities: { pause: true },
+          draft: '',
+          records: [],
+          events: [],
+          performance: [],
+          dropped: { events: 0, performance: 0 },
+          metricsSource: null,
+          performanceHistory: { bucketMs: 5000, overall: {}, buckets: [] },
+        };
+        exported = 0;
+        fingerprint = crypto.subtle
+          ?.digest('SHA-256', bytes)
+          .then((hash) => {
+            source.sha256 = Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, '0')).join('');
+          })
+          .catch(() => {});
+      }
+      sync();
+    },
+    playback(stopped, ms) {
+      ready = true;
+      paused = stopped;
+      elapsedMs = Number.isFinite(ms) ? ms : null;
+      sync();
+    },
+  };
+};

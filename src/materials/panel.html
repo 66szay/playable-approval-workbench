@@ -1,0 +1,42 @@
+<section id="materials-pane" class="tool-pane" hidden="">
+  <div class="panel-title">
+    <h2>材质调节台</h2>
+    <button id="material-refresh" type="button">刷新</button>
+  </div>
+  <div class="pane-body">
+    <p id="material-status" role="status"></p>
+    <label id="mat-layer-label" class="field-label" hidden="">
+      参数来源
+      <select id="mat-layer">
+        <option value="material">项目材质</option>
+        <option value="shader">底层 Shader uniform</option>
+      </select>
+    </label>
+    <label class="field-label" id="material-object-label" hidden="">
+      编辑范围
+      <select id="material-object" aria-label="选择场景对象或共享材质"></select>
+    </label>
+    <label class="field-label">
+      当前材质
+      <select id="material-group"></select>
+    </label>
+    <p id="material-info" class="quiet"></p>
+    <details id="material-usage" hidden="">
+      <summary>使用此材质的场景对象</summary>
+      <div id="material-users"></div>
+    </details>
+    <div id="material-fields"></div>
+    <div class="tool-actions">
+      <button id="mat-reset">恢复本材质</button>
+      <button id="mat-reset-all">恢复全部</button>
+    </div>
+    <h3>材质配置</h3>
+    <div class="tool-actions">
+      <button id="mat-save">保存到本机</button>
+      <button id="mat-load">载入本机配置</button>
+      <button id="mat-export">导出 JSON</button>
+      <button id="mat-import">导入 JSON</button>
+    </div>
+    <input id="mat-file" type="file" accept=".json" hidden="" />
+  </div>
+</section>

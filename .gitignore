@@ -1,0 +1,10 @@
+node_modules/
+.migration/
+evidence/
+artifacts/
+tests/browser/tmp*/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+.vscode/

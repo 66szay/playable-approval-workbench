@@ -1,0 +1,131 @@
+import { applyTransform, applyTransforms } from './transforms.js';
+
+// Keep selection IDs inside the frame. Inspections return serializable snapshots,
+// never live engine nodes or DOM objects.
+export function createSelection({ scene, send, metrics, clock, layout }) {
+  let selected = null,
+    selectionIds = [];
+
+  function reportInspection(requestId) {
+    const ids = selectionIds.includes(selected) ? selectionIds : selected == null ? [] : [selected];
+    const nodes = ids.map((id) => scene.active.inspect(id)).filter(Boolean);
+    const node = nodes.find((n) => n.id === selected) || null;
+    send('inspection', { node, id: selected, ids, nodes, requestId });
+    if (!node) selected = null;
+  }
+
+  function notifyPick(id, event, world = false) {
+    if (typeof id === 'string') selected = id;
+    else if (!world || id !== null) return;
+    send('selected', {
+      id,
+      world,
+      ctrlKey: !!event.ctrlKey,
+      metaKey: !!event.metaKey,
+      shiftKey: !!event.shiftKey,
+    });
+  }
+
+  function refresh() {
+    if (selected) reportInspection();
+  }
+
+  function openWorld() {
+    if (clock.paused && scene.kind === 'cocos') {
+      scene.active.worldCommand({ action: 'open', optional: true });
+      refresh();
+    }
+  }
+
+  const commands = {
+    inspect(p) {
+      if (Array.isArray(p.ids)) selectionIds = p.ids;
+      selected = p.id;
+      reportInspection(p.requestId);
+    },
+    clearSelection(p) {
+      selectionIds = [];
+      selected = null;
+      reportInspection(p.requestId);
+    },
+    context(p) {
+      const reading = metrics.read();
+      send('context', {
+        requestId: p.requestId,
+        frame: reading.frame,
+        elapsedMs: reading.elapsedMs,
+        paused: clock.paused,
+        metrics: reading,
+        node: p.id ? scene.active.inspect(p.id) : null,
+      });
+    },
+    transform(p) {
+      if (Array.isArray(p.entries)) {
+        applyTransforms(scene.active, p.entries, layout);
+        selectionIds = p.ids || p.entries.map((item) => item.id);
+      } else {
+        applyTransform(scene.active, p, layout);
+        if (scene.kind === 'custom') scene.redraw();
+      }
+      selected = p.id;
+      reportInspection(p.requestId);
+    },
+    visibilityState(p) {
+      const read = scene.visibilityReader(),
+        rows = [];
+      for (const id of (p.ids || []).slice(0, 256)) {
+        const state = read(id);
+        if (state) rows.push({ id, ...state });
+      }
+      send('visibilityState', { rows });
+    },
+    visibility(p) {
+      const adapter = scene.active;
+      if (typeof adapter.setVisible !== 'function') throw Error('该试玩未提供对象显隐接口');
+      const before = scene.visibilityReader()(p.id);
+      if (!before) throw Error('该对象已离开当前场景');
+      const value = typeof p.visible === 'boolean' ? p.visible : !before.localVisible;
+      adapter.setVisible(p.id, value);
+      const node = adapter.inspect(p.id),
+        after = layout.visibilityFields(node);
+      if (!after || after.localVisible !== value) throw Error('对象未接受显隐修改');
+      send('visibility', {
+        requestId: p.requestId,
+        node,
+        before,
+        after,
+        metrics: metrics.read(),
+        paused: clock.paused,
+      });
+    },
+    worldCamera(p) {
+      if (scene.kind !== 'cocos') throw Error('当前试玩未提供世界相机');
+      if (p.action === 'pick') {
+        if (clock.paused) notifyPick(scene.active.worldCommand(p), p, true);
+        return;
+      }
+      scene.active.worldCommand(p);
+      refresh();
+    },
+    cameraLens(p) {
+      if (scene.kind !== 'cocos') throw Error('当前试玩未提供可编辑的相机');
+      const before = scene.active.inspect(p.id)?.lens;
+      scene.active.setLens(p.id, p.key, p.value);
+      selected = p.id;
+      send('cameraLens', { requestId: p.requestId, before, node: scene.active.inspect(p.id) });
+    },
+  };
+
+  return {
+    commands,
+    refresh,
+    openWorld,
+    choose(x, y, event) {
+      notifyPick(scene.active.pick(x, y), event);
+    },
+    reset() {
+      selected = null;
+      send('inspection', { node: null });
+    },
+  };
+}

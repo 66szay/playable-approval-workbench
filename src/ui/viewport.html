@@ -1,0 +1,24 @@
+<div class="panel-title stage-title">
+  <div class="file-heading">
+    <span class="file-glyph" aria-hidden="true"></span>
+    <h2 id="file-name">试玩视口</h2>
+  </div>
+  <div class="viewport-controls">
+    <label class="ratio-label">
+      <span class="sr-only">视口比例</span>
+      <select id="aspect-ratio">
+        <option value="portrait">竖屏 9∶16</option>
+        <option value="landscape">横屏 16∶9</option>
+        <option value="fit">铺满视口</option>
+        <option value="custom">自定义尺寸</option>
+      </select>
+    </label>
+    <form id="viewport-size" aria-label="自定义游戏画布尺寸" hidden>
+      <label>宽 <input id="viewport-width" type="number" min="1" max="8192" step="1" required aria-label="画布宽度（像素）"></label>
+      <span aria-hidden="true">×</span>
+      <label>高 <input id="viewport-height" type="number" min="1" max="8192" step="1" required aria-label="画布高度（像素）"></label>
+      <span>px</span>
+      <output id="viewport-scale" aria-label="预览缩放比例"></output>
+    </form>
+  </div>
+</div>

@@ -1,0 +1,128 @@
+body.lite .work-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#packages-pane {
+  font-size: 12px;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  padding: 0 12px 14px;
+}
+#packages-pane .panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#packages-pane .pkg-section {
+  padding: 11px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+#packages-pane h3 {
+  font-size: 12px;
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+#packages-pane p {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+#packages-pane .pkg-name,
+#packages-pane .pkg-option,
+.pkg-actions,
+.pkg-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#packages-pane button {
+  font-size: 12px;
+  min-height: 30px;
+  line-height: 1.4;
+  white-space: normal;
+  padding: 5px 10px;
+}
+#packages-pane button.primary {
+  background: var(--solid);
+  color: var(--on-solid);
+  border-color: transparent;
+}
+#packages-pane .pkg-name input,
+.pkg-row span {
+  flex: 1;
+  min-width: 0;
+}
+#packages-pane input:not([type='checkbox']),
+#packages-pane textarea {
+  width: 100%;
+  font-size: 12px;
+  padding: 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--field);
+  min-width: 0;
+}
+#packages-pane .pkg-option {
+  margin: 12px 0 0;
+  cursor: pointer;
+}
+.pkg-actions {
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.pkg-row {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 8px;
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+.pkg-row[aria-current='true'] {
+  border-color: var(--accent);
+}
+.pkg-row small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 3px;
+}
+#packages-pane .pkg-row button {
+  padding: 4px 6px;
+  min-height: 25px;
+}
+#pkg-drop {
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 8px 8px 14px;
+  text-align: center;
+}
+#pkg-drop p {
+  margin: 0 0 9px;
+}
+#pkg-drop.over {
+  border-color: var(--accent);
+  background: var(--field);
+}
+#packages-pane #pkg-status,
+#packages-pane #pkg-review-status {
+  white-space: pre-wrap;
+  color: var(--accent);
+}
+#packages-pane #pkg-status[data-error='true'],
+#packages-pane #pkg-review-status {
+  color: var(--danger, #e67771);
+}
+@media (max-width: 720px) {
+  body.lite .work-tabs [data-work] {
+    font-size: 12px;
+    padding: 3px;
+  }
+  body.lite .work-tabs .ui-icon {
+    display: none;
+  }
+}

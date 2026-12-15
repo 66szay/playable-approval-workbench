@@ -1,0 +1,28 @@
+<section id="params-pane" class="tool-pane" aria-labelledby="params-title" hidden>
+  <div class="panel-title">
+    <h2 id="params-title">游戏参数 <span id="params-count" class="count">0 项</span></h2>
+    <button type="button" id="params-refresh" class="text-button" disabled>重新读取</button>
+  </div>
+  <div class="param-panel">
+    <p id="params-status" role="status">导入试玩后，在这里调整游戏数值和文案。</p>
+    <div class="param-actions" id="params-actions" hidden>
+      <button type="button" id="params-import" disabled>导入方案</button>
+      <button type="button" id="params-export" disabled>导出方案</button>
+      <button type="button" id="params-defaults" disabled>全部恢复默认</button>
+      <input type="file" id="params-file" accept=".json,application/json" hidden />
+    </div>
+    <div id="params-filter" hidden>
+      <label class="search">
+        <span class="search-icon" aria-hidden="true"></span>
+        <input type="search" id="params-search" placeholder="搜索参数、分区、说明或路径" aria-label="搜索游戏参数" />
+      </label>
+      <div class="param-tools">
+        <select id="params-group" aria-label="选择参数分区"></select>
+        <button type="button" id="params-modified" aria-pressed="false" title="仅看偏离默认值的参数">已修改 0</button>
+        <button type="button" id="params-toggle" class="text-button">全部收起</button>
+      </div>
+    </div>
+    <div id="params-fields"></div>
+    <button type="button" id="params-more" hidden>显示更多参数</button>
+  </div>
+</section>

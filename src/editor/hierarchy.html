@@ -1,0 +1,25 @@
+<aside class="panel hierarchy" id="hierarchy-panel">
+  <div class="panel-title">
+    <h2 title="场景节点树">对象层级</h2>
+    <div class="tree-actions">
+      <button id="multi-select" type="button" aria-pressed="false" title="连续点选可增减选中对象">多选</button>
+      <button id="refresh-tree" class="text-button" type="button">刷新</button>
+    </div>
+  </div>
+  <label class="search">
+    <span class="search-icon" aria-hidden="true"></span>
+    <input
+    id="tree-search"
+    type="search"
+    autocomplete="off"
+    placeholder="搜索名称或路径"
+    aria-label="搜索对象名称或路径"
+    />
+  </label>
+  <div class="tree-meta">
+    <span id="adapter-label">等待连接</span>
+    <span id="node-count">0 个对象</span>
+  </div>
+  <div id="type-legend" aria-label="对象图标图例"></div>
+  <div id="tree-list" class="tree-list" aria-label="对象列表"></div>
+</aside>

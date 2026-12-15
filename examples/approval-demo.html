@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>积分领取 · 试玩审批练习</title>
+  <style>
+html, body { margin: 0; min-height: 100%; }
+body { font-family: sans-serif; }
+#game { min-height: 100vh; box-sizing: border-box; padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+/* Workbench exercise only */
+#game[data-workbench-example] { display:grid; align-content:center; justify-items:center; gap:22px; text-align:center; background:#eef5f5; color:#163f46 }
+#hud { font-weight:bold; font-size:18px }
+#score { display:block; margin-top:12px; font-size:56px }
+#collect { color:white; background:#14645e; padding:12px 32px; border:0; border-radius:10px; font-size:18px; cursor:pointer }
+#status { font-size:13px; color:#516a74 }
+
+</style>
+</head>
+<body>
+  <main id="game" data-workbench-example aria-label="试玩">
+    <header id="hud">积分 <output id="score">0</output></header>
+    <section id="play"><button id="collect" type="button">领取积分</button></section>
+    <p id="status">每次默认领取 2 分。请试着修改单次积分，再核对领取结果。</p>
+  </main>
+  <script id="playable-workbench" type="application/json">{"version":1,"nodes":[{"id":"game","name":"试玩主场景","selector":"#game"},{"id":"hud","parentId":"game","name":"状态栏","selector":"#hud"},{"id":"score","parentId":"hud","name":"当前积分","selector":"#score"},{"id":"play","parentId":"game","name":"互动区","selector":"#play"},{"id":"collect","parentId":"play","name":"积分领取按钮","selector":"#collect"},{"id":"status","parentId":"game","name":"操作提示","selector":"#status"}],"parameters":[{"path":"round.initial","label":"开局积分","group":"开局设置","groupOrder":1,"type":"integer","default":0,"options":{"min":0,"max":9999,"step":1},"mode":"start","description":"开始新一局时显示的积分","node":"score"},{"path":"reward.points","label":"每次领取积分","group":"奖励规则","groupOrder":2,"type":"integer","default":2,"options":{"min":0,"max":100,"step":1},"mode":"live","description":"点击领取按钮时实际增加的分数","node":"collect"},{"path":"feedback.duration","label":"反馈时长（秒）","group":"表现动画","groupOrder":3,"type":"number","default":0.24,"options":{"min":0,"max":1,"step":0.02},"mode":"live","description":"领取后积分放大的持续时间","node":"score"}]}</script>
+<script data-pc-params="2">window.__PC_PARAMS__={version:2,values:{...{"round.initial":0,"reward.points":2,"feedback.duration":0.24},...window.__PC_PARAMS__?.values}};</script>
+<script>
+// Protocol 2 for pure HTML playables. The same manifest drives the editor and game.
+(() => {
+  'use strict';
+  const spec = JSON.parse(document.getElementById('playable-workbench').textContent);
+  const values = Object.create(null), bindings = new Map(), listeners = new Set();
+  const fields = new Map(spec.parameters.map(f => [f.path, f]));
+  const overrides = window.__PC_PARAMS__?.values || {};
+  const own = (obj, name) => Object.prototype.hasOwnProperty.call(obj, name);
+  const valid = (f, v) => {
+    const o = f.options || {};
+    if (f.type === 'enum') return o.items.some(item => (item.value ?? item) === v);
+    if (f.type === 'boolean') return typeof v === 'boolean';
+    if (['string','textarea','color'].includes(f.type)) return typeof v === 'string';
+    if (['matrix','list'].includes(f.type)) return Array.isArray(v);
+    return Number.isFinite(v) && (f.type !== 'integer' || Number.isInteger(v)) &&
+      v >= (o.min ?? -Infinity) && v <= (o.max ?? Infinity);
+  };
+  for (const f of fields.values()) {
+    f.target = {injector:'head-script'};
+    values[f.path] = own(overrides, f.path) && valid(f, overrides[f.path]) ? overrides[f.path] : f.default;
+  }
+  function publish() {
+    const report = {version:2, descriptors:spec.parameters, values:{...values}};
+    window.PcParamsReport = report;
+    const local = window.__PARAMS_BRIDGE__;
+    if (typeof local === 'function') local(report);
+    // HTML Shell listens on the same-origin top window. A tuned export can
+    // also have its own local bridge, so notify both when they are distinct.
+    try {
+      const host = window.top;
+      if (host !== window && typeof host.__PARAMS_BRIDGE__ === 'function' && host.__PARAMS_BRIDGE__ !== local) {
+        host.__PARAMS_BRIDGE__(report);
+      }
+    } catch { /* A sandboxed preview can only access its own bridge. */ }
+  }
+  window.playableReviewParams = {
+    get(key) {
+      if (!fields.has(key)) throw Error('未声明游戏参数 · ' + key);
+      return values[key];
+    },
+    onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    apply(delta) {
+      for (const [key,v] of Object.entries(delta)) {
+        const f = fields.get(key);
+        if (!f || !valid(f, v)) throw Error('无效游戏参数 · ' + key);
+        if (f.mode !== 'live') return false;
+      }
+      Object.assign(values, delta);
+      for (const fn of listeners) fn(delta);
+      publish();
+      scene.redraw();
+      return true;
+    }
+  };
+
+  // CSS individual transforms keep the game's own transform animations intact.
+  // Canvas / WebGL nodes bind their render and hit-test functions with bind().
+  const nodes = new Map(), layout = window.__PC_LAYOUT__?.nodes || {};
+  const axes = ['position','rotation','scale'];
+  function patch(n, delta) {
+    for (const key of axes) {
+      const v = delta[key];
+      if (Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) n[key] = v.slice();
+    }
+    if (typeof delta.localVisible === 'boolean') n.localVisible = delta.localVisible;
+  }
+  for (const row of spec.nodes) {
+    const n = {...row, parentId:row.parentId || null, kind:'custom', components:[row.component || row.name],
+      path:row.parentId ? nodes.get(row.parentId).path + '/' + row.name : row.name,
+      position:[0,0,0], rotation:[0,0,0], scale:[1,1,1], localVisible:true};
+    if (own(layout, row.id)) patch(n, layout[row.id]);
+    nodes.set(n.id, n);
+  }
+  const dom = n => n.selector ? document.querySelector(n.selector) : null;
+  const originalStyles = new WeakMap();
+  function draw(n) {
+    const el = dom(n);
+    if (el) {
+      const [x,y,z] = n.position, [rx,ry,rz] = n.rotation;
+      const props = {translate:x || y || z ? x+'px '+y+'px '+z+'px' : '',
+        scale:n.scale.some(v=>v!==1) ? n.scale.join(' ') : '',
+        rotate:rx || ry ? [rx,ry,rz,Math.hypot(rx,ry,rz)+'deg'].join(' ') : rz ? rz+'deg' : '',
+        visibility:n.localVisible ? '' : 'hidden'};
+      for (const [key,value] of Object.entries(props)) {
+        let saved = originalStyles.get(el);
+        if (value) {
+          if (!saved) originalStyles.set(el, saved = new Map());
+          if (!saved.has(key)) saved.set(key,[el.style.getPropertyValue(key),el.style.getPropertyPriority(key)]);
+          el.style.setProperty(key,value,'important');
+        } else if (saved?.has(key)) {
+          const [initial, priority] = saved.get(key);
+          el.style.setProperty(key,initial,priority);
+          saved.delete(key);
+        }
+      }
+    }
+    bindings.get(n.id)?.apply(n);
+  }
+  function describe(n) {
+    const el = dom(n), b = bindings.get(n.id);
+    const visible = n.localVisible && (el ? !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' : !!b && b.visible?.() !== false);
+    return {...n, visible, bound:!!(el || b), localVisible:n.localVisible};
+  }
+  const scene = window.playableReviewScene = {
+    layoutApplied:true,
+    nodes:() => Array.from(nodes.values(), describe),
+    bind(id, handler) {
+      if (!nodes.has(id) || !handler.apply || !handler.bounds) throw Error('缺少节点或渲染接口 · ' + id);
+      bindings.set(id,handler);
+      draw(nodes.get(id));
+      return () => bindings.delete(id);
+    },
+    inspect(id) {
+      const n = nodes.get(id);
+      if (!n) return null;
+      const el = dom(n), b = bindings.get(id), r = el?.getBoundingClientRect();
+      const bounds = r ? {x:r.left,y:r.top,w:r.width,h:r.height} : b?.bounds();
+      return {...describe(n), bounds, gizmo:b?.gizmo?.()};
+    },
+    pick(x,y) {
+      for (const el of document.elementsFromPoint(x,y)) {
+        for (const n of Array.from(nodes.values()).reverse()) {
+          if (!describe(n).visible) continue;
+          const b = bindings.get(n.id);
+          if (b?.pick?.(x,y,el) || dom(n) === el) return n.id;
+        }
+      }
+      return null;
+    },
+    transform(id, delta) {
+      const n = nodes.get(id);
+      patch(n, delta);
+      edited.add(id);
+      draw(n);
+    },
+    setVisible(id, visible) { this.transform(id,{localVisible:!!visible}); },
+    redraw() { for (const n of nodes.values()) draw(n); }
+  };
+  // Restore overrides when a pool or a later scene replaces its DOM elements.
+  const edited = new Set(Object.keys(layout));
+  new MutationObserver(changes => {
+    if (!edited.size || !changes.some(row => Array.from(row.addedNodes).some(node => node.nodeType === 1))) return;
+    for (const id of edited) {
+      const n = nodes.get(id);
+      if (n?.selector) draw(n);
+    }
+  }).observe(document.body,{childList:true,subtree:true});
+  scene.redraw();
+  publish();
+})();
+
+(() => {
+  'use strict';
+  const params = window.playableReviewParams, score = document.getElementById('score');
+  let points = params.get('round.initial');
+  score.value = points;
+  document.getElementById('collect').addEventListener('click', () => {
+    points += params.get('reward.points');
+    score.value = points;
+    score.animate([{transform:'scale(1.2)'},{transform:'scale(1)'}],
+      {duration:params.get('feedback.duration') * 1000});
+  });
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,137 @@
+import { $, download, title } from '../ui/dom.js';
+import { reviewAssets } from '../assets/workspace.js';
+import { createAssetPanel } from '../assets/panel.js';
+import { createReviewParamPanel } from '../parameters/panel.js';
+import { createPackages } from '../packages/index.js';
+import { createQueue } from './queue.js';
+import { reloadState, renderedGame } from './render.js';
+
+export function createWorkspace({
+  request,
+  toast,
+  record,
+  reload,
+  chooseNode,
+  beforeExport,
+  createMaterialPanel,
+}) {
+  const lite = !createMaterialPanel;
+  const panes = lite
+    ? ['params', 'assets', 'packages']
+    : ['review', 'materials', 'params', 'assets', 'packages'];
+  let state = null,
+    pane = panes[0];
+  const current = () => state;
+  const commands = createQueue(current, toast);
+  const { queue, action } = commands;
+  const common = { current, request, chooseNode, setPane, ...commands };
+  const materials = createMaterialPanel?.({ ...common, visible: () => pane === 'materials' });
+  const assets = createAssetPanel({
+    ...common,
+    visible: () => pane === 'assets',
+    record,
+    reload,
+    restart,
+    lite,
+  });
+  const parameters = createReviewParamPanel({
+    current,
+    visible: () => pane === 'params',
+    request,
+    queue,
+    restart,
+  });
+  const packages = createPackages({ profiles: parameters.profiles, exportSource });
+  // Compatibility with local scripts. The panels themselves use explicit dependencies.
+  window.reviewParamProfiles = parameters.profiles;
+  window.exportPlayableSource = exportSource;
+  window.reviewPackages = packages;
+
+  function restart(s) {
+    return reload(renderedGame(s), s.name, reloadState(s));
+  }
+  function setPane(p) {
+    if (!panes.includes(p)) return;
+    pane = p;
+    document.body.dataset.workspace = p;
+    for (const b of document.querySelectorAll('[data-work]'))
+      b.setAttribute('aria-pressed', String(b.dataset.work === p));
+    for (const k of panes) $(k + '-pane').hidden = k !== p;
+    document.querySelector('.inspector').scrollTop = 0;
+    if (p === 'materials') materials.refresh();
+    if (p === 'params') parameters.schedule();
+    if (p === 'assets') assets.refresh();
+    if (p === 'packages') packages.refresh();
+  }
+  document.querySelectorAll('[data-work]').forEach((b) => (b.onclick = () => setPane(b.dataset.work)));
+  setPane(panes[0]);
+  function exportHtml(s) {
+    beforeExport?.();
+    if (s.workspace.pending()) throw Error('请先在换皮资产页应用待预览的修改');
+    return renderedGame(s);
+  }
+  function exportSource(callback) {
+    if (!state) return toast('请先导入试玩');
+    return queue(async (s) => {
+      const html = exportHtml(s);
+      const { value: params } = await request('params', { action: 'list' });
+      if (state === s)
+        return callback({ html, originalHTML: s.originalHTML, name: s.name, workspace: s.workspace, params });
+    });
+  }
+  action('export-game', async (s) => {
+    download(title(s) + '-已调节.html', exportHtml(s), 'text/html;charset=utf-8');
+  });
+  const sourceInputs = [
+    'export-game',
+    'workspace-name',
+    'shell-reload',
+    'asset-refresh',
+    'asset-search',
+    'model-search',
+  ];
+  for (const id of [...sourceInputs, 'asset-bind', 'asset-zip', 'asset-import']) $(id).disabled = true;
+  return {
+    layoutEdit(adapter, record) {
+      if (!state) return;
+      if (record.kind === 'undo') state.layoutEdits.delete(record.undoOf);
+      else if (adapter === 'custom' || (adapter === 'dom' && record.target.layoutSelector))
+        state.layoutEdits.set(record.id, { adapter, record });
+    },
+
+    selectNode(node) {
+      materials?.selectNode(node);
+    },
+    open(html, name, existing) {
+      state = {
+        name,
+        workspace: existing?.workspace || reviewAssets.create(html, name, existing?.entry),
+        config: existing?.config || null,
+        originalHTML: existing?.originalHTML || html,
+        layoutEdits: existing?.layoutEdits || new Map(),
+        params: existing?.params || Object.create(null),
+        sequence: existing?.sequence || { tail: Promise.resolve() },
+        ready: false,
+        groups: [],
+        sceneModels: [],
+        modelRequest: 0,
+      };
+      packages.opened(html, name, existing);
+      parameters.reset(Boolean(existing?.workspace));
+      for (const id of sourceInputs) $(id).disabled = false;
+      materials?.reset();
+      assets.reset();
+    },
+    paramsChanged() {
+      parameters.schedule();
+    },
+    ready(adapter) {
+      if (!state) return;
+      state.ready = true;
+      state.adapter = adapter;
+      materials?.ready();
+      assets.ready();
+      if (pane === 'params') parameters.schedule();
+    },
+  };
+}

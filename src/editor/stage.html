@@ -1,0 +1,92 @@
+<section class="panel stage" id="stage-panel">
+  {{include:ui/viewport}}
+  <div class="stage-edit-tools">
+    <button id="world-toggle" type="button" aria-pressed="false" title="暂停并从独立视角观察 Cocos 关卡" disabled="">
+      编辑器相机
+    </button>
+    <div class="transform-tools" role="toolbar" aria-label="对象变换工具">
+      <button type="button" data-tool="hand" aria-pressed="false" title="选择或浏览 · Q">
+        选择
+        <kbd>Q</kbd>
+      </button>
+      <button type="button" data-tool="move" aria-pressed="true" title="沿轴移动 · W">
+        移动
+        <kbd>W</kbd>
+      </button>
+      <button type="button" data-tool="rotate" aria-pressed="false" title="沿圆环旋转 · E">
+        旋转
+        <kbd>E</kbd>
+      </button>
+      <button type="button" data-tool="scale" aria-pressed="false" title="沿轴或等比缩放 · R">
+        缩放
+        <kbd>R</kbd>
+      </button>
+    </div>
+    <div id="brush-tools" role="group" aria-label="画笔工具">
+      <button id="brush-button" type="button" aria-pressed="false" title="暂停并在画面上绘制标记" disabled="">
+        画笔
+      </button>
+      {{include:ui/brush-fields}}
+      <button id="brush-save" class="accent-quiet" type="button" disabled="">记录画笔</button>
+    </div>
+  </div>
+  <div id="stage-well" class="stage-well">
+    <div id="world-tools" role="toolbar" aria-label="编辑器相机导航" hidden="">
+      <button type="button" data-nav="orbit" aria-pressed="true" title="拖动视口环绕观察，单击选中，Ctrl/⌘ 单击增减对象">环绕</button>
+      <button type="button" data-nav="pan" aria-pressed="false" title="拖动视口平移，也可按住 Shift 拖动">
+        平移
+      </button>
+      <button type="button" id="world-nearer" aria-label="拉近编辑器相机">＋</button>
+      <button type="button" id="world-farther" aria-label="拉远编辑器相机">－</button>
+      <button type="button" id="world-focus">聚焦所选</button>
+      <button type="button" id="world-reset">重置视角</button>
+    </div>
+    <div id="stage-empty" class="empty-state">
+      {{include:ui/art}}
+      <strong>拖入试玩文件</strong>
+      <p>支持单文件 HTML 和 ZIP 压缩包</p>
+      <button id="stage-import" type="button" class="accent">选择本地文件</button>
+    </div>
+    <div id="viewport-preview">
+      <div id="frame-wrap" hidden="">
+        <div id="selection-box" hidden=""><span id="selection-label"></span></div>
+        <canvas id="world-overlay" aria-label="编辑器相机视口，单击选中对象，Ctrl/⌘ 单击增减对象，拖动环绕或平移，滚轮缩放" hidden=""></canvas>
+        <canvas id="brush-layer" aria-label="试玩画笔图层" hidden=""></canvas>
+      </div>
+      <div id="viewport-handles" aria-label="拖动画布边缘或四角调整尺寸"></div>
+    </div>
+    <div id="main-preview" hidden="">
+      <button type="button" id="edit-main-camera" title="在对象检查器中编辑项目主相机">
+        <span>主视角</span>
+        <span>编辑相机 ↗</span>
+      </button>
+      <img id="main-image" alt="项目主相机画面" />
+    </div>
+  </div>
+  <div class="stage-controls">
+    <div class="transport">
+      <button id="pause-button" type="button" disabled="">
+        <span class="control-icon" aria-hidden="true">Ⅱ</span>
+        <span id="pause-label">暂停</span>
+      </button>
+      <button id="pick-button" type="button" aria-pressed="false" disabled="">
+        <span class="control-icon" aria-hidden="true">⌖</span>
+        点选对象
+      </button>
+    </div>
+    <div class="metrics" aria-label="运行统计">
+      <span>
+        <b id="fps-value">—</b>
+        FPS
+      </span>
+      <span>
+        <b id="draw-value">—</b>
+        Draw calls
+      </span>
+      <span>
+        帧
+        <b id="frame-value">—</b>
+      </span>
+    </div>
+  </div>
+</section>

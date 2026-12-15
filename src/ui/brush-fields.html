@@ -1,0 +1,26 @@
+<label>
+  形状
+  <select id="brush-shape" title="从一个角拖到对角。按住 Shift 可画正圆或正方形。">
+    <option value="freehand">自由画笔</option>
+    <option value="circle">圆形</option>
+    <option value="rect">方形</option>
+  </select>
+</label>
+<label id="brush-proportions" hidden="" title="锁定宽高为 1:1，也可按住 Shift 绘制">
+  <input type="checkbox" id="brush-equal" />等比
+</label>
+<label>
+  颜色
+  <input id="brush-color" type="color" value="#ff514d" aria-label="画笔颜色" />
+</label>
+<label>
+  笔宽
+  <select id="brush-width">
+    <option value="2">2 px</option>
+    <option value="4" selected="">4 px</option>
+    <option value="8">8 px</option>
+    <option value="12">12 px</option>
+  </select>
+</label>
+<button id="brush-undo" type="button" title="撤销最近一笔 · Ctrl+Z / ⌘Z" aria-keyshortcuts="Control+z Meta+z" disabled="">撤销一笔</button>
+<button id="brush-clear" type="button" disabled="">清空</button>

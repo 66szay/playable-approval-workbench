@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <!-- REVIEW_VERSION -->
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>试玩审批工作台</title>
+    <!-- REVIEW_STYLES -->
+  </head>
+  <body data-workspace="review">
+    <header class="masthead">
+      <div class="brand">
+        {{include:ui/brand}}
+        <h1>试玩审批工作台</h1>
+      </div>
+      <div class="session-status">
+        <i id="status-dot"></i>
+        <span id="status-label" role="status">准备就绪</span>
+      </div>
+      <nav class="work-tabs" aria-label="工作区">
+        <button data-work="review" aria-pressed="true">对象审阅</button>
+        <button data-work="materials" aria-pressed="false">材质调节台</button>
+        <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="false">游戏参数</button>
+        <button type="button" data-work="assets" aria-pressed="false">换皮资产</button>
+        <button type="button" data-work="packages" aria-controls="packages-pane" aria-pressed="false">包体与审批</button>
+      </nav>
+      <div class="header-actions">
+        <button id="theme-button" type="button" aria-haspopup="true" aria-controls="theme-menu" aria-expanded="false" title="工作台配色" aria-label="切换工作台配色"><span>配色</span></button>
+        <button id="import-button" type="button" title="打开本机的单文件试玩或含单文件试玩的 ZIP">导入<span class="file-types"> HTML / ZIP</span></button>
+        <input id="file-input" type="file" accept=".html,.htm,.zip,text/html,application/zip" hidden="" />
+        <button type="button" id="export-game" class="accent-quiet" aria-label="导出当前试玩 HTML">导出<span class="export-current">当前</span>试玩 HTML</button>
+        <button id="export-button" class="accent" type="button" title="导出审阅记录中选中的会话">
+          导出审阅 JSON
+        </button>
+        <button id="skill-guide-button" type="button" aria-haspopup="dialog" aria-controls="skill-guide" title="使用指南" aria-label="使用指南"><span class="sr-only">使用指南</span></button>
+      </div>
+    </header>
+    {{include:ui/palette}}
+    <main>
+      <section class="workspace" aria-label="试玩工作区">
+        {{include:editor/hierarchy}}
+        <div class="splitter" data-split="first" role="separator" tabindex="0"></div>
+        {{include:editor/stage}}
+        <div class="splitter" data-split="second" role="separator" tabindex="0"></div>
+        <aside class="panel inspector" id="inspector-panel">
+          {{include:editor/inspector}}
+          {{include:materials/panel}}
+          {{include:parameters/panel}}
+          {{include:assets/panel}}
+          {{include:packages/panel}}
+        </aside>
+      </section>
+      <div class="splitter" data-split="journal" role="separator" tabindex="0"></div>
+      {{include:review/journal}}
+    </main>
+    <div id="toast" role="status" hidden=""></div>
+    {{include:ui/guide}}
+    {{include:ui/dialogs}}
+    <!-- REVIEW_SCRIPTS -->
+  </body>
+</html>

@@ -1,0 +1,63 @@
+{
+  "folders": [
+    {
+      "name": "试玩审批工作台",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.encoding": "utf8",
+    "files.eol": "\n",
+    "search.exclude": {
+      "**/distribution": true,
+      "**/vendor": true,
+      "**/artifacts": true,
+      "**/evidence": true,
+      "**/.migration": true
+    },
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/.migration": true
+    }
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "type": "npm",
+        "script": "build",
+        "label": "构建两个离线工作台",
+        "problemMatcher": [],
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        }
+      },
+      {
+        "type": "npm",
+        "script": "watch",
+        "label": "监听源码并构建",
+        "problemMatcher": [],
+        "isBackground": true
+      },
+      {
+        "type": "npm",
+        "script": "check",
+        "label": "构建与单元测试",
+        "problemMatcher": []
+      },
+      {
+        "type": "npm",
+        "script": "test:browser",
+        "label": "浏览器回归测试",
+        "problemMatcher": []
+      },
+      {
+        "type": "npm",
+        "script": "archive",
+        "label": "导出独立工程 ZIP",
+        "problemMatcher": []
+      }
+    ]
+  }
+}

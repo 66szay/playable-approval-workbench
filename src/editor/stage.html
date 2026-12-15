@@ -32,14 +32,15 @@
   </div>
   <div id="stage-well" class="stage-well">
     <div id="world-tools" role="toolbar" aria-label="编辑器相机导航" hidden="">
-      <button type="button" data-nav="orbit" aria-pressed="true" title="拖动视口环绕观察，单击选中，Ctrl/⌘ 单击增减对象">环绕</button>
-      <button type="button" data-nav="pan" aria-pressed="false" title="拖动视口平移，也可按住 Shift 拖动">
+      <button type="button" data-nav="orbit" aria-pressed="true" title="左键拖动环绕 · 单击选中 · Ctrl/⌘ 单击增减对象 · Shift 单击追加">环绕</button>
+      <button type="button" data-nav="pan" aria-pressed="false" title="拖动平移 · 也可按住 Shift、右键或中键拖动 · 点击视口后可用方向键平移">
         平移
       </button>
-      <button type="button" id="world-nearer" aria-label="拉近编辑器相机">＋</button>
-      <button type="button" id="world-farther" aria-label="拉远编辑器相机">－</button>
-      <button type="button" id="world-focus">聚焦所选</button>
-      <button type="button" id="world-reset">重置视角</button>
+      <button type="button" id="world-nearer" aria-label="拉近编辑器相机" title="拉近 · 滚轮向上或视口内按 +">＋</button>
+      <button type="button" id="world-farther" aria-label="拉远编辑器相机" title="拉远 · 滚轮向下或视口内按 −">－</button>
+      <button type="button" id="world-focus" title="聚焦主选对象 · 视口内按 F">聚焦所选</button>
+      <button type="button" id="world-reset" title="重置编辑器相机 · 视口内按 0">重置视角</button>
+      <button type="button" id="world-preview-toggle" aria-controls="main-preview" aria-pressed="true" title="收起主视角小窗">小窗</button>
     </div>
     <div id="stage-empty" class="empty-state">
       {{include:ui/art}}
@@ -50,7 +51,7 @@
     <div id="viewport-preview">
       <div id="frame-wrap" hidden="">
         <div id="selection-box" hidden=""><span id="selection-label"></span></div>
-        <canvas id="world-overlay" aria-label="编辑器相机视口，单击选中对象，Ctrl/⌘ 单击增减对象，拖动环绕或平移，滚轮缩放" hidden=""></canvas>
+        <canvas id="world-overlay" tabindex="0" aria-label="编辑器相机视口，单击选中对象，Ctrl/⌘ 单击增减对象，拖动环绕，Shift 拖动或方向键平移，滚轮或加减键缩放，F 聚焦，0 重置" hidden=""></canvas>
         <canvas id="brush-layer" aria-label="试玩画笔图层" hidden=""></canvas>
       </div>
       <div id="viewport-handles" aria-label="拖动画布边缘或四角调整尺寸"></div>
@@ -60,7 +61,7 @@
         <span>主视角</span>
         <span>编辑相机 ↗</span>
       </button>
-      <img id="main-image" alt="项目主相机画面" />
+      <img id="main-image" alt="项目主相机画面" draggable="false" />
     </div>
   </div>
   <div class="stage-controls">

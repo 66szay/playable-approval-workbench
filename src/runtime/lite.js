@@ -24,6 +24,7 @@ import { installReviewParams } from '../parameters/runtime.js';
   let frame = 0;
   const clock = installPlayableClock({
     simulation: replay.plan,
+    calendar: replay.calendar,
     onTimer: replay.timer,
     onBegin: replay.beforeFrame,
     onEnd() {

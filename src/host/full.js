@@ -193,6 +193,7 @@ function wire() {
     post,
     select: selectObject,
     selectedId: () => scene.selectedId,
+    selectedKind: () => scene.nodeIndex.get(scene.selectedId)?.kind,
     toggle: (action) => {
       if (editing.busy || !player.ready || !player.capabilities.worldCamera) return;
       exitBrush();

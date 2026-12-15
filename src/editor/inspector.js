@@ -7,32 +7,53 @@ export function createInspector({ state, bridge, canTransformSelection, controls
   const { post } = bridge;
   const { syncControls } = controls;
   const { expandAncestors, renderTree } = hierarchy;
+  const frame = $('frame-wrap'),
+    box = $('selection-box'),
+    peers = [];
+  function positionLabel(bounds) {
+    const label = $('selection-label');
+    // The game and selection rectangles use logical pixels. Keep titles and
+    // stroke weights legible even when a high-resolution preview is fitted.
+    const displayWidth = frame.getBoundingClientRect().width;
+    if (!displayWidth) return;
+    const unit = frame.clientWidth / displayWidth;
+    frame.style.setProperty('--selection-unit', unit + 'px');
+    label.style.maxWidth = Math.min(200 * unit, frame.clientWidth) + 'px';
+    const w = label.offsetWidth,
+      h = label.offsetHeight;
+    const x = Math.min(Math.max(bounds.x, 0), frame.clientWidth - w);
+    const gap = box.dataset.kind === 'webgl-draw' ? 4 * unit : 0;
+    const y = bounds.y >= h + gap ? bounds.y - h - gap : bounds.y + bounds.h + gap;
+    label.style.left = x - bounds.x + 'px';
+    label.style.top = Math.max(0, Math.min(frame.clientHeight - h, y)) - bounds.y + 'px';
+  }
+  new ResizeObserver(() => {
+    if (!box.hidden && scene.selected?.bounds) positionLabel(scene.selected.bounds);
+  }).observe($('viewport-preview'));
   function showBounds(node) {
-    const box = $('selection-box'),
-      frame = $('frame-wrap');
-    for (const peer of frame.querySelectorAll('.selection-peer')) peer.remove();
-    box.hidden = true;
-    if (!node || !player.paused) return;
-    for (const id of scene.selectedIds) {
+    let count = 0,
+      primary;
+    for (const id of node && player.paused ? scene.selectedIds : []) {
       const member = id === node.id ? node : scene.inspected.get(id),
         b = member?.bounds;
       if (!b || member.visible === false || ![b.x, b.y, b.w, b.h].every(finite) || b.w <= 0 || b.h <= 0)
         continue;
-      const outline = id === node.id ? box : element('div', 'selection-peer');
+      // Keep peer outlines mounted while the camera is moving.
+      const outline = id === node.id ? box : (peers[count++] ||= element('div', 'selection-peer'));
+      outline.dataset.kind = member.kind || '';
       outline.style.left = b.x + 'px';
       outline.style.top = b.y + 'px';
       outline.style.width = b.w + 'px';
       outline.style.height = b.h + 'px';
       if (outline === box) {
-        const label = $('selection-label');
-        label.textContent = node.name;
-        box.hidden = false;
-        // Keep the label inside the logical viewport even on a scaled canvas.
-        label.style.maxWidth = Math.min(200, frame.clientWidth) + 'px';
-        label.style.left = Math.max(-b.x, Math.min(0, frame.clientWidth - b.x - label.offsetWidth)) + 'px';
-        label.style.bottom = b.y < label.offsetHeight ? 'auto' : '100%';
-        label.style.top = b.y < label.offsetHeight ? '100%' : 'auto';
-      } else frame.insertBefore(outline, box);
+        primary = b;
+      } else if (!outline.isConnected) frame.insertBefore(outline, box);
+    }
+    while (peers.length > count) peers.pop().remove();
+    box.hidden = !primary;
+    if (primary) {
+      $('selection-label').textContent = node.name;
+      positionLabel(primary);
     }
   }
   function showInspection(node, force = false) {
@@ -61,7 +82,19 @@ export function createInspector({ state, bridge, canTransformSelection, controls
       const draws = [...scene.inspected.values()].some((n) => n.kind === 'canvas-draw');
       const webgl = [...scene.inspected.values()].some((n) => n.kind === 'webgl-draw');
       $('canvas-scope').hidden = !draws && !webgl && (multiple || !canvas);
-      if (webgl) $('canvas-scope').textContent = '可多选网格或绘制项并批注。继续运行后将清除这些临时选区。';
+      $('transform-form').hidden = !!node.instance;
+      if (node.instance) {
+        const { batch, index, total } = node.instance;
+        $('canvas-scope').textContent =
+          '第 ' +
+          batch +
+          ' 批 · 实例 ' +
+          index +
+          ' / ' +
+          total +
+          '。模型仅供审阅，可多选并关联批注。视口内按 F 聚焦，按 0 复位。';
+      } else if (webgl)
+        $('canvas-scope').textContent = '可多选模型或绘制项并批注。继续运行后将清除这些临时选区。';
       else if (draws)
         $('canvas-scope').textContent =
           '画布绘制项按最近绘制区域估算，可多选批注。继续运行后将清除这些临时选区。';
@@ -148,6 +181,18 @@ export function createInspector({ state, bridge, canTransformSelection, controls
       scene.rangeAnchor = id;
     }
     applySelection([...ids]);
+    if (!fromTree && scene.selectedId === id && scene.nodeIndex.get(id)?.kind === 'webgl-draw') {
+      // Instanced scenes can contain hundreds of siblings. Reveal the primary
+      // pick without scrolling the page or taking focus away from the camera.
+      const tree = $('tree-list'),
+        row = tree.querySelector('.primary-selection');
+      if (row) {
+        const item = row.getBoundingClientRect(),
+          panel = tree.getBoundingClientRect();
+        if (item.top < panel.top || item.bottom > panel.bottom)
+          tree.scrollTop += item.top - panel.top - (panel.height - item.height) / 2;
+      }
+    }
   }
 
   return { showBounds, showInspection, inspectResponse, applySelection, selectObject };

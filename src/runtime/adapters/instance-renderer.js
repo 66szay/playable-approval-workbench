@@ -1,0 +1,253 @@
+import { createLens, modelBounds, recoverProjection } from './instance-projection.js';
+
+// Independent WebGL2 replica. All programs, buffers and framebuffer bindings
+// below belong to the editor. Game-side resources are never bound for drawing.
+const ids = `#version 300 es
+precision highp float;
+flat in highp int prwInstance;
+out vec4 key;
+void main(){
+  key = vec4(float(prwInstance & 255),float((prwInstance >> 8) & 255),0.,255.) / 255.;
+}`;
+
+function observerVertex(source) {
+  const pattern = /\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/;
+  if (!pattern.test(source)) throw Error('无法识别顶点着色器的入口');
+  return (
+    source.replace(pattern, 'void prwSource(){') +
+    `
+uniform highp mat4 prwObserver;
+uniform highp int prwBase;
+flat out highp int prwInstance;
+out highp vec4 prwOriginal;
+void main(){
+  prwSource();
+  prwOriginal=gl_Position;
+  prwInstance=prwBase+gl_InstanceID;
+  gl_Position=prwObserver*gl_Position;
+}`
+  );
+}
+
+function link(gl, resources, batch, picking) {
+  const program = resources('Program');
+  for (const [kind, source] of [
+    [gl.VERTEX_SHADER, observerVertex(batch.vertex)],
+    [gl.FRAGMENT_SHADER, picking ? ids : batch.fragment],
+  ]) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  const used = new Set();
+  for (const attr of batch.attributes)
+    if (!used.has(attr.name)) {
+      gl.bindAttribLocation(program, attr.location, attr.name);
+      used.add(attr.name);
+    }
+  if (!picking) gl.transformFeedbackVaryings(program, ['prwOriginal'], gl.INTERLEAVED_ATTRIBS);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error('当前着色器无法在独立视图里重建');
+  return {
+    program,
+    observer: gl.getUniformLocation(program, 'prwObserver'),
+    base: gl.getUniformLocation(program, 'prwBase'),
+    uniforms: batch.uniforms.map((u) => ({ ...u, loc: gl.getUniformLocation(program, u.name) })),
+  };
+}
+
+function use(gl, shader, matrix, first) {
+  gl.useProgram(shader.program);
+  for (const { type, loc, value } of shader.uniforms) {
+    if (!loc) continue;
+    let matched = false;
+    for (const [base, vec2, kind] of [
+      [gl.FLOAT, gl.FLOAT_VEC2, 'f'],
+      [gl.INT, gl.INT_VEC2, 'i'],
+      [gl.BOOL, gl.BOOL_VEC2, 'i'],
+      [gl.UNSIGNED_INT, gl.UNSIGNED_INT_VEC2, 'ui'],
+    ]) {
+      if (type === base) gl['uniform1' + kind](loc, value);
+      else if (type >= vec2 && type <= vec2 + 2) gl['uniform' + (type - vec2 + 2) + kind + 'v'](loc, value);
+      else continue;
+      matched = true;
+      break;
+    }
+    if (matched) continue;
+    for (const dim of ['2', '3', '4', '2x3', '2x4', '3x2', '3x4', '4x2', '4x3'])
+      if (type === gl['FLOAT_MAT' + dim]) {
+        gl['uniformMatrix' + dim + 'fv'](loc, false, value);
+        matched = true;
+        break;
+      }
+    if (!matched) throw Error('实例材质依赖未捕获的纹理或外部数据');
+  }
+  gl.uniformMatrix4fv(shader.observer, false, matrix.toFloat32Array());
+  if (shader.base) gl.uniform1i(shader.base, first);
+}
+
+function prepareGeometry(gl, batch, resources, upload) {
+  const vao = resources('VertexArray');
+  gl.bindVertexArray(vao);
+  function bind(a) {
+    upload(a.data, gl.ARRAY_BUFFER);
+    if (a.integer) gl.vertexAttribIPointer(a.location, a.size, a.type, a.stride, a.offset);
+    else gl.vertexAttribPointer(a.location, a.size, a.type, a.normalized, a.stride, a.offset);
+    gl.enableVertexAttribArray(a.location);
+    gl.vertexAttribDivisor(a.location, a.divisor);
+  }
+  batch.attributes.forEach(bind);
+  let first = batch.first,
+    count = batch.count;
+  if (batch.indices) {
+    upload(batch.indices, gl.ELEMENT_ARRAY_BUFFER);
+    const ArrayType =
+      batch.indexType === gl.UNSIGNED_INT
+        ? Uint32Array
+        : batch.indexType === gl.UNSIGNED_SHORT
+          ? Uint16Array
+          : Uint8Array;
+    const indices = new ArrayType(batch.indices.buffer, batch.indices.byteOffset + batch.offset, batch.count);
+    const restart = 2 ** (ArrayType.BYTES_PER_ELEMENT * 8) - 1;
+    let end = -1;
+    first = Infinity;
+    for (const v of indices)
+      if (v !== restart) {
+        first = Math.min(first, v);
+        end = Math.max(end, v);
+      }
+    count = end - first + 1;
+  }
+  return { vao, first, count, bind };
+}
+
+// Transform feedback gives us the position *after* all game vertex animation,
+// rotations and packed instance transformations. Query a basis to calibrate
+// depth, then read a bounded set of actual vertices for the orbit targets.
+function measure(gl, canvas, frame, batch, geometry, buffer, probe) {
+  function positions(first, count, instances) {
+    const result = new Float32Array(count * instances * 4);
+    gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, buffer);
+    gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, result.byteLength, gl.STREAM_READ);
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, buffer);
+    gl.enable(gl.RASTERIZER_DISCARD);
+    gl.beginTransformFeedback(gl.POINTS);
+    gl.drawArraysInstanced(gl.POINTS, first, count, instances);
+    gl.endTransformFeedback();
+    gl.disable(gl.RASTERIZER_DISCARD);
+    gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, result);
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+    return result;
+  }
+  let projection;
+  // No name assumptions. Probe vertex inputs with a single mesh instance
+  // and all other attributes fixed. Normals and colours have zero derivative.
+  for (const attr of batch.attributes) {
+    if (attr.divisor || attr.integer || attr.size < 3) continue;
+    gl.bindBuffer(gl.ARRAY_BUFFER, probe);
+    const basis = new Float32Array(16);
+    for (let i = 0; i < 4; i++) {
+      gl.vertexAttribPointer(attr.location, 4, gl.FLOAT, false, 0, i * 16);
+      basis.set(positions(0, 1, 1), i * 4);
+    }
+    geometry.bind(attr);
+    projection = recoverProjection(canvas, frame, batch, basis);
+    if (projection) break;
+  }
+  if (!projection) throw Error('未识别到可旋转的三维投影');
+  const n = Math.min(geometry.count, Math.floor(800000 / batch.instances));
+  if (!(n > 0)) throw Error('没有可检查的顶点');
+  const models = modelBounds(projection, positions(geometry.first, n, batch.instances), n);
+  return { models, projection };
+}
+
+export function createInstanceRenderer(gl, canvas, frame, resources) {
+  const buffers = new Map();
+  const feedback = resources('Buffer');
+  const probe = resources('Buffer');
+  gl.bindBuffer(gl.ARRAY_BUFFER, probe);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1]),
+    gl.STATIC_DRAW,
+  );
+  function upload(data, target) {
+    if (buffers.has(data)) return gl.bindBuffer(target, buffers.get(data));
+    const buffer = resources('Buffer');
+    buffers.set(data, buffer);
+    gl.bindBuffer(target, buffer);
+    gl.bufferData(target, data, gl.STATIC_DRAW);
+  }
+  const models = [],
+    draws = [];
+  for (const batch of frame.batches) {
+    const base = models.length + 1;
+    const geometry = prepareGeometry(gl, batch, resources, upload);
+    const color = link(gl, resources, batch, false);
+    const pick = link(gl, resources, batch, true);
+    use(gl, color, new DOMMatrix(), base);
+    const result = measure(gl, canvas, frame, batch, geometry, feedback, probe);
+    models.push(...result.models);
+    draws.push({ batch, base, geometry, color, pick, projection: result.projection });
+  }
+  if (!draws.length || gl.getError() !== gl.NO_ERROR) throw Error('无法还原当前模型的渲染数据');
+  const lens = createLens(
+    draws[0].projection,
+    models.map((m) => m.center),
+  );
+  let framebuffer, pixels, width, height;
+  function target() {
+    if (!framebuffer) {
+      framebuffer = resources('Framebuffer');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      for (const [point, type] of [
+        [gl.COLOR_ATTACHMENT0, gl.RGBA8],
+        [gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24],
+      ]) {
+        const buffer = resources('Renderbuffer');
+        gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+        gl.renderbufferStorage(gl.RENDERBUFFER, type, width, height);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, point, gl.RENDERBUFFER, buffer);
+      }
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+        throw Error('无法初始化模型点选缓冲区');
+    }
+    return framebuffer;
+  }
+  const scale = Math.min(2, 1600 / Math.max(innerWidth, innerHeight));
+  width = gl.canvas.width = Math.max(1, Math.round(innerWidth * scale));
+  height = gl.canvas.height = Math.max(1, Math.round(innerHeight * scale));
+  function render(view, picking = false) {
+    const matrix = lens.matrix(view || lens.initial);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, picking ? target() : null);
+    gl.viewport(0, 0, width, height);
+    if (picking) gl.clearColor(0, 0, 0, 0);
+    else gl.clearColor(0.101, 0.125, 0.168, 1);
+    gl.depthMask(true);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+    for (const draw of draws) {
+      const { batch: b, base, geometry, projection } = draw;
+      gl.bindVertexArray(geometry.vao);
+      if (b.cullFace) {
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(b.cullFace);
+        gl.frontFace(b.frontFace);
+      } else gl.disable(gl.CULL_FACE);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(b.depthTest ? b.depthFunc : gl.LESS);
+      gl.depthMask(true);
+      use(gl, picking ? draw.pick : draw.color, matrix.multiply(projection.screen), base);
+      if (b.indices) gl.drawElementsInstanced(b.mode, b.count, b.indexType, b.offset, b.instances);
+      else gl.drawArraysInstanced(b.mode, b.first, b.count, b.instances);
+    }
+    if (picking) {
+      pixels ||= new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return pixels;
+    }
+  }
+  return { render, models, initial: lens.initial, width, height };
+}

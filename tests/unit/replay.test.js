@@ -82,6 +82,22 @@ test('a full event log leaves earlier samples usable and marks later samples as 
   assert.throws(() => replay.makePlan(2, 1, 2));
 });
 
+test('calendar reads during startup and successive timer callbacks remain independently bounded', (t) => {
+  const { replay, clock } = runtime(t);
+  replay.calendar(1800);
+  replay.calendar(1810);
+  replay.timer({ order: 1, delay: 100, repeating: true });
+  for (let i = 0; i < 80; ++i) assert.equal(replay.calendar(1910 + i), 1910 + i);
+  replay.timer({ order: 1, delay: 100, repeating: true });
+  replay.calendar(2010);
+  replay.capture({ serial: 1 });
+  clock.paused = true;
+  const plan = replay.makePlan(1, 1, 1);
+  assert.deepEqual(plan.bootDates, [1800, 1810]);
+  assert.equal(plan.rows[0].dates.length, 64);
+  assert.deepEqual(plan.rows[1].dates, [2010]);
+});
+
 test('the replay bootstrap keeps inputs, signatures and literal script terminators out of the frame source', () => {
   const doc = '<script>window.__reviewSession="session";\nstart();</script>';
   const plan = {

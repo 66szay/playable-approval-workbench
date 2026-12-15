@@ -33,6 +33,7 @@ function start() {
   const startedAt = replay.start;
   const clock = installPlayableClock({
     simulation: replay.plan,
+    calendar: replay.calendar,
     onTimer: replay.timer,
     onPause(value) {
       if (value) recorder.pause();
@@ -102,6 +103,8 @@ function start() {
         send('mode', { paused: true, picking: true, ...metrics.read() });
         metrics.publish();
         scene.publishTree();
+        // Publish the observer after the host has accepted the paused game.
+        if (scene.inspectOnRestore) selection.openWorld();
       },
       rewind(p) {
         const result = recorder.restore(p, scene.closeCamera);

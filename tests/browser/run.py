@@ -27,8 +27,11 @@ def cases(args, out):
     yield 'update', 'verify-update.py', WORKBENCH, LITE
     for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'shortcuts',
                  'themes', 'viewport', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key', 'rewind',
-                 'html_replay', 'replay_swap', 'replay_clock'):
+                 'html_replay', 'replay_swap', 'replay_clock', 'instance_capture'):
         yield name, f'verify_{name}.py'
+    yield 'instance-camera', 'verify_instance_camera.py', '--out', out / 'instance-camera'
+    if args.brick:
+        yield 'brick-camera', 'verify_instance_camera.py', '--game', args.brick.resolve(), '--out', out / 'brick-camera'
     for label, html in [('full', WORKBENCH), ('lite', LITE)]:
         yield f'model-{label}', 'verify_model_preview.py', html, out / f'model-{label}', '--glb', HERE / 'fixtures/triangle.glb'
     if args.rv:
@@ -74,10 +77,11 @@ if __name__ == '__main__':
     parser.add_argument('--jobs', type=int, default=1, help='Number of concurrent Chrome instances')
     parser.add_argument('--rv', type=Path, help='Optional Cocos repair level HTML for camera and picking regressions')
     parser.add_argument('--cake', type=Path, help='Optional Cocos bakery game for automatic replay')
+    parser.add_argument('--brick', type=Path, help='Brick RV HTML for offscreen instancing, picking and rewind')
     parser.add_argument('--sand', type=Path, help='Optional R7 sand HTML for custom-scene regressions')
     parser.add_argument('--rv-html', type=Path, help='Standalone daytime RV HTML v1.1 for rewind and camera tests')
     opts = parser.parse_args()
-    if opts.smoke and (opts.rv or opts.sand or opts.rv_html or opts.cake):
+    if opts.smoke and (opts.rv or opts.sand or opts.rv_html or opts.cake or opts.brick):
         parser.error('External game checks require the complete suite')
     if not WORKBENCH.is_file() or not LITE.is_file():
         parser.error('Run npm run build first')

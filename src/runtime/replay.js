@@ -43,6 +43,22 @@ export function createReplayRuntime(send, realTime, session) {
   const seed = plan?.seed ?? (Math.random() * 4294967296) >>> 0;
   const rng = createRandom(seed);
   let rows = [];
+  // Parsing a large single-file game and decoding its images take time before
+  // the first RAF. Timers that check an absolute deadline must see the same
+  // calendar reads even during this bootstrap phase. Bound each callback's
+  // sample independently so an extra read cannot shift all subsequent dates.
+  const bootDates = plan?.bootDates || [];
+  let calendarRow = null,
+    dateIndex = 0;
+  function calendar(now) {
+    if (fastPath || unsupported || engineStarted || dateIndex >= 64) return now;
+    if (playing) return (calendarRow ? calendarRow.dates : bootDates)?.[dateIndex++] ?? now;
+    if (bytes + 16 > MAX_BYTES) return now;
+    const dates = calendarRow ? (calendarRow.dates ||= []) : bootDates;
+    dates[dateIndex++] = now;
+    bytes += 16;
+    return now;
+  }
   const frames = new Map();
   const cocos = createCocosReplay();
   let clock,
@@ -104,6 +120,8 @@ export function createReplayRuntime(send, realTime, session) {
     }
     const row = { kind, time: clock.gameTime(), random: rng.read(), ...data };
     rows.push(row);
+    calendarRow = row;
+    dateIndex = 0;
     return row;
   }
 
@@ -197,6 +215,7 @@ export function createReplayRuntime(send, realTime, session) {
       rows: prefix,
       frames: [...frames].filter(([id]) => id <= serial),
       start,
+      bootDates,
       epoch: clock.epochOffset,
       seed,
       viewport: initialSize || viewport,
@@ -234,6 +253,8 @@ export function createReplayRuntime(send, realTime, session) {
     if (plan.boot) discover();
     for (let i = begin; i < rows.length; i++) {
       const row = rows[i];
+      calendarRow = row;
+      dateIndex = 0;
       clock.drive(row.time);
       rng.set(row.random);
       if (error) throw error;
@@ -247,7 +268,11 @@ export function createReplayRuntime(send, realTime, session) {
           break;
         case 'timer':
           if (!clock.timer(row) && !plan.boot) {
-            await until(() => clock.timer(row), '计时器与录制过程不一致', 1800);
+            await until(
+              () => clock.timer(row),
+              '计时器与录制过程不一致（' + row.delay + ' ms，第 ' + row.order + ' 个）',
+              1800,
+            );
           }
           break;
         case 'input':
@@ -299,6 +324,7 @@ export function createReplayRuntime(send, realTime, session) {
 
   return {
     plan,
+    calendar,
     start,
     connect,
     beforeFrame,

@@ -585,24 +585,34 @@ main {
   position: absolute;
   z-index: 2;
   pointer-events: none;
-  outline: 2px solid var(--accent);
-  box-shadow: 0 0 0 1px var(--shadow);
+  outline: calc(2 * var(--selection-unit, 1px)) solid var(--accent);
+  box-shadow: 0 0 0 var(--selection-unit, 1px) var(--shadow);
 }
 .selection-peer {
-  outline: 1px dashed var(--accent);
+  outline: var(--selection-unit, 1px) dashed var(--accent);
+}
+/* Small overlapping models need contrast against both bright and dark faces. */
+#selection-box[data-kind='webgl-draw'],
+.selection-peer[data-kind='webgl-draw'] {
+  outline-width: calc(2 * var(--selection-unit, 1px));
+  outline-offset: var(--selection-unit, 1px);
+  outline-color: #fff;
+  box-shadow: 0 0 0 calc(4 * var(--selection-unit, 1px)) #0c152bd9;
+}
+.selection-peer[data-kind='webgl-draw'] {
+  outline-color: #ffcf63;
 }
 #selection-label {
   position: absolute;
   left: 0;
-  bottom: 100%;
-  font: 10px/18px var(--mono);
+  font: calc(10 * var(--selection-unit, 1px)) / 1.8 var(--mono);
   white-space: nowrap;
   max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   background: var(--solid);
   color: var(--on-solid);
-  padding: 0 4px;
+  padding: 0 calc(4 * var(--selection-unit, 1px));
 }
 .stage-controls {
   min-height: 43px;
@@ -793,6 +803,16 @@ main {
 }
 #world-overlay:active {
   cursor: grabbing;
+}
+#world-overlay:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@container stage (max-width: 390px) {
+  #world-tools button {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
 }
 #main-preview {
   position: absolute;

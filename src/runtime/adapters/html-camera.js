@@ -2,6 +2,7 @@
 // draw functions while the clock is stopped. Never replay an animation tick.
 import { observeThree, threeObjects } from './three-objects.js';
 import { observeWebGL } from './webgl-camera.js';
+import { observeInstanceCamera } from './instance-camera.js';
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 const xyz = ({ x, y, z }) => [x, y, z];
 const point = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
@@ -191,6 +192,14 @@ function navigate(driver, view, { action, dx = 0, dy = 0, id }) {
     const position = driver.focus?.(id);
     if (!point(position)) throw Error('所选对象未提供世界坐标');
     target = [...position];
+    // Keep some context around small parts. A second focus never zooms
+    // back out when the reviewer has already moved closer by hand.
+    const radius = driver.focusRadius?.(id);
+    if (Number.isFinite(radius) && radius > 0) {
+      const half = Math.max(0.001, (radius * 3) / Math.min(1, innerWidth / innerHeight));
+      if (orthoHeight) orthoHeight = Math.min(orthoHeight, half);
+      else distance = Math.min(distance, half / Math.tan(fov / degrees / 2));
+    }
   }
   const r = distance * Math.cos(pitch);
   eye = offset(target, [Math.sin(yaw) * r, Math.sin(pitch) * distance, Math.cos(yaw) * r], 1);
@@ -214,7 +223,9 @@ function thumbnail(driver) {
 
 export function createHtmlCamera(publish) {
   const three = observeThree();
-  const webgl = observeWebGL(three);
+  const internal = new WeakSet();
+  const webgl = observeWebGL(three, internal);
+  const instances = observeInstanceCamera(three, internal);
   let driver, view;
   function close() {
     if (!view) return;
@@ -231,7 +242,13 @@ export function createHtmlCamera(publish) {
         image = thumbnail(driver);
       }
       driver.draw(view);
-      if (refreshMain) publish({ active: true, image, focus: typeof driver.focus === 'function' });
+      if (refreshMain)
+        publish({
+          active: true,
+          image,
+          focus: typeof driver.focus === 'function',
+          focusKind: driver.focusKind,
+        });
     } catch (error) {
       close();
       throw error;
@@ -239,11 +256,14 @@ export function createHtmlCamera(publish) {
   }
   return {
     discover() {
-      if (!view) driver = findCamera(three, driver) || webgl();
+      if (!view) driver = findCamera(three, driver) || instances() || webgl();
       return !!driver;
     },
     get objects() {
       return driver?.objects;
+    },
+    get inspectOnRestore() {
+      return !!driver?.inspectOnRestore;
     },
     close,
     render,

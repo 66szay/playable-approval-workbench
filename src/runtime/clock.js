@@ -22,7 +22,10 @@ export function installPlayableClock(options) {
   } catch {}
   const NativeDate = window.Date;
   const epochOffset = simulation?.epoch ?? NativeDate.now() - realTime();
-  const virtualDateNow = () => Math.floor(epochOffset + gameTime());
+  const virtualDateNow = () => {
+    const now = Math.floor(epochOffset + gameTime());
+    return !paused && options?.calendar ? options.calendar(now) : now;
+  };
   const GameDate = new Proxy(NativeDate, {
     apply: (target) => new target(virtualDateNow()).toString(),
     construct: (target, args, newTarget) =>

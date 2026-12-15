@@ -105,7 +105,7 @@ function outline(row, box, view) {
   };
 }
 
-function viewMatrix({ eye, target }) {
+export function viewMatrix({ eye, target }) {
   const [x, y, z] = eye.map((n, i) => n - target[i]);
   const yaw = (Math.atan2(x, z) * 180) / Math.PI;
   const pitch = (Math.atan2(y, Math.hypot(x, z)) * 180) / Math.PI;
@@ -387,11 +387,17 @@ function watch(gl, skip) {
       : null;
 }
 
-export function observeWebGL(three) {
+export function observeWebGL(three, internal) {
   const seen = new WeakSet(),
     cameras = [];
   const skip = (el) =>
-    !!(three.has(el) || window.cc?.director || window.rv?.flow || window.playableReviewCamera);
+    !!(
+      internal?.has(el) ||
+      three.has(el) ||
+      window.cc?.director ||
+      window.rv?.flow ||
+      window.playableReviewCamera
+    );
   const proto = HTMLCanvasElement.prototype;
   const original = proto.getContext;
   function getContext(kind, ...args) {

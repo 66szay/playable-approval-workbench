@@ -101,6 +101,9 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     get worldAvailable() {
       return worldAvailable;
     },
+    get inspectOnRestore() {
+      return adapter === dom && htmlCamera.inspectOnRestore;
+    },
     worldCommand(p) {
       if (!clock.paused) throw Error('请先暂停试玩');
       if (kind === 'cocos') return adapter.worldCommand(p);

@@ -79,9 +79,14 @@ export function createEvents({
         break;
       }
       case 'tree':
+        if (!Array.isArray(p.nodes)) break;
         if (review.active.adapter === 'dom')
-          $('adapter-label').textContent = p.canvasLayers ? 'DOM + Canvas 2D' : 'dom';
-        if (Array.isArray(p.nodes)) indexTree(p.nodes);
+          $('adapter-label').textContent = p.nodes.some((n) => n?.kind === 'webgl-draw')
+            ? 'DOM + WebGL'
+            : p.canvasLayers
+              ? 'DOM + Canvas 2D'
+              : 'dom';
+        indexTree(p.nodes);
         break;
       case 'visibilityState':
         if (Array.isArray(p.rows)) applyVisibilityState(p.rows);

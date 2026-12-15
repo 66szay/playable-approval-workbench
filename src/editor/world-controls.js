@@ -1,19 +1,25 @@
-export const createReviewWorldControls = function ({ post, toggle, select, selectedId }) {
+export const createReviewWorldControls = function ({ post, toggle, select, selectedId, selectedKind }) {
   const $ = (id) => document.getElementById(id);
   const overlay = $('world-overlay'),
+    preview = $('main-preview'),
+    previewToggle = $('world-preview-toggle'),
     image = $('main-image');
   let active = false,
     mainId = null,
     canFocus = true,
+    focusKind,
     nav = 'orbit',
     drag = null,
     pending = null,
     raf = 0;
-  const send = (action, args = {}) => post('worldCamera', { action, ...args });
+  const usable = () => active && !$('world-toggle').disabled && !document.body.hasAttribute('data-replay');
+  const send = (action, args = {}) => {
+    if (usable()) post('worldCamera', { action, ...args });
+  };
   function flush() {
     cancelAnimationFrame(raf);
     raf = 0;
-    if (pending && active) send(pending.action, { dx: pending.dx, dy: pending.dy });
+    if (pending) send(pending.action, { dx: pending.dx, dy: pending.dy });
     pending = null;
   }
   function queue(action, dx, dy) {
@@ -44,8 +50,9 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
     ctx.strokeStyle = '#ffe5a0';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([5, 3]);
+    const unit = width / display.width;
+    ctx.lineWidth = 1.5 * unit;
+    ctx.setLineDash([5 * unit, 3 * unit]);
     ctx.beginPath();
     for (const [a, b] of lines) {
       ctx.moveTo(...a);
@@ -54,9 +61,17 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     ctx.stroke();
   }
   new ResizeObserver(drawGuides).observe($('viewport-preview'));
+  function showPreview(visible) {
+    preview.hidden = !visible;
+    previewToggle.setAttribute('aria-pressed', String(visible));
+    previewToggle.title = visible ? '收起主视角小窗' : '显示主视角小窗';
+  }
   function update(state) {
+    // The director may publish a new set of guides after every camera move.
+    // Keep the thumbnail collapsed until the user reopens it or starts a new view.
+    if (!state.active || !active) showPreview(!!state.active);
     active = !!state.active;
-    overlay.hidden = $('world-tools').hidden = $('main-preview').hidden = !active;
+    overlay.hidden = $('world-tools').hidden = !active;
     $('world-toggle').setAttribute('aria-pressed', String(active));
     if (!active) {
       stopDrag();
@@ -68,6 +83,7 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     }
     mainId = state.id;
     canFocus = state.focus !== false;
+    focusKind = state.focusKind;
     $('world-focus').hidden = !canFocus;
     $('edit-main-camera').title = mainId ? '编辑项目主相机 · ' + state.name : '关闭编辑器相机并恢复主视角';
     $('edit-main-camera').lastElementChild.textContent = mainId ? '编辑相机 ↗' : '返回主视角 ↗';
@@ -76,15 +92,25 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     lines = state.lines || [];
     drawGuides();
   }
-  $('world-toggle').onclick = () => toggle(active ? 'close' : 'open');
+  previewToggle.onclick = () => showPreview(preview.hidden);
+  $('world-toggle').onclick = () => {
+    flush();
+    toggle(active ? 'close' : 'open');
+  };
   $('edit-main-camera').onclick = () => {
+    flush();
     if (mainId) select(mainId);
     else if (active) toggle('close');
   };
-  $('world-reset').onclick = () => send('reset');
-  $('world-focus').onclick = () => send('focus', { id: selectedId() });
-  $('world-nearer').onclick = () => send('zoom', { dy: -0.22 });
-  $('world-farther').onclick = () => send('zoom', { dy: 0.22 });
+  function jump(action, args) {
+    // Pending wheel or pan input belongs to the previous view.
+    flush();
+    send(action, action === 'focus' ? { id: selectedId() } : args);
+  }
+  $('world-reset').onclick = () => jump('reset');
+  $('world-focus').onclick = () => jump('focus');
+  $('world-nearer').onclick = () => jump('zoom', { dy: -0.22 });
+  $('world-farther').onclick = () => jump('zoom', { dy: 0.22 });
   const modes = [...document.querySelectorAll('[data-nav]')];
   for (const button of modes)
     button.onclick = () => {
@@ -92,8 +118,9 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
       for (const b of modes) b.setAttribute('aria-pressed', String(b === button));
     };
   overlay.onpointerdown = (e) => {
-    if (!active || drag || !e.isPrimary || ![0, 1, 2].includes(e.button)) return;
+    if (!usable() || drag || !e.isPrimary || ![0, 1, 2].includes(e.button)) return;
     e.preventDefault();
+    overlay.focus({ preventScroll: true });
     drag = {
       id: e.pointerId,
       x: e.clientX,
@@ -104,6 +131,33 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
       action: e.shiftKey || e.button !== 0 ? 'pan' : nav,
     };
     overlay.setPointerCapture(e.pointerId);
+  };
+  // Scope navigation to the focused canvas. Keep the timeline, number fields,
+  // splitters, text editor and global pause shortcut on their own key maps.
+  const pan = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+  overlay.onkeydown = (e) => {
+    if (
+      !usable() ||
+      drag ||
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      !$('brush-layer').hidden
+    )
+      return;
+    const direction = pan[e.key];
+    if (direction) {
+      const step = e.shiftKey ? 0.09 : 0.035;
+      queue('pan', direction[0] * step, direction[1] * step);
+    } else if (e.key === '0' && !e.repeat) jump('reset');
+    else if (e.code === 'KeyF' && !e.repeat && !$('world-focus').disabled) jump('focus');
+    else if (e.key === '+' || e.key === '=') queue('zoom', 0, -0.12);
+    else if (e.key === '-') queue('zoom', 0, 0.12);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   };
   function move(e) {
     if (drag?.id !== e.pointerId) return;
@@ -158,7 +212,10 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
       $('world-toggle').disabled = !enabled || busy;
       $('world-toggle').title = enabled ? '切换独立观察视角' : '需要可重绘的 HTML 3D 或 Cocos 相机';
       overlay.style.pointerEvents = busy ? 'none' : '';
-      $('world-focus').disabled = !canFocus || selectedId() == null || busy;
+      $('world-tools').inert = busy;
+      const needsModel = focusKind && selectedKind() !== focusKind;
+      $('world-focus').disabled = !canFocus || needsModel || selectedId() == null || busy;
+      $('world-focus').title = needsModel ? '请先选中场景中的模型' : '聚焦主选对象 · 视口内按 F';
       $('edit-main-camera').disabled = busy;
     },
   };

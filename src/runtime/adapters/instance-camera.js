@@ -1,0 +1,201 @@
+import { observeInstances } from './instance-capture.js';
+import { createInstanceRenderer } from './instance-renderer.js';
+
+// The editor layer is a sibling of the game's body. The original composite and
+// its UI stay in place underneath it. Returning to the game needs no game tick.
+function createSurface(internal) {
+  const canvas = document.createElement('canvas');
+  internal.add(canvas);
+  const style = {
+    position: 'fixed',
+    left: '0px',
+    top: '0px',
+    width: '100vw',
+    height: '100vh',
+    margin: '0',
+    padding: '0',
+    border: '0',
+    transform: 'none',
+    display: 'block',
+    pointerEvents: 'none',
+    zIndex: '2147483647',
+  };
+  for (const [key, value] of Object.entries(style))
+    canvas.style.setProperty(
+      key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()),
+      value,
+      'important',
+    );
+  canvas.setAttribute('aria-hidden', 'true');
+  const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: true, alpha: false });
+  if (!gl) throw Error('独立视图需要 WebGL 2');
+  const handles = [];
+  function allocate(type) {
+    const value = gl['create' + type]();
+    if (!value) throw Error('编辑器绘图资源不足');
+    handles.push([type, value]);
+    return value;
+  }
+  function clear() {
+    canvas.remove();
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(null);
+    for (const [type, value] of handles) gl['delete' + type](value);
+    handles.length = 0;
+    canvas.width = canvas.height = 1;
+  }
+  return { canvas, gl, allocate, clear };
+}
+
+function createDriver(source, surface) {
+  const { canvas } = source;
+  let frame, renderer, view, error, ids, layer;
+  const rows = new Map();
+  function prepare() {
+    if (error) throw error;
+    if (renderer) return renderer;
+    try {
+      frame = source.snapshot();
+      if (!frame) throw Error('当前画面没有三维实例');
+      layer = surface();
+      renderer = createInstanceRenderer(layer.gl, canvas, frame, layer.allocate);
+      return renderer;
+    } catch (e) {
+      layer?.clear();
+      error = e;
+      throw e;
+    }
+  }
+  function draw(next) {
+    ids = null;
+    view = next;
+    if (!view) return layer?.canvas.remove();
+    prepare().render(view);
+    if (!layer.canvas.isConnected) document.documentElement.append(layer.canvas);
+  }
+  function clear() {
+    layer?.clear();
+    rows.clear();
+    error = ids = view = renderer = frame = null;
+  }
+
+  // A depth-tested ID pass uses the same vertex shader and camera as the colour
+  // pass. Cache it for all picks, peer bounds and inspections in this view.
+  function index() {
+    if (ids) return;
+    const { width, height } = renderer;
+    ids = renderer.render(view, true);
+    for (const row of rows.values()) row.box = null;
+    for (let y = 0, i = 0; y < height; y++)
+      for (let x = 0; x < width; x++, i += 4) {
+        const key = ids[i] + ids[i + 1] * 256;
+        if (!key) continue;
+        const row = rows.get(key);
+        if (!row) continue;
+        const box = (row.box ||= [x, y, x, y]);
+        if (x < box[0]) box[0] = x;
+        if (x > box[2]) box[2] = x;
+        box[3] = y;
+      }
+  }
+  function pick(x, y) {
+    if (!renderer || !rows.size || x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return null;
+    index();
+    const { width, height } = renderer;
+    const i =
+      4 *
+      ((height - 1 - Math.floor((y * height) / innerHeight)) * width + Math.floor((x * width) / innerWidth));
+    return rows.get(ids[i] + ids[i + 1] * 256)?.node.id || null;
+  }
+  function lookup(id) {
+    if (typeof id === 'string' && id.startsWith('instance:')) return rows.get(Number(id.slice(9)));
+  }
+  const objects = {
+    canvas,
+    clear,
+    pick,
+    append(parent, nodes, limit) {
+      try {
+        prepare();
+      } catch {
+        return;
+      }
+      rows.clear();
+      ids = null;
+      let key = 0;
+      for (const [j, b] of frame.batches.entries()) {
+        for (let n = 0; n < b.instances && nodes.length < limit; n++) {
+          const name = '3D 实例 ' + (j + 1) + '.' + (n + 1);
+          const node = {
+            id: 'instance:' + ++key,
+            name,
+            path: parent.path + '/' + name,
+            parentId: parent.id,
+            kind: 'webgl-draw',
+            components: ['WebGL 2', b.indices ? 'drawElementsInstanced' : 'drawArraysInstanced'],
+            visible: parent.visible,
+            localVisible: true,
+            hiddenByParent: !parent.visible,
+          };
+          nodes.push(node);
+          rows.set(key, {
+            node,
+            ...renderer.models[key - 1],
+            instance: { batch: j + 1, index: n + 1, total: b.instances },
+          });
+        }
+      }
+    },
+    inspect(id) {
+      const row = lookup(id);
+      if (!row) return;
+      index();
+      let bounds;
+      if (row.box) {
+        const [l, b, r, t] = row.box;
+        const sx = innerWidth / renderer.width,
+          sy = innerHeight / renderer.height;
+        bounds = { x: l * sx, y: (renderer.height - 1 - t) * sy, w: (r - l + 1) * sx, h: (t - b + 1) * sy };
+      }
+      return { ...row.node, bounds, instance: row.instance };
+    },
+  };
+  return {
+    objects,
+    draw,
+    pick,
+    focusKind: 'webgl-draw',
+    get inspectOnRestore() {
+      return !!renderer && rows.size > 0;
+    },
+    get canvas() {
+      return view ? layer.canvas : canvas;
+    },
+    read: () => prepare().initial,
+    focus: (id) => lookup(id)?.center,
+    focusRadius: (id) => lookup(id)?.radius,
+  };
+}
+
+export function observeInstanceCamera(three, internal) {
+  const skip = (canvas) =>
+    internal.has(canvas) ||
+    three.has(canvas) ||
+    !!(window.cc?.director || window.playableReviewCamera || window.rv?.flow);
+  const find = observeInstances(skip);
+  let surface, driver;
+  function editor() {
+    if (!surface || surface.gl.isContextLost()) surface = createSurface(internal);
+    return surface;
+  }
+  return () => {
+    const source = find();
+    if (!source) return;
+    if (driver?.objects.canvas !== source.canvas) {
+      driver?.objects.clear();
+      driver = createDriver(source, editor);
+    }
+    return driver;
+  };
+}

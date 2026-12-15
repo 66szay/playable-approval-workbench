@@ -2,6 +2,8 @@
 
 日常审阅只需要一个 HTML 文件。工作台的源码、模板、第三方库、练习试玩、构建脚本和测试统一在 `playable-approval-workbench` 工程维护。构建时无需打开 Cocos Creator 或下载房车资源。
 
+从 GitHub 下载 [最新版完整版](https://github.com/66szay/playable-approval-workbench/releases/latest/download/playable-workbench.html) 或 [最新版精简版](https://github.com/66szay/playable-approval-workbench/releases/latest/download/playable-workbench-lite.html)。旧版如无法自动检查更新，请先导出审阅记录和试玩修改，再打开新版 HTML。两项技能的下载包和更新说明见[发行页](https://github.com/66szay/playable-approval-workbench/releases/latest)。
+
 | 入口 | 用途 |
 | --- | --- |
 | [试玩审批工作台.code-workspace](试玩审批工作台.code-workspace) | 在支持 VS Code 工作区的编辑器中打开工程，使用内置构建、测试和归档任务 |
@@ -43,7 +45,7 @@ npm run check
 ## 版本与维护
 
 - 请修改 `src/` 下的源码，重新构建会覆盖本工程 `distribution/` 内的同名产物。多个窗口并行维护时以本目录为准。
-- Git 历史、标签和发行版沿用 [66szay/playable-review-workbench](https://github.com/66szay/playable-review-workbench)。首次克隆可用 `git clone https://github.com/66szay/playable-review-workbench.git playable-approval-workbench`。已有本地仓库时直接打开上方工作区即可。
+- [GitHub 仓库](https://github.com/66szay/playable-approval-workbench) 保留了改名前的提交、标签和发行版。首次克隆可用 `git clone https://github.com/66szay/playable-approval-workbench.git`。已有克隆可在仓库内运行 `git remote set-url origin https://github.com/66szay/playable-approval-workbench.git`。
 - [发行配置](src/release-config.json) 默认关闭启动时查新。手动检查时，工作台从 `main` 读取版本清单，按对应标签下载 HTML 并核对摘要。请将新版清单与正式发布一起推送，以免旧版读到尚无下载标签的版本。
 - 发布前同步更新发行配置和 npm 包版本，运行 `npm run check`，核对两份 HTML、两份技能 ZIP 和 `distribution/release.json`。推送到 `main` 的最后一条提交标题须与清单版本匹配，例如 `publish: v1.3.0`，正文写更新说明。推送包含清单或发布工作流变更时，GitHub Actions 会按此标题触发，重建、测试并比对产物后创建标签和发行版。
 - 主程序沿用 [MIT 许可](LICENSE)。fflate、Acorn、Three.js 的许可证和预构建代码位于 [vendor](vendor/)。这三项在工作台内直接使用，不依赖 CDN。

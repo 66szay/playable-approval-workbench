@@ -15,7 +15,7 @@ description: 使用离线「试玩工作台」（试玩审阅台）导入 HTML �
 
 ## 第一次审阅
 
-1. 用桌面浏览器打开工作台。独立发行包的入口是 `distribution/playable-workbench.html`，房车项目的入口是 `dist/试玩审阅台.html`。首次取用可从[工作台发行页](https://github.com/66szay/playable-review-workbench/releases/latest)下载 `playable-workbench.html`。
+1. 用桌面浏览器打开工作台。独立发行包的入口是 `distribution/playable-workbench.html`，房车项目的入口是 `dist/试玩审阅台.html`。首次取用可从[工作台发行页](https://github.com/66szay/playable-approval-workbench/releases/latest)下载 `playable-workbench.html`。
 2. 在工作台顶部点 **导入 HTML / ZIP**，选择要审阅的试玩。手头没有试玩时，可在 **使用指南** 下载补给练习。ZIP 含多个 HTML 时选择对应入口。工作台只读取选中的 HTML 条目，引用同包其他文件的试玩需先打成自包含 HTML。
 3. 在视口右上角选屏幕比例，运行到要反馈的画面，点 **暂停**。可从 **对象层级** 按名称或路径选择；支持编辑器相机的 Cocos 3D 场景可直接在暂停视口点选。要从游戏原视角选择 UI，可在运行时点 **点选对象**。对普通 Canvas 自绘内容可用 **画笔 → 记录画笔** 圈出位置。接入 `window.playableReviewScene` 的游戏还可点选其暴露的对象。
 4. 在 **添加批注** 写清触发步骤、实际表现和期望效果，按需勾选 **关联所选对象**，点 **记录批注**。在 **审阅记录** 选回本次会话，点顶部 **导出审阅 JSON**，打开文件核对试玩名和刚记下的批注。只需贴文字时可点 **复制 AI 摘要**。

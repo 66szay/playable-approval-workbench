@@ -74,6 +74,7 @@ function componentNames(el) {
 export function createDomAdapter(layout) {
   const { edits, domVisibility, visibilityFields, setDomVisible, readTransform, transformDom } = layout;
   const canvas = createCanvasPicks(domVisibility);
+  let worldObjects = () => null;
   const maxNodes = 10000,
     domIds = new WeakMap(),
     domIndex = new Map();
@@ -95,6 +96,7 @@ export function createDomAdapter(layout) {
     const nodes = [],
       seen = new WeakMap(),
       visibilityCache = new WeakMap();
+    const world = worldObjects();
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
       acceptNode: (el) =>
         hiddenTags.has(el.tagName.toUpperCase()) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
@@ -117,14 +119,15 @@ export function createDomAdapter(layout) {
         kind: 'dom',
         ...visibilityFields(domVisibility(el, visibilityCache)),
       });
-      if (el.tagName === 'CANVAS') canvas.append(el, nodes.at(-1), nodes, maxNodes);
+      if (world?.canvas === el) world.append(nodes.at(-1), nodes, maxNodes);
+      else if (el.tagName === 'CANVAS') canvas.append(el, nodes.at(-1), nodes, maxNodes);
     }
     return nodes;
   }
 
   function inspectDom(id) {
     const el = domIndex.get(id);
-    if (!el) return canvas.inspect(id);
+    if (!el) return worldObjects()?.inspect?.(id) || canvas.inspect(id);
     if (!el?.isConnected) return null;
     const rect = el.getBoundingClientRect(),
       value = edits.get(el)?.current || readTransform(el).value;
@@ -155,6 +158,11 @@ export function createDomAdapter(layout) {
 
   function pick(x, y) {
     let el = document.elementFromPoint(x, y);
+    const world = worldObjects();
+    if (world && world.canvas === el) {
+      const id = world.pick(x, y);
+      if (id !== undefined) return id;
+    }
     if (window.reviewSandLayers) el = window.reviewSandLayers.pick(el, x, y);
     else if (el?.tagName === 'CANVAS') return canvas.pick(el, x, y) ?? idFor(el);
     if (el && document.body?.contains(el)) return idFor(el);
@@ -202,6 +210,9 @@ export function createDomAdapter(layout) {
 
   return {
     nodes: domNodes,
+    useWorldObjects(read) {
+      worldObjects = read;
+    },
     pause: canvas.pause,
     get canvasLayers() {
       return !!window.reviewSandLayers || canvas.active;

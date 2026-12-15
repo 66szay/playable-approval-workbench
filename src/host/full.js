@@ -35,7 +35,7 @@ const { review, player, scene, editing, tools } = state;
 const bridge = createBridge({
   frame: () => player.iframe,
   session: () => review.active?.id,
-  replies: ['inspection', 'visibility', 'context', 'material', 'params', 'cameraLens', 'rewind'],
+  replies: ['inspection', 'visibility', 'context', 'material', 'params', 'cameraLens', 'rewind', 'replayPlan'],
 });
 const { post, request } = bridge;
 let toastTimer = 0;
@@ -183,6 +183,7 @@ const preview = createPreview({
   hierarchy,
   inspector,
   inputs,
+  receive,
 });
 const { loadSource, sizeFrame } = preview;
 const importFile = createPlayableImporter(loadSource, toast);
@@ -253,6 +254,7 @@ function wire() {
   tools.timeline = createTimeline({
     post,
     request,
+    replay: preview.replay,
     matchViewport: preview.matchViewport,
     onRestore(frame) {
       scene.multiSelect = false;

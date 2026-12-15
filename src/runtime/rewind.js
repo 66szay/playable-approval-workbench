@@ -1,5 +1,5 @@
-// A recording can only be resumed if its original runtime saved real state.
-// Keep callbacks and state private to the sandbox. The host only knows serials.
+// Optional direct checkpoints for games that support them. For all other games
+// the recorder builds an input and scheduling trace in replay.js.
 import { rvRewind } from './adapters/rv-rewind.js';
 
 function customDriver(api) {
@@ -19,10 +19,10 @@ function customDriver(api) {
   };
 }
 
-export function createRewind({ clock, send, driverForGame = rvRewind }) {
+export function createRewind({ clock, send, driverForGame = rvRewind, replay }) {
   const saved = new Map();
   let driver,
-    generation = 0;
+    generation = replay?.generation || 0;
   function discard(serial) {
     const sample = saved.get(serial);
     if (!sample) return;
@@ -54,8 +54,10 @@ export function createRewind({ clock, send, driverForGame = rvRewind }) {
     }
   }
   function invalidate() {
-    if (!driver) return;
+    if (replay?.playing) return;
+    if (!driver && !replay) return;
     releaseBefore(Infinity);
+    replay?.release(Infinity);
     send('rewindInvalidated', { generation: ++generation });
   }
   function restore({ serial }, closeCamera) {

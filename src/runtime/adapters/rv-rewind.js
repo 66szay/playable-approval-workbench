@@ -1,6 +1,6 @@
 // The standalone v1.1 game closes over its simulation queues, render clock and
 // pointer capture. Patch only a recognised build in the sandbox preview copy.
-// A different minification or game version stays on the ordinary video path.
+// A different minification or game version uses the standard replay path.
 export function prepareRvRewind(html) {
   const prefix = '(()=>{var Ke=Object.defineProperty;var Bs=Object.getOwnPropertyDescriptor;';
   const suffix = 'Lo().catch(Hs);})();';

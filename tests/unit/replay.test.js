@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createReplayRuntime } from '../../src/runtime/replay.js';
+import { withReplayPlan } from '../../src/source/preview.js';
+
+function runtime(t) {
+  const original = Math.random;
+  const listeners = {};
+  globalThis.window = {
+    setTimeout,
+    addEventListener: (name, fn) => (listeners[name] = fn),
+  };
+  globalThis.document = { body: { innerText: 'score 1' } };
+  globalThis.innerWidth = 360;
+  globalThis.innerHeight = 640;
+  t.after(() => {
+    Math.random = original;
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.innerWidth;
+    delete globalThis.innerHeight;
+  });
+  const clock = {
+    paused: false,
+    epochOffset: 1234,
+    gameTime: () => 42,
+    progress: () => ({ timers: [], animations: [] }),
+  };
+  const replay = createReplayRuntime(
+    () => {},
+    () => 0,
+    'session',
+  );
+  replay.connect(clock);
+  return { replay, clock, listeners };
+}
+
+test('a retained frame replays its complete startup prefix without events or frames from the future', (t) => {
+  const { replay, clock, listeners } = runtime(t);
+  replay.beforeFrame(5);
+  replay.afterFrame();
+  replay.capture({ serial: 1 });
+  globalThis.innerWidth = 400;
+  listeners.resize();
+  const edit = { id: 5, values: [1, 2, 3] };
+  replay.edit('transform', edit);
+  edit.values[0] = 99;
+  replay.capture({ serial: 2 });
+  replay.timer({ order: 1, delay: 20, repeating: true });
+  replay.capture({ serial: 3 });
+  replay.release(2);
+  assert.throws(() => replay.makePlan(2, 1, 3));
+  clock.paused = true;
+  assert.throws(() => replay.makePlan(1, 1, 3));
+  const plan = replay.makePlan(2, 1, 3);
+  assert.deepEqual(
+    plan.rows.map((r) => r.kind),
+    ['frame', 'resize', 'edit'],
+  );
+  assert.equal(plan.rows.at(-1).payload.values[0], 1);
+  assert.deepEqual(
+    plan.frames.map(([id]) => id),
+    [2],
+  );
+  assert.equal(plan.viewport.width, 360);
+  assert.equal(plan.rows[1].viewport.width, 400);
+  assert.equal(plan.highSerial, 3);
+  replay.capture({ serial: 4 }, true);
+  assert.deepEqual(replay.makePlan(2, 1, 4).rows, plan.rows);
+});
+
+test('a full event log leaves earlier samples usable and marks later samples as video-only', (t) => {
+  const { replay, clock } = runtime(t);
+  replay.capture({ serial: 1 });
+  for (let i = 0; i < 120001; i++) replay.timer({ order: 1, delay: 1, repeating: true });
+  const late = { serial: 2 };
+  replay.capture(late);
+  assert.ok(!late.canRestore);
+  assert.match(late.unavailable, /上限/);
+  clock.paused = true;
+  assert.deepEqual(replay.makePlan(1, 1, 2).rows, []);
+  assert.throws(() => replay.makePlan(2, 1, 2));
+});
+
+test('the replay bootstrap keeps inputs, signatures and literal script terminators out of the frame source', () => {
+  const doc = '<script>window.__reviewSession="session";\nstart();</script>';
+  const plan = {
+    serial: 4,
+    seed: 42,
+    boot: { scene: '</script>' },
+    rows: [{ key: 'privateInput' }],
+    frames: ['privatePixelData'],
+  };
+  const code = withReplayPlan(doc, 'session', plan);
+  assert.equal(code.match(/<\/script>/g).length, 1);
+  assert.doesNotMatch(code, /privateInput|privatePixelData/);
+  assert.throws(() => withReplayPlan(doc, 'other', plan));
+});

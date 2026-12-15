@@ -59,9 +59,12 @@ export function createInspector({ state, bridge, canTransformSelection, controls
       $('object-components').replaceChildren(...(node.components || []).map((c) => element('span', '', c)));
       const canvas = node.kind === 'dom' && node.components?.includes('canvas');
       const draws = [...scene.inspected.values()].some((n) => n.kind === 'canvas-draw');
-      $('canvas-scope').hidden = !draws && (multiple || !canvas);
-      if (draws)
-        $('canvas-scope').textContent = '画布绘制项按最近绘制区域估算，可多选批注。继续运行后将清除这些临时选区。';
+      const webgl = [...scene.inspected.values()].some((n) => n.kind === 'webgl-draw');
+      $('canvas-scope').hidden = !draws && !webgl && (multiple || !canvas);
+      if (webgl) $('canvas-scope').textContent = '可多选网格或绘制项并批注。继续运行后将清除这些临时选区。';
+      else if (draws)
+        $('canvas-scope').textContent =
+          '画布绘制项按最近绘制区域估算，可多选批注。继续运行后将清除这些临时选区。';
       else if (canvas)
         $('canvas-scope').textContent = node.hasCanvasLayers
           ? '已选中整张画布。可在层级中选择沙画区域、输送机或候桶架中的沙桶。'

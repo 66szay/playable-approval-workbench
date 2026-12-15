@@ -1,5 +1,6 @@
 import { $ } from '../ui/dom.js';
 import { readRuntime, mountFrame, showFrame } from './frame.js';
+import { createReplay } from './replay.js';
 import { createReviewViewport } from '../ui/viewport.js';
 import { prepare } from '../source/index.js';
 import { iso } from './values.js';
@@ -17,6 +18,7 @@ export function createPreview({
   hierarchy,
   inspector,
   inputs,
+  receive,
 }) {
   const { review, player, scene, editing, tools } = state;
   const { post } = bridge;
@@ -28,6 +30,17 @@ export function createPreview({
   const { renderTree } = hierarchy;
   const { showBounds, showInspection } = inspector;
   const { clearSlide } = inputs;
+  const replay = createReplay({
+    bridge,
+    receive,
+    drop: () => tools.fileDrop,
+    adopt(candidate) {
+      ++player.epoch;
+      player.iframe = candidate;
+      clearTimeout(inspectAfterResize);
+      tools.worldControls.update({ active: false });
+    },
+  });
   let loadTicket = 0,
     runtimeCode = '';
   function clearPending() {
@@ -96,6 +109,7 @@ export function createPreview({
     }
     ++player.epoch;
     tools.timeline?.reset();
+    replay.reset();
     tools.fileDrop.reset();
     player.iframe?.remove();
     player.iframe = null;
@@ -136,12 +150,12 @@ export function createPreview({
     tools.workbench.open(html, name, assetWorkspace);
     showFrame(name);
     setStatus('正在载入');
-    player.iframe = mountFrame(name, doc, 'selection-box');
     sizeFrame();
+    player.iframe = mountFrame(name, doc, 'selection-box');
     fingerprint(bytes, session);
     addRecord('load', { text: '载入 ' + name });
     scheduleSave();
   }
 
-  return { loadSource, sizeFrame, closeGame, matchViewport: viewport.match };
+  return { loadSource, sizeFrame, closeGame, matchViewport: viewport.match, replay: replay.restore };
 }

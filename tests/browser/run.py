@@ -26,13 +26,17 @@ def cases(args, out):
     yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
     yield 'update', 'verify-update.py', WORKBENCH, LITE
     for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'shortcuts',
-                 'themes', 'viewport', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key', 'rewind'):
+                 'themes', 'viewport', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key', 'rewind',
+                 'html_replay', 'replay_swap', 'replay_clock'):
         yield name, f'verify_{name}.py'
     for label, html in [('full', WORKBENCH), ('lite', LITE)]:
         yield f'model-{label}', 'verify_model_preview.py', html, out / f'model-{label}', '--glb', HERE / 'fixtures/triangle.glb'
     if args.rv:
         for name in ('viewport_selection', 'world_camera', 'viewport'):
             yield f'rv-{name}', f'verify_{name}.py', '--game', args.rv.resolve()
+        yield 'replay-cocos', 'verify_cocos_replay.py', '--game', args.rv.resolve(), '--out', out / 'replay-cocos'
+    if args.cake:
+        yield 'replay-cake', 'verify_cocos_replay.py', '--cake', args.cake.resolve(), '--out', out / 'replay-cake'
     if args.sand:
         yield 'sand-preview', 'verify_sand_preview.py', '--game', args.sand.resolve()
     if args.rv_html:
@@ -69,10 +73,11 @@ if __name__ == '__main__':
     parser.add_argument('--out', type=Path, help='Keep logs, reports and fixture exports in this directory')
     parser.add_argument('--jobs', type=int, default=1, help='Number of concurrent Chrome instances')
     parser.add_argument('--rv', type=Path, help='Optional Cocos repair level HTML for camera and picking regressions')
+    parser.add_argument('--cake', type=Path, help='Optional Cocos bakery game for automatic replay')
     parser.add_argument('--sand', type=Path, help='Optional R7 sand HTML for custom-scene regressions')
     parser.add_argument('--rv-html', type=Path, help='Standalone daytime RV HTML v1.1 for rewind and camera tests')
     opts = parser.parse_args()
-    if opts.smoke and (opts.rv or opts.sand or opts.rv_html):
+    if opts.smoke and (opts.rv or opts.sand or opts.rv_html or opts.cake):
         parser.error('External game checks require the complete suite')
     if not WORKBENCH.is_file() or not LITE.is_file():
         parser.error('Run npm run build first')

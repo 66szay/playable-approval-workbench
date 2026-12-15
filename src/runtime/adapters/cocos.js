@@ -1,4 +1,6 @@
 // Cocos Creator 3.x. Inject before the game starts and attach after its first scene is live.
+import { replayingDirector } from './cocos-replay.js';
+
 (() => {
   'use strict';
 
@@ -306,7 +308,13 @@
 
   function setLens(id, key, value) {
     const camera = lookup(id)?.getComponent('cc.Camera');
-    if (!paused || !camera || key !== (camera.projection === 0 ? 'orthoHeight' : 'fov'))
+    // Recorded edits run between ticks in a staged director. The interactive
+    // editor still must pause the live game before applying a lens change.
+    if (
+      (!paused && !replayingDirector(window.cc.director)) ||
+      !camera ||
+      key !== (camera.projection === 0 ? 'orthoHeight' : 'fov')
+    )
       throw Error('相机或投影模式已改变');
     if (!Number.isFinite(value) || value <= 0 || (key === 'fov' && value >= 180))
       throw Error('正交半高须大于 0，透视视角须在 0° 与 180° 之间');

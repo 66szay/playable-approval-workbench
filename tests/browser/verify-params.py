@@ -69,7 +69,9 @@ def run(path):
                 expect(page.locator('#params-status')).to_contain_text('已应用')
             else:
                 expect(speed.locator('input[type=number]')).to_have_value('7')
-                expect(frame(page).locator('#score')).to_have_text('0')
+                # Startup-only settings replace the iframe. Resolve its content
+                # on each retry instead of retaining the detaching document.
+                expect(page.frame_locator('#game-frame').locator('#score')).to_have_text('0')
             game = frame(page)
             assert (before == game.evaluate('runID')) == live
             token = game.evaluate('runID')

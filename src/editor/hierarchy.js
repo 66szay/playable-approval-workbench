@@ -67,7 +67,8 @@ export function createHierarchy({
   function paintEye(button, node) {
     const local = node.localVisible !== false,
       inherited = node.hiddenByParent === true,
-      supported = player.capabilities.visibility === true && node.kind !== 'canvas-draw';
+      supported =
+        player.capabilities.visibility === true && !['canvas-draw', 'webgl-draw'].includes(node.kind);
     const state = inherited ? '父级隐藏' : local ? '显示' : '隐藏';
     button.disabled = !supported;
     button.setAttribute('aria-pressed', String(local));

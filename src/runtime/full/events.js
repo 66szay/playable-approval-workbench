@@ -56,7 +56,11 @@ export function installEventCapture({ realTime, send, metrics }) {
     // dispatchEvent observes non-bubbling custom events on standalone
     // EventTargets as well as document/window events. Never consume the event.
     try {
-      if (event instanceof CustomEvent && !noisyEvents.has(event.type.toLowerCase())) {
+      if (
+        event instanceof CustomEvent &&
+        this !== window.__THREE_DEVTOOLS__ &&
+        !noisyEvents.has(event.type.toLowerCase())
+      ) {
         emit('script', event.type, event.detail);
       }
     } catch {}

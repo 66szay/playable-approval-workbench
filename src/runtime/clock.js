@@ -1,7 +1,7 @@
 // Shared pause controller. Only the full editor supplies frame instrumentation.
 export function installPlayableClock(options) {
   'use strict';
-  const { onPause, onBegin, onEnd } = options || {};
+  const { onPause, onBegin, onEnd, onTimer, simulation } = options || {};
   const realTime = performance.now.bind(performance);
   const nextFrame = window.requestAnimationFrame.bind(window);
   const cancelFrame = window.cancelAnimationFrame.bind(window);
@@ -10,7 +10,10 @@ export function installPlayableClock(options) {
   let paused = false,
     pausedAt = 0,
     pausedDuration = 0;
-  const gameTime = () => (paused ? pausedAt : realTime()) - pausedDuration;
+  // In a replay candidate only the recorded scheduler advances game time.
+  // Cocos boots normally until its first playable scene is ready.
+  let virtual = simulation && !simulation.boot ? simulation.start : null;
+  const gameTime = () => virtual ?? (paused ? pausedAt : realTime()) - pausedDuration;
   // Game countdowns use both monotonic timestamps and calendar timestamps.
   // Only the imported frame receives this clock. Explicit dates, parsing,
   // subclass construction and native Date instance methods keep their semantics.
@@ -18,7 +21,7 @@ export function installPlayableClock(options) {
     Object.defineProperty(performance, 'now', { value: gameTime, configurable: true });
   } catch {}
   const NativeDate = window.Date;
-  const epochOffset = NativeDate.now() - realTime();
+  const epochOffset = simulation?.epoch ?? NativeDate.now() - realTime();
   const virtualDateNow = () => Math.floor(epochOffset + gameTime());
   const GameDate = new Proxy(NativeDate, {
     apply: (target) => new target(virtualDateNow()).toString(),
@@ -33,20 +36,29 @@ export function installPlayableClock(options) {
     timers = new Map();
   let nextId = 0x40000000,
     armedFrame = null;
+  let booting = !!simulation?.boot;
+  function disarm() {
+    if (armedFrame !== null) (booting ? cancelLater : cancelFrame)(armedFrame);
+    armedFrame = null;
+  }
   function scheduleFrame() {
-    if (!paused && armedFrame === null && rafs.size) armedFrame = nextFrame(runFrame);
+    if (paused || virtual != null || armedFrame !== null || !rafs.size) return;
+    // A hidden staging iframe may only receive one browser RAF every second.
+    // Keep the engine's async loading screen moving until its scene is ready.
+    armedFrame = booting ? later(() => runFrame(realTime()), 16) : nextFrame(runFrame);
   }
   function runFrame(stamp) {
     armedFrame = null;
     if (paused) return;
     const batch = Array.from(rafs.keys());
-    onBegin?.();
+    const frameStamp = virtual == null ? stamp - pausedDuration : stamp;
+    onBegin?.(frameStamp);
     for (const id of batch) {
       const fn = rafs.get(id);
       if (!fn) continue;
       rafs.delete(id);
       try {
-        fn.call(window, stamp - pausedDuration);
+        fn.call(window, frameStamp);
       } catch (error) {
         if (window.reportError) window.reportError(error);
         else
@@ -67,27 +79,28 @@ export function installPlayableClock(options) {
   };
   window.cancelAnimationFrame = function (id) {
     if (!rafs.delete(Number(id))) cancelFrame(id);
-    if (!rafs.size && armedFrame !== null) {
-      cancelFrame(armedFrame);
-      armedFrame = null;
-    }
+    if (!rafs.size) disarm();
   };
-  function armTimer(timer) {
-    timer.due = realTime() + timer.left;
-    timer.handle = later(() => {
-      if (timer.repeating) {
-        timer.left = timer.delay;
-        armTimer(timer);
-      } else timers.delete(timer.id);
-      if (typeof timer.fn === 'function') timer.fn.apply(window, timer.args);
-      else (0, eval)(timer.fn); // Same global scope as a native string timer.
-    }, timer.left);
+  function fireTimer(timer) {
+    onTimer?.(timer);
+    if (timer.repeating) {
+      timer.left = timer.delay;
+      armTimer(timer);
+    } else timers.delete(timer.id);
+    if (typeof timer.fn === 'function') timer.fn.apply(window, timer.args);
+    else (0, eval)(timer.fn); // Same global scope as a native string timer.
   }
+  function armTimer(timer) {
+    timer.due = gameTime() + timer.left;
+    if (virtual == null) timer.handle = later(() => fireTimer(timer), timer.left);
+  }
+  let timerOrder = 0;
   function addTimer(fn, delay, args, repeating) {
     const id = nextId++;
     delay = Math.max(0, Number(delay) | 0);
     const timer = {
       id,
+      order: ++timerOrder,
       fn: typeof fn === 'function' ? fn : String(fn),
       delay,
       left: delay,
@@ -112,6 +125,20 @@ export function installPlayableClock(options) {
 
   const heldAnimations = new Set(),
     heldMedia = new Set();
+  // Stage replay silently, including detached media played from a click.
+  // Restore the original mute flags only when the recovered game resumes.
+  let staging = !!simulation;
+  const muted = new Map();
+  const mediaPlay = HTMLMediaElement.prototype.play;
+  if (staging) {
+    HTMLMediaElement.prototype.play = function (...args) {
+      if (staging && !muted.has(this)) {
+        muted.set(this, this.muted);
+        this.muted = true;
+      }
+      return Reflect.apply(mediaPlay, this, args);
+    };
+  }
   const contexts = new Set(),
     heldContexts = new Set(),
     suspendOperations = new WeakMap();
@@ -131,9 +158,9 @@ export function installPlayableClock(options) {
       if (ctx.state === 'closed') {
         contexts.delete(ref);
         heldContexts.delete(ctx);
-      } else if (paused) holdAudio(ctx);
+      } else if (paused || staging) holdAudio(ctx);
     });
-    if (paused) holdAudio(ctx);
+    if (paused || staging) holdAudio(ctx);
   }
   // Only track realtime contexts. An OfflineAudioContext may be an asset
   // decoder and has different suspend semantics.
@@ -171,6 +198,10 @@ export function installPlayableClock(options) {
   document.addEventListener(
     'play',
     (e) => {
+      if (staging && e.target instanceof HTMLMediaElement && !muted.has(e.target)) {
+        muted.set(e.target, e.target.muted);
+        e.target.muted = true;
+      }
       if (paused) holdMedia(e.target);
     },
     true,
@@ -181,11 +212,10 @@ export function installPlayableClock(options) {
     if (value) {
       pausedAt = now;
       paused = true;
-      if (armedFrame !== null) cancelFrame(armedFrame);
-      armedFrame = null;
+      disarm();
       for (const t of timers.values()) {
         cancelLater(t.handle);
-        t.left = Math.max(0, t.due - now);
+        t.left = Math.max(0, t.due - gameTime());
       }
       onPause?.(true);
       holdAnimations();
@@ -196,6 +226,15 @@ export function installPlayableClock(options) {
         else contexts.delete(ref);
       }
     } else {
+      if (staging) {
+        staging = false;
+        HTMLMediaElement.prototype.play = mediaPlay;
+        for (const [el, original] of muted) {
+          if (!el.isConnected) el.pause();
+          el.muted = original;
+        }
+        muted.clear();
+      }
       pausedDuration += now - pausedAt;
       paused = false;
       for (const t of timers.values()) armTimer(t);
@@ -220,14 +259,13 @@ export function installPlayableClock(options) {
   // These callbacks stay in the original sandbox. Game-owned mutable data
   // referenced by a callback is restored by the game's checkpoint adapter.
   function checkpoint() {
-    const now = realTime();
     return {
       time: gameTime(),
       frames: [...rafs],
       timers: Array.from(timers.values(), (timer) => ({
         ...timer,
         handle: null,
-        left: paused ? timer.left : Math.max(0, timer.due - now),
+        left: paused ? timer.left : Math.max(0, timer.due - gameTime()),
       })),
       animations: (document.getAnimations?.() || []).map((a) => ({
         animation: a,
@@ -261,6 +299,62 @@ export function installPlayableClock(options) {
   }
 
   return {
+    epochOffset,
+    progress() {
+      // Only timing metadata crosses the staging boundary. Real callbacks
+      // and Animation objects are newly created by the candidate's scripts.
+      const now = gameTime();
+      return {
+        timers: Array.from(timers.values())
+          .slice(0, 96)
+          .map((t) => [t.order, t.delay, t.repeating, paused ? t.left : Math.max(0, t.due - now)]),
+        animations: (document.getAnimations?.() || [])
+          .slice(0, 64)
+          .map((a) => (typeof a.currentTime === 'number' ? a.currentTime : null)),
+      };
+    },
+    align(progress) {
+      const byOrder = new Map([...timers.values()].map((t) => [t.order, t]));
+      for (const [order, delay, repeating, left] of progress.timers) {
+        const t = byOrder.get(order);
+        if (t && t.delay === delay && t.repeating === repeating) t.due = gameTime() + left;
+      }
+      const active = document.getAnimations?.() || [];
+      progress.animations.forEach((time, i) => {
+        if (time != null && active[i]) {
+          try {
+            active[i].currentTime = time;
+          } catch {}
+        }
+      });
+    },
+    drive(time) {
+      if (virtual == null) {
+        disarm();
+        booting = false;
+        for (const timer of timers.values()) cancelLater(timer.handle);
+      }
+      virtual = time;
+    },
+    tick(stamp) {
+      if (virtual == null || paused) throw Error('重演时钟未就绪');
+      runFrame(stamp);
+    },
+    timer(row) {
+      const active = [...timers.values()];
+      const match = (t) => t.delay === row.delay && t.repeating === row.repeat;
+      const timer =
+        active.find((t) => t.order === row.order && match(t)) ||
+        active.filter(match).sort((a, b) => a.due - b.due)[0];
+      if (!timer) return false;
+      fireTimer(timer);
+      return true;
+    },
+    finishReplay() {
+      if (virtual == null || !paused) throw Error('重演未完成暂停');
+      pausedDuration = pausedAt - virtual;
+      virtual = null;
+    },
     checkpoint,
     restore,
     setPaused,

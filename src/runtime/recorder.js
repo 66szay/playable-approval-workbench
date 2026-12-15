@@ -61,10 +61,10 @@ export function createHighlights() {
   };
 }
 
-export function createRecorder({ clock, send, read, repeat }) {
-  const rewind = createRewind({ clock, send });
+export function createRecorder({ clock, send, read, repeat, replay }) {
+  const rewind = createRewind({ clock, send, replay });
   let enabled = true,
-    serial = 0,
+    serial = replay.plan?.highSerial || 0,
     busy = 0,
     last = -Infinity,
     failed = false;
@@ -82,6 +82,22 @@ export function createRecorder({ clock, send, read, repeat }) {
     thumbnail.drawImage(canvas, 0, 0, 16, 16);
     return thumbnail.getImageData(0, 0, 16, 16).data;
   }
+  // Store a small colour signature inside the sandbox. The staging game must
+  // render the target scene itself before the host releases the live game.
+  function fingerprint(canvas) {
+    const rgba = samplePixels(canvas);
+    let value = '';
+    for (let i = 0; i < rgba.length; i += 4) value += String.fromCharCode(rgba[i], rgba[i + 1], rgba[i + 2]);
+    return value;
+  }
+  async function render() {
+    const canvas = document.createElement('canvas');
+    const ratio = Math.min(1, 640 / Math.max(innerWidth, innerHeight));
+    canvas.width = Math.max(1, Math.round(innerWidth * ratio));
+    canvas.height = Math.max(1, Math.round(innerHeight * ratio));
+    await paintRecording(canvas.getContext('2d'), gl, innerWidth, innerHeight);
+    return fingerprint(canvas);
+  }
   function noteInput(event) {
     if (enabled && !clock.paused && event.isTrusted && !event.repeat) pendingInput = true;
   }
@@ -89,6 +105,7 @@ export function createRecorder({ clock, send, read, repeat }) {
 
   async function capture(stop = false) {
     if (
+      replay.playing ||
       !enabled ||
       (!stop && (clock.paused || busy || document.readyState === 'loading')) ||
       busy >= 2 ||
@@ -110,6 +127,7 @@ export function createRecorder({ clock, send, read, repeat }) {
       viewport: { width: innerWidth, height: innerHeight },
     };
     rewind.capture(info);
+    const checkpoint = replay.capture(info, info.canRestore);
     busy++;
     const canvas =
       pool.pop() ||
@@ -121,8 +139,10 @@ export function createRecorder({ clock, send, read, repeat }) {
       info.surface = await paintRecording(canvas.getContext('2d'), gl, innerWidth, innerHeight);
       if (info.generation !== rewind.generation || !enabled) {
         rewind.discard(info.serial);
+        replay.discard(info.serial);
         return;
       }
+      if (checkpoint) checkpoint.pixels = fingerprint(canvas);
       info.highlight = highlight(info, input, () => samplePixels(canvas));
       const blob = canvas.convertToBlob
         ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.78 })
@@ -130,12 +150,14 @@ export function createRecorder({ clock, send, read, repeat }) {
       if (!blob || blob.size > 300000) throw Error('录制帧不可用');
       if (info.generation !== rewind.generation || !enabled) {
         rewind.discard(info.serial);
+        replay.discard(info.serial);
         return;
       }
       send('recordedFrame', { ...info, blob, width: canvas.width, height: canvas.height });
       failed = false;
     } catch {
       rewind.discard(info.serial);
+      replay.discard(info.serial);
       if (!failed) send('recordingError', {});
       failed = true;
     } finally {
@@ -149,9 +171,20 @@ export function createRecorder({ clock, send, read, repeat }) {
   }, 60);
   document.addEventListener('DOMContentLoaded', () => capture(), { once: true });
   return {
-    release: ({ first }) => rewind.releaseBefore(first),
+    render,
+    replayPlan({ serial: target, requestId }) {
+      const plan = replay.makePlan(target, rewind.generation + 1, serial);
+      send('replayPlan', { requestId, plan });
+    },
+    release: ({ first }) => {
+      replay.release(first);
+      rewind.releaseBefore(first);
+    },
     invalidate: rewind.invalidate,
-    resume: rewind.resume,
+    resume() {
+      rewind.resume();
+      replay.resume();
+    },
     restore(payload, closeCamera) {
       const result = rewind.restore(payload, closeCamera);
       last = -Infinity;
@@ -160,7 +193,10 @@ export function createRecorder({ clock, send, read, repeat }) {
       return result;
     },
     sample: () => capture(),
-    pause: () => capture(true),
+    pause() {
+      replay.pause();
+      capture(true);
+    },
     set({ active }) {
       enabled = !!active;
       pendingInput = false;

@@ -1,0 +1,420 @@
+// A conservative path for hand-written 3D renderers: one static geometry
+// layout, one program, explicit perspective projection and a cleared default
+// framebuffer. A changed pipeline invalidates the pass instead of guessing.
+const MAX_BUFFER = 2 * 1024 * 1024;
+const normalize = (name) =>
+  name
+    .replace(/_/g, '')
+    .toLowerCase()
+    .replace(/^u/, '')
+    .replace(/matrix|mat$/g, '');
+const projection = (name) => /^(p|proj|projection)$/.test(name);
+
+function positionData(gl, program, buffers) {
+  let index = -1;
+  for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES); i++) {
+    const attr = gl.getActiveAttrib(program, i);
+    if (attr?.type !== gl.FLOAT_VEC3) continue;
+    if (index < 0 || /pos|vertex/i.test(attr.name)) index = gl.getAttribLocation(program, attr.name);
+    if (/pos/i.test(attr.name)) break;
+  }
+  if (index < 0 || gl.getVertexAttrib(index, gl.VERTEX_ATTRIB_ARRAY_TYPE) !== gl.FLOAT) return;
+  const buffer = gl.getVertexAttrib(index, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+  const element = gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING);
+  function bytes(buffer) {
+    if (!buffer) return;
+    if (!gl.getBufferSubData) return buffers.get(buffer);
+    const previous = gl.getParameter(gl.COPY_READ_BUFFER_BINDING);
+    try {
+      gl.bindBuffer(gl.COPY_READ_BUFFER, buffer);
+      const size = gl.getBufferParameter(gl.COPY_READ_BUFFER, gl.BUFFER_SIZE);
+      if (!size || size > MAX_BUFFER) return;
+      const copy = new Uint8Array(size);
+      gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, copy);
+      return new DataView(copy.buffer);
+    } finally {
+      gl.bindBuffer(gl.COPY_READ_BUFFER, previous);
+    }
+  }
+  const vertices = bytes(buffer),
+    indices = bytes(element);
+  if (!vertices) return;
+  const stride = gl.getVertexAttrib(index, gl.VERTEX_ATTRIB_ARRAY_STRIDE) || 12;
+  const start = gl.getVertexAttribOffset(index, gl.VERTEX_ATTRIB_ARRAY_POINTER);
+  return (draw) => {
+    const indexed = draw.method === 'drawElements';
+    const [, first, type, offset] = draw.args;
+    const size = type === gl.UNSIGNED_INT ? 4 : type === gl.UNSIGNED_SHORT ? 2 : 1;
+    if (indexed && !indices) return;
+    const count = indexed ? first : type;
+    if (count > 65536 || count < 1) return;
+    const min = [Infinity, Infinity, Infinity],
+      max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count; ++i) {
+      const v = indexed ? indices['getUint' + size * 8](offset + i * size, true) : first + i;
+      for (let j = 0; j < 3; ++j) {
+        const value = vertices.getFloat32(start + stride * v + 4 * j, true);
+        min[j] = Math.min(min[j], value);
+        max[j] = Math.max(max[j], value);
+      }
+    }
+    return { min, max };
+  };
+}
+
+function modelView(values) {
+  const matrix = (pattern) => {
+    for (const [key, item] of values)
+      if (pattern.test(key) && item.method === 'uniformMatrix4fv') return new DOMMatrix(item.args[2]);
+  };
+  return (
+    matrix(/^(mv|modelview|worldview)$/) ||
+    (matrix(/^(v|view)$/) || new DOMMatrix()).multiply(matrix(/^(m|model|world)$/) || new DOMMatrix())
+  );
+}
+
+function outline(row, box, view) {
+  const { min, max } = row.geometry;
+  const matrix = row.projection.multiply(view).multiply(row.modelView);
+  let x = 1,
+    y = 1,
+    right = -1,
+    bottom = -1;
+  for (let i = 0; i < 8; ++i) {
+    const p = matrix.transformPoint({
+      x: (i & 1 ? max : min)[0],
+      y: (i & 2 ? max : min)[1],
+      z: (i & 4 ? max : min)[2],
+    });
+    if (p.w <= 0) continue;
+    x = Math.min(x, p.x / p.w);
+    y = Math.min(y, -p.y / p.w);
+    right = Math.max(right, p.x / p.w);
+    bottom = Math.max(bottom, -p.y / p.w);
+  }
+  x = Math.max(-1, x);
+  y = Math.max(-1, y);
+  right = Math.min(1, right);
+  bottom = Math.min(1, bottom);
+  if (x >= right || y >= bottom) return;
+  return {
+    x: box.left + ((x + 1) * box.width) / 2,
+    y: box.top + ((y + 1) * box.height) / 2,
+    w: ((right - x) * box.width) / 2,
+    h: ((bottom - y) * box.height) / 2,
+  };
+}
+
+function viewMatrix({ eye, target }) {
+  const [x, y, z] = eye.map((n, i) => n - target[i]);
+  const yaw = (Math.atan2(x, z) * 180) / Math.PI;
+  const pitch = (Math.atan2(y, Math.hypot(x, z)) * 180) / Math.PI;
+  return new DOMMatrix()
+    .translate(...eye)
+    .rotate(0, yaw, 0)
+    .rotate(-pitch, 0, 0)
+    .inverse();
+}
+
+function watch(gl, skip) {
+  const canvas = gl.canvas;
+  const names = new WeakMap(),
+    values = new Map(),
+    draws = [],
+    rows = new Map();
+  const buffers = new WeakMap(),
+    bound = new Map();
+  let current,
+    program,
+    key,
+    mask = 0,
+    invalid = false,
+    unsupported = false,
+    drawing = false,
+    framebuffer;
+  let view = new DOMMatrix(),
+    captured = 0;
+  function wrap(method, after) {
+    const base = gl[method];
+    if (!base) return;
+    gl[method] = function (...args) {
+      const result = Reflect.apply(base, this, args);
+      if (!drawing) {
+        try {
+          after(args, result);
+        } catch {
+          unsupported = true;
+        }
+      }
+      return result;
+    };
+  }
+  if (!gl.getBufferSubData) {
+    // WebGL 1 can't read buffers. Keep only a small bounded CPU shadow.
+    wrap('bindBuffer', ([target, buffer]) => bound.set(target, buffer));
+    wrap('bufferData', ([target, src]) => {
+      const buffer = bound.get(target);
+      if (!buffer) return;
+      buffers.delete(buffer);
+      if (
+        !src.byteLength ||
+        src.byteLength > MAX_BUFFER ||
+        captured + src.byteLength > MAX_BUFFER * 2 ||
+        skip(canvas)
+      )
+        return;
+      captured += src.byteLength;
+      const bytes = new Uint8Array(src.buffer || src, src.byteOffset || 0, src.byteLength).slice();
+      buffers.set(buffer, new DataView(bytes.buffer));
+    });
+    wrap('bufferSubData', ([target]) => buffers.delete(bound.get(target)));
+  }
+  wrap('bindFramebuffer', ([target, value]) => {
+    if (target !== gl.READ_FRAMEBUFFER) framebuffer = value;
+    if (draws.length) invalid = true;
+  });
+  wrap('clear', ([bits]) => {
+    if (!(bits & gl.COLOR_BUFFER_BIT)) {
+      if (draws.length) invalid = true;
+      return;
+    }
+    draws.length = 0;
+    invalid = !!framebuffer;
+    mask = bits;
+  });
+  wrap('useProgram', ([p]) => {
+    if (draws.length && p !== current) invalid = true;
+    current = p;
+  });
+  wrap('getUniformLocation', ([p, name], location) => {
+    if (!location || skip(canvas) || unsupported) return;
+    const uniform = normalize(name);
+    if (projection(uniform) && !program) {
+      program = p;
+      key = uniform;
+      activate();
+    }
+    names.set(location, uniform);
+  });
+  function activate() {
+    for (const method of [
+      'bindVertexArray',
+      'vertexAttribPointer',
+      'bindTexture',
+      'viewport',
+      'enable',
+      'disable',
+      'blendFunc',
+      'depthMask',
+      'clearColor',
+      'bufferData',
+      'bufferSubData',
+      'deleteProgram',
+      'deleteBuffer',
+      'deleteTexture',
+      'texImage2D',
+      'texSubImage2D',
+      'scissor',
+      'depthFunc',
+      'cullFace',
+      'colorMask',
+      'frontFace',
+      'enableVertexAttribArray',
+      'disableVertexAttribArray',
+    ]) {
+      wrap(method, () => {
+        if (draws.length) invalid = true;
+      });
+    }
+    for (const method of [
+      'drawArraysInstanced',
+      'drawElementsInstanced',
+      'drawRangeElements',
+      'blitFramebuffer',
+      'beginTransformFeedback',
+      'beginQuery',
+    ])
+      wrap(method, () => {
+        invalid = true;
+      });
+    const methods = ['uniformMatrix2fv', 'uniformMatrix3fv', 'uniformMatrix4fv'];
+    for (const family of ['f', 'i', 'ui'])
+      for (let i = 1; i <= 4; ++i) methods.push('uniform' + i + family, 'uniform' + i + family + 'v');
+    for (const method of methods)
+      wrap(method, (args) => {
+        if (unsupported || current !== program || !args[0]) return;
+        const name = names.get(args[0]);
+        if (!name || values.size > 64) {
+          unsupported = true;
+          return;
+        }
+        if (method.endsWith('v')) {
+          const i = method.includes('Matrix') ? 2 : 1;
+          if (args.length !== i + 1 || args[i].length > 64) {
+            unsupported = true;
+            return;
+          }
+          args[i] = Array.from(args[i]);
+        }
+        values.set(name, { method, args });
+      });
+    for (const method of ['drawArrays', 'drawElements'])
+      wrap(method, (args) => {
+        if (invalid || unsupported || !mask || skip(canvas)) return;
+        const p = values.get(key);
+        if (
+          !canvas.isConnected ||
+          current !== program ||
+          draws.length >= 256 ||
+          p?.method !== 'uniformMatrix4fv' ||
+          p.args[2].length !== 16 ||
+          !p.args[2].every(Number.isFinite) ||
+          p.args[2][5] <= 0 ||
+          Math.abs(p.args[2][11] + 1) > 1e-4 ||
+          p.args[2][15] !== 0
+        ) {
+          invalid = true;
+          return;
+        }
+        draws.push({ method, args, values: new Map(values) });
+      });
+  }
+  const objects = {
+    canvas,
+    clear: () => rows.clear(),
+    append(parent, nodes, limit) {
+      rows.clear();
+      try {
+        const geometry = positionData(gl, program, buffers);
+        if (!geometry) return;
+        for (const [i, draw] of draws.entries()) {
+          if (nodes.length >= limit) break;
+          const shape = geometry(draw);
+          if (!shape) continue;
+          const name = 'WebGL 绘制项 ' + (i + 1),
+            id = 'webgl:' + i;
+          const node = {
+            id,
+            name,
+            kind: 'webgl-draw',
+            parentId: parent.id,
+            path: parent.path + '/' + name,
+            components: ['WebGL', draw.method],
+            visible: parent.visible,
+            localVisible: true,
+            hiddenByParent: !parent.visible,
+          };
+          rows.set(id, {
+            node,
+            modelView: modelView(draw.values),
+            geometry: shape,
+            projection: new DOMMatrix(draw.values.get(key).args[2]),
+          });
+          nodes.push(node);
+        }
+      } catch {
+        /* Unavailable geometry can still be inspected as a canvas. */
+      }
+    },
+    inspect(id) {
+      const row = rows.get(id);
+      if (!row) return;
+      return { ...row.node, bounds: outline(row, canvas.getBoundingClientRect(), view) };
+    },
+    pick(x, y) {
+      if (!rows.size) return;
+      const rect = canvas.getBoundingClientRect();
+      let selected = null;
+      for (const [id, row] of rows) {
+        const b = outline(row, rect, view);
+        if (b && x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h) selected = id;
+      }
+      return selected;
+    },
+  };
+  const apply = (set, camera) => {
+    for (const [k, { method, args }] of set) {
+      if (k === key && camera)
+        gl.uniformMatrix4fv(args[0], false, new DOMMatrix(args[2]).multiply(camera).toFloat32Array());
+      else gl[method](...args);
+    }
+  };
+  const driver = {
+    canvas,
+    objects,
+    read() {
+      const depths = draws
+        .map((d) => -modelView(d.values).m43)
+        .filter((d) => d > 0)
+        .sort((a, b) => a - b);
+      const focal = draws[0].values.get(key).args[2][5];
+      return {
+        eye: [0, 0, 0],
+        target: [0, 0, -(depths[depths.length >>> 1] || 5)],
+        fov: (360 / Math.PI) * Math.atan(1 / focal),
+      };
+    },
+    draw(camera) {
+      if (
+        unsupported ||
+        invalid ||
+        !draws.length ||
+        gl.isContextLost() ||
+        gl.getParameter(gl.CURRENT_PROGRAM) !== program ||
+        gl.getParameter(gl.FRAMEBUFFER_BINDING)
+      )
+        throw Error('当前 WebGL 绘制状态已改变');
+      view = camera ? viewMatrix(camera) : new DOMMatrix();
+      drawing = true;
+      try {
+        gl.clear(mask);
+        for (const draw of draws) {
+          apply(draw.values, view);
+          gl[draw.method](...draw.args);
+        }
+      } finally {
+        try {
+          apply(values);
+        } finally {
+          drawing = false;
+        }
+      }
+    },
+  };
+  return () =>
+    !unsupported && !invalid && draws.length && !framebuffer && canvas.isConnected && !skip(canvas)
+      ? driver
+      : null;
+}
+
+export function observeWebGL(three) {
+  const seen = new WeakSet(),
+    cameras = [];
+  const skip = (el) =>
+    !!(three.has(el) || window.cc?.director || window.rv?.flow || window.playableReviewCamera);
+  const proto = HTMLCanvasElement.prototype;
+  const original = proto.getContext;
+  function getContext(kind, ...args) {
+    const gl = Reflect.apply(original, this, [kind, ...args]);
+    if (gl && /^(experimental-)?webgl2?$/i.test(kind) && !seen.has(gl) && !skip(this) && cameras.length < 4) {
+      seen.add(gl);
+      try {
+        cameras.push(watch(gl, skip));
+      } catch {
+        /* Instrumentation is optional. */
+      }
+    }
+    return gl;
+  }
+  try {
+    proto.getContext = getContext;
+  } catch {
+    /* Locked browser API. */
+  }
+  return () => {
+    for (const read of cameras) {
+      const camera = read();
+      if (camera) return camera;
+    }
+  };
+}

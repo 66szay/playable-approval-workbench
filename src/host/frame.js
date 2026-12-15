@@ -25,13 +25,19 @@ export function showFrame(name) {
   $('stage-empty').hidden = !!name;
   $('frame-wrap').hidden = !name;
 }
+export function navigateFrame(frame, doc) {
+  // The first inline script may read the viewport immediately. Commit layout
+  // before navigation so a fresh frame and a replay start at the same size.
+  if (!frame.clientWidth || !frame.clientHeight) throw Error('无法初始化试玩画布');
+  frame.srcdoc = doc;
+}
 export function mountFrame(name, doc, before) {
   const frame = document.createElement('iframe');
   frame.id = 'game-frame';
   frame.title = name + ' · 试玩画面';
   frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
   frame.setAttribute('allow', 'autoplay');
-  frame.srcdoc = doc;
   $('frame-wrap').insertBefore(frame, $(before));
+  navigateFrame(frame, doc);
   return frame;
 }

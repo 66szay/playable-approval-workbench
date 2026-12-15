@@ -1,5 +1,6 @@
 import { installPlayableClock } from '../clock.js';
 import { createRecorder } from '../recorder.js';
+import { createReplayRuntime } from '../replay.js';
 import { bindPauseKey } from '../pause-key.js';
 import { installReviewParams } from '../../parameters/runtime.js';
 import { createProtocol } from './protocol.js';
@@ -28,19 +29,27 @@ function start() {
   const cancelFrame = window.cancelAnimationFrame.bind(window);
   const later = window.setTimeout.bind(window);
   const repeat = window.setInterval.bind(window);
-  const startedAt = realTime();
+  const replay = createReplayRuntime(send, realTime, session);
+  const startedAt = replay.start;
   const clock = installPlayableClock({
+    simulation: replay.plan,
+    onTimer: replay.timer,
     onPause(value) {
       if (value) recorder.pause();
       else recorder.resume();
       scene.pause(value);
     },
-    onBegin: () => metrics.begin(),
+    onBegin(stamp) {
+      replay.beforeFrame(stamp);
+      metrics.begin();
+    },
     onEnd() {
+      replay.afterFrame();
       metrics.end();
       recorder.sample();
     },
   });
+  replay.connect(clock);
 
   const params = installReviewParams({}, () => send('paramsChanged', {}));
   const layout = window.__reviewDOMLayout;
@@ -48,15 +57,16 @@ function start() {
   // Capture shader operations before wrapping WebGL calls to count draws.
   const material = createMaterialHandler({ dom, clock, redraw: () => scene.redraw() });
   const metrics = createMetrics({ clock, send, startedAt });
-  const recorder = createRecorder({ clock, send, read: metrics.read, repeat });
+  const recorder = createRecorder({ clock, send, read: metrics.read, repeat, replay });
   const emit = installEventCapture({ realTime, send, metrics });
   const scene = createScene({ dom, clock, metrics, emit, send, later });
   const selection = createSelection({ scene, send, metrics, clock, layout });
   const inputs = installInputs({ clock, send, emit, choose: selection.choose });
   const discover = () => scene.discover(selection.reset);
-  function edited(command) {
+  function edited(name) {
     return (payload) => {
-      command(payload);
+      selection.commands[name](payload);
+      replay.edit(name, payload);
       recorder.invalidate();
     };
   }
@@ -80,11 +90,19 @@ function start() {
   listen(
     {
       ...selection.commands,
-      transform: edited(selection.commands.transform),
-      visibility: edited(selection.commands.visibility),
-      cameraLens: edited(selection.commands.cameraLens),
+      transform: edited('transform'),
+      visibility: edited('visibility'),
+      cameraLens: edited('cameraLens'),
       recording: recorder.set,
       releaseFrames: recorder.release,
+      replayPlan: recorder.replayPlan,
+      replayCommit(p) {
+        replay.commit(p);
+        scene.ready();
+        send('mode', { paused: true, picking: true, ...metrics.read() });
+        metrics.publish();
+        scene.publishTree();
+      },
       rewind(p) {
         const result = recorder.restore(p, scene.closeCamera);
         metrics.restore(result.metrics);
@@ -102,6 +120,7 @@ function start() {
         if (p.action === 'list') value = params.list();
         else if (p.action === 'apply') {
           value = await params.apply(p.values || {});
+          replay.edit('params', p);
           recorder.invalidate();
           scene.redraw();
         } else throw Error('未知参数操作');
@@ -109,7 +128,10 @@ function start() {
       },
       material(p) {
         const value = material(p);
-        if (['set', 'reset', 'import'].includes(p.action)) recorder.invalidate();
+        if (['set', 'reset', 'import'].includes(p.action)) {
+          replay.edit('material', p);
+          recorder.invalidate();
+        }
         send('material', { requestId: p.requestId, value });
       },
       mode(p) {
@@ -124,6 +146,21 @@ function start() {
   );
 
   scene.ready();
+  replay.startReplay({
+    discover,
+    render: recorder.render,
+    pause(snapshot) {
+      inputs.setMode({ paused: true, picking: true });
+      metrics.restore(snapshot);
+    },
+    async apply(name, p) {
+      if (name === 'params') {
+        await params.apply(p.values || {});
+        scene.redraw();
+      } else if (name === 'material') material(p);
+      else if (['transform', 'visibility', 'cameraLens'].includes(name)) selection.commands[name](p);
+    },
+  });
   document.addEventListener(
     'DOMContentLoaded',
     () => {

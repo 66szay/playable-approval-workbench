@@ -74,6 +74,23 @@ function receivePreviewDrops(session) {
   }
 }
 
+const sessionHeader = (session) => 'window.__reviewSession=' + JSON.stringify(session) + ';\n';
+
+// Reuse the exact prepared preview. Treat logged game input as data, including
+// strings containing a script end tag or property names such as __proto__.
+export function withReplayPlan(doc, session, plan) {
+  const marker = sessionHeader(session);
+  const start = doc.indexOf(marker);
+  if (start < 0) throw Error('无法定位原试玩的运行环境');
+  const offset = start + marker.length;
+  // Pass only the startup clocks here. The full trace travels by structured
+  // clone after the candidate has installed its private receiver. Neither
+  // interaction history nor the image signatures belong in persistent srcdoc.
+  const { rows, frames, target, ...header } = plan;
+  const data = JSON.stringify(JSON.stringify(header)).replace(/</g, '\\u003c');
+  return doc.slice(0, offset) + 'window.__reviewReplay=JSON.parse(' + data + ');\n' + doc.slice(offset);
+}
+
 export function prepare(html, session, runtime) {
   html = prepareRvRewind(html);
   if (window.prepareSandPreview) html = window.prepareSandPreview(html);
@@ -90,9 +107,8 @@ export function prepare(html, session, runtime) {
     JSON.stringify(session) +
     ');\n(' +
     sessionStorageFallback.toString() +
-    ')();\nwindow.__reviewSession=' +
-    JSON.stringify(session) +
-    ';\n' +
+    ')();\n' +
+    sessionHeader(session) +
     (window.reviewPackage.edition === 'lite'
       ? ''
       : 'window.__reviewDOMLayout=(' + createDOMLayout.toString() + ')();\n') +

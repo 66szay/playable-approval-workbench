@@ -7,6 +7,7 @@ import { createKeyframes } from './keyframes.js';
 export function createTimeline({
   post,
   request,
+  replay,
   pause,
   beforeMove,
   closeBrush,
@@ -28,6 +29,9 @@ export function createTimeline({
   const record = $('timeline-record');
   const restore = $('timeline-restore');
   const rewindStatus = $('timeline-restore-status');
+  const cancel = $('timeline-cancel');
+  let abort;
+  cancel.onclick = () => abort?.abort();
   let restoring = false,
     generation = 0,
     session = 0;
@@ -86,7 +90,9 @@ export function createTimeline({
     if (cursor) {
       restore.disabled = !paused || !cursor.canRestore || restoring || !canRestore();
       const status = restoring
-        ? '正在恢复游戏状态…'
+        ? cursor.replay
+          ? '正在重演游戏…'
+          : '正在恢复游戏状态…'
         : cursor.invalidated
           ? '调整前仅可回看'
           : !cursor.canRestore
@@ -95,11 +101,13 @@ export function createTimeline({
               ? '请先提交变换'
               : !paused
                 ? '正在暂停…'
-                : '恢复并暂停，清除后续录屏';
+                : cursor.replay
+                  ? '自动重演并暂停，清除后续录屏'
+                  : '恢复并暂停，清除后续录屏';
       rewindStatus.textContent = status;
       $('timeline-rewind').title = !cursor.canRestore
-        ? '仅支持已保存游戏状态的帧。加载中、调整前或未接入状态接口的画面仅供回看。'
-        : '恢复此帧的游戏状态并保持暂停。后续录屏将被清除，已保存的批注会保留。';
+        ? cursor.unavailable || '调整前或尚未完成加载的画面仅供回看。'
+        : '恢复游戏并保持暂停。后续录屏会被清除，批注会保留。自动重演期间可取消，校验失败会保留原现场。';
     }
     play.disabled = !frame;
     const label = playing ? '暂停回放' : '回放';
@@ -119,7 +127,7 @@ export function createTimeline({
     record.lastElementChild.textContent = status;
     record.title =
       (failed ? '当前画面无法读取。' : frame?.surface === 'canvas-only' ? '仅录到画布。' : '') +
-      '本地录制最近 2 分钟或 48 MiB，重玩和换包后清空。点击' +
+      '本地录制最近 2 分钟或 48 MiB。停录画面时仍保留重演需要的操作和时序。重玩、换包或关闭后清空。点击' +
       (enabled ? '停止录制' : '恢复录制');
     record.setAttribute('aria-pressed', String(enabled));
     record.dataset.running = String(enabled && !paused && !failed && !cursor);
@@ -224,7 +232,12 @@ export function createTimeline({
   $('timeline-live').onclick = () => leave();
   function lock(value) {
     restoring = value;
-    $('timeline').inert = value;
+    for (const el of document.querySelectorAll(
+      '#timeline .tl-actions, #timeline .tl-rail, #timeline-keys, .tl-key-label',
+    ))
+      el.inert = value;
+    cancel.hidden = !(value && cursor?.replay);
+    restore.hidden = !cancel.hidden;
     $('timeline-screen').inert = value;
     $('game-actions').inert = value;
   }
@@ -236,6 +249,7 @@ export function createTimeline({
     keys.hide();
     beforeMove();
     closeBrush();
+    abort = new AbortController();
     lock(true);
     render();
     let undoSize;
@@ -245,11 +259,24 @@ export function createTimeline({
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         if (ticket !== session) return;
       }
-      const result = await request('rewind', { serial: frame.serial });
+      const result = frame.replay
+        ? await replay(
+            frame,
+            ({ done, total }) => {
+              if (ticket === session && total)
+                rewindStatus.textContent = '重演中 ' + Math.floor((done * 100) / total) + '%';
+            },
+            abort.signal,
+          )
+        : await request('rewind', { serial: frame.serial });
       if (ticket !== session) return;
       undoSize = null;
       generation = result.generation;
       history.truncate(frame);
+      if (frame.replay) {
+        post('releaseFrames', { first: frames[0].serial });
+        post('recording', { active: enabled });
+      }
       cursor = null;
       screen.hide();
       keys.render(frames);
@@ -260,9 +287,10 @@ export function createTimeline({
     } catch (error) {
       if (ticket !== session) return;
       undoSize?.();
-      toast('回溯失败 · ' + error.message);
+      toast(error.name === 'AbortError' ? '已取消重演，保留原现场' : '回溯失败 · ' + error.message);
     } finally {
       if (ticket === session) {
+        abort = null;
         lock(false);
         render();
       }
@@ -411,6 +439,8 @@ export function createTimeline({
     return cursor;
   }
   function reset() {
+    abort?.abort();
+    abort = null;
     ++session;
     generation = 0;
     lock(false);

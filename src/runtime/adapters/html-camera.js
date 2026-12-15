@@ -1,5 +1,7 @@
 // Pure HTML renderers own their simulation and scene. Only call synchronous
 // draw functions while the clock is stopped. Never replay an animation tick.
+import { observeThree, threeObjects } from './three-objects.js';
+import { observeWebGL } from './webgl-camera.js';
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 const xyz = ({ x, y, z }) => [x, y, z];
 const point = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
@@ -63,7 +65,7 @@ function rvCamera(game) {
   };
 }
 
-function threeCamera(app) {
+function threeCamera(app, previous) {
   const { renderer, scene, camera: main, controls } = app;
   if (
     !scene?.isScene ||
@@ -73,23 +75,46 @@ function threeCamera(app) {
     !(renderer.domElement instanceof HTMLCanvasElement)
   )
     return;
-  let observer;
+  if (
+    previous?.three?.renderer === renderer &&
+    previous.three.camera === main &&
+    previous.three.scene === scene
+  )
+    return previous;
+  const render = app.reviewRender || renderer.render.bind(renderer);
+  let observer,
+    lens = main;
   return {
+    three: app,
     canvas: renderer.domElement,
+    objects: threeObjects(renderer.domElement, scene, () => lens),
     read() {
       const eye = main.getWorldPosition(main.position.clone());
       const direction = main.getWorldDirection(main.position.clone());
       const height = main.isOrthographicCamera ? (main.top - main.bottom) / (2 * main.zoom) : undefined;
-      return cameraView(
-        xyz(eye),
-        xyz(direction),
-        main.getEffectiveFOV?.(),
-        height,
-        controls?.target?.isVector3 ? xyz(controls.target) : null,
-      );
+      let target = controls?.target?.isVector3 ? xyz(controls.target) : null;
+      // Level, eye-height cameras have no ground intersection. Orbit around
+      // the depth of the visible models instead of an arbitrary distant point.
+      if (!target && !(eye.y * direction.y < 0)) {
+        const depths = [],
+          center = main.position.clone();
+        scene.traverseVisible((mesh) => {
+          if (!mesh.isMesh) return;
+          const d = center.setFromMatrixPosition(mesh.matrixWorld).sub(eye).dot(direction);
+          if (d > main.near && d < main.far) depths.push(d);
+        });
+        if (depths.length) {
+          depths.sort((a, b) => a - b);
+          target = xyz(eye.clone().addScaledVector(direction, depths[depths.length >>> 1]));
+        }
+      }
+      return cameraView(xyz(eye), xyz(direction), main.getEffectiveFOV?.(), height, target);
     },
     draw(view) {
-      if (!view) return renderer.render(scene, main);
+      if (!view) {
+        lens = main;
+        return render(scene, main);
+      }
       observer ||= main.clone(false);
       observer.matrixAutoUpdate = observer.matrixWorldAutoUpdate = true;
       observer.position.set(...view.eye);
@@ -97,12 +122,13 @@ function threeCamera(app) {
       if (view.orthoHeight) observer.zoom = (main.top - main.bottom) / (2 * view.orthoHeight);
       else observer.aspect = main.aspect;
       observer.updateProjectionMatrix();
-      renderer.render(scene, observer);
+      lens = observer;
+      render(scene, observer);
     },
   };
 }
 
-function findCamera() {
+function findCamera(three, previous) {
   // Public bridge for any renderer. The two automatic adapters cover existing
   // exports that already expose their scene but do not implement the bridge.
   try {
@@ -113,15 +139,17 @@ function findCamera() {
       typeof bridge.draw === 'function'
     )
       return bridge;
-    if (bridge) return threeCamera(bridge);
+    if (bridge) return threeCamera(bridge, previous);
+    const observed = three.current();
     const known =
       rvCamera(window.rv) ||
-      (window.game && threeCamera(window.game)) ||
-      (window.playableReviewScene && threeCamera(window.playableReviewScene));
+      (observed && threeCamera(observed, previous)) ||
+      (window.game && threeCamera(window.game, previous)) ||
+      (window.playableReviewScene && threeCamera(window.playableReviewScene, previous));
     if (known) return known;
     // Top-level const/let in a classic script aren't properties of window.
     if (typeof renderer !== 'undefined' && typeof scene !== 'undefined' && typeof camera !== 'undefined')
-      return threeCamera({ renderer, scene, camera, controls: window.controls });
+      return threeCamera({ renderer, scene, camera, controls: window.controls }, previous);
   } catch {
     // Global bindings can still be initializing during asynchronous startup.
   }
@@ -185,6 +213,8 @@ function thumbnail(driver) {
 }
 
 export function createHtmlCamera(publish) {
+  const three = observeThree();
+  const webgl = observeWebGL(three);
   let driver, view;
   function close() {
     if (!view) return;
@@ -209,13 +239,16 @@ export function createHtmlCamera(publish) {
   }
   return {
     discover() {
-      if (!view) driver = findCamera();
+      if (!view) driver = findCamera(three, driver) || webgl();
       return !!driver;
+    },
+    get objects() {
+      return driver?.objects;
     },
     close,
     render,
-    capture() {
-      if (!driver) return;
+    capture(paused) {
+      if (!driver || (!paused && driver.objects)) return;
       driver.draw(view || null);
       return driver;
     },

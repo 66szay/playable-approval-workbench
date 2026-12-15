@@ -1,6 +1,7 @@
 import './capture.js';
 import { installPlayableClock } from './clock.js';
 import { createRecorder } from './recorder.js';
+import { createReplayRuntime } from './replay.js';
 import { bindPauseKey } from './pause-key.js';
 import { createReviewModelReader } from './models.js';
 import { installReviewParams } from '../parameters/runtime.js';
@@ -19,9 +20,14 @@ import { installReviewParams } from '../parameters/runtime.js';
   let heldDirector = null,
     resumeDirector = false;
   const repeat = window.setInterval.bind(window);
+  const replay = createReplayRuntime(send, performance.now.bind(performance), session);
   let frame = 0;
   const clock = installPlayableClock({
+    simulation: replay.plan,
+    onTimer: replay.timer,
+    onBegin: replay.beforeFrame,
     onEnd() {
+      replay.afterFrame();
       frame++;
       recorder.sample();
     },
@@ -47,9 +53,11 @@ import { installReviewParams } from '../parameters/runtime.js';
       }
     },
   });
-  const started = clock.gameTime();
+  replay.connect(clock);
+  const started = replay.start;
   const recorder = createRecorder({
     clock,
+    replay,
     send,
     repeat,
     read: () => ({ frame, elapsedMs: Math.max(0, Math.round(clock.gameTime() - started)) }),
@@ -70,7 +78,16 @@ import { installReviewParams } from '../parameters/runtime.js';
       const p = m.payload || {};
       try {
         if (m.type === 'recording') recorder.set(p);
-        else if (m.type === 'releaseFrames') recorder.release(p);
+        else if (m.type === 'replayPlan') recorder.replayPlan(p);
+        else if (m.type === 'replayCommit') {
+          replay.commit(p);
+          send('ready', { replayed: true });
+          send('mode', {
+            paused: true,
+            frame,
+            elapsedMs: Math.max(0, Math.round(clock.gameTime() - started)),
+          });
+        } else if (m.type === 'releaseFrames') recorder.release(p);
         else if (m.type === 'rewind') {
           const result = recorder.restore(p);
           frame = result.metrics.frame;
@@ -89,6 +106,7 @@ import { installReviewParams } from '../parameters/runtime.js';
           if (p.action === 'list') value = params.list();
           else if (p.action === 'apply') {
             value = await params.apply(p.values || {});
+            replay.edit('params', p);
             recorder.invalidate();
           } else throw Error('未知参数操作');
           send('params', { requestId: p.requestId, value });
@@ -100,4 +118,15 @@ import { installReviewParams } from '../parameters/runtime.js';
     true,
   );
   document.addEventListener('DOMContentLoaded', () => send('ready'), { once: true });
+  replay.startReplay({
+    discover() {},
+    render: recorder.render,
+    pause(snapshot) {
+      clock.setPaused(true);
+      frame = snapshot.frame;
+    },
+    async apply(name, p) {
+      if (name === 'params') await params.apply(p.values || {});
+    },
+  });
 })();

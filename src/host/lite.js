@@ -1,6 +1,7 @@
 import '../ui/layout.js';
 import { createBridge, uid } from './bridge.js';
 import { mountFrame, readRuntime, showFrame, bindGameActions } from './frame.js';
+import { createReplay } from './replay.js';
 import { createReviewViewport } from '../ui/viewport.js';
 import { createLiteReview } from '../review/lite.js';
 import { createTimeline } from '../timeline/panel.js';
@@ -17,7 +18,7 @@ const bridge = createBridge({
   frame: () => iframe,
   session: () => session,
   timeoutMs: 5000,
-  replies: ['params', 'material', 'capture', 'rewind'],
+  replies: ['params', 'material', 'capture', 'rewind', 'replayPlan'],
 });
 const { post, request } = bridge;
 let iframe,
@@ -32,9 +33,18 @@ function toast(text) {
     $('toast').hidden = true;
   }, 3800);
 }
+const replay = createReplay({
+  bridge,
+  receive,
+  drop: () => drop,
+  adopt(candidate) {
+    iframe = candidate;
+  },
+});
 const timeline = createTimeline({
   post,
   request,
+  replay: replay.restore,
   toast,
   matchViewport: viewport.match,
   pause: () => post('mode', { paused: true }),
@@ -74,6 +84,7 @@ async function unmount() {
   await review.settle();
   if (ticket !== loadTicket) return false;
   timeline.reset();
+  replay.reset();
   bridge.reset();
   drop.reset();
   iframe?.remove();
@@ -111,7 +122,7 @@ const importFile = createPlayableImporter((bytes, name, kind, existing) => {
 }, toast);
 const drop = mountReviewFileDrop(importFile, toast);
 bindGameActions(importFile, workbench, closeGame);
-window.addEventListener('message', (event) => {
+function receive(event) {
   const m = bridge.receive(event);
   if (!m) return;
   const p = m.payload || {};
@@ -121,7 +132,7 @@ window.addEventListener('message', (event) => {
       drop.connect(event.ports[0]);
       break;
     case 'ready':
-      setPlayback(false);
+      setPlayback(paused);
       workbench.ready('dom');
       break;
     case 'mode':
@@ -131,7 +142,8 @@ window.addEventListener('message', (event) => {
       workbench.paramsChanged();
       break;
   }
-});
+}
+window.addEventListener('message', receive);
 $('skill-guide-button').onclick = () => $('skill-guide').showModal();
 $('params-title').firstChild.textContent = '可调参数 ';
 $('import-button').onclick = $('stage-import').onclick = () => $('file-input').click();

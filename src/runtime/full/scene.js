@@ -12,8 +12,9 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     stopObserving;
   const publishWorld = (state) => send('worldView', state);
   const htmlCamera = createHtmlCamera(publishWorld);
+  dom.useWorldObjects(() => clock.paused && htmlCamera.objects);
   let worldAvailable = false;
-  setCameraCapture(() => kind !== 'cocos' && htmlCamera.capture());
+  setCameraCapture(() => kind !== 'cocos' && htmlCamera.capture(clock.paused));
 
   function ready() {
     send('ready', {
@@ -111,6 +112,10 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
       else htmlCamera.close();
     },
     pause(value) {
+      if (adapter === dom && htmlCamera.objects) {
+        pendingTree = true;
+        if (!value) htmlCamera.objects.clear?.();
+      }
       if (!value) {
         try {
           htmlCamera.close();

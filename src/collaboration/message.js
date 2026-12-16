@@ -28,10 +28,54 @@ function inline(container, line) {
     else container.append(el('strong', part.slice(2, -2)));
   }
 }
+function tableCells(line) {
+  const stripped = line?.trim();
+  if (!stripped?.includes('|')) return [];
+  return stripped
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, '|'));
+}
+function tableRow(table, cells, tag) {
+  const row = el('tr');
+  for (const value of cells) {
+    const cell = el(tag);
+    inline(cell, value);
+    row.append(cell);
+  }
+  table.append(row);
+}
 export function formattedMessage(text) {
   const fragment = document.createDocumentFragment();
   let code = null;
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!code && line.includes('|')) {
+      const headers = tableCells(line),
+        separator = tableCells(lines[i + 1]);
+      if (
+        headers.length >= 2 &&
+        headers.length <= 20 &&
+        headers.length === separator.length &&
+        separator.every((c) => /^:?-{2,}:?$/.test(c))
+      ) {
+        const area = el('div', undefined, 'co-table'),
+          table = el('table');
+        area.append(table);
+        tableRow(table, headers, 'th');
+        i++;
+        while (i + 1 < lines.length) {
+          const values = tableCells(lines[i + 1]);
+          if (values.length !== headers.length) break;
+          tableRow(table, values, 'td');
+          i++;
+        }
+        fragment.append(area);
+        continue;
+      }
+    }
     if (line.trimStart().startsWith('```')) {
       if (code) code = null;
       else {

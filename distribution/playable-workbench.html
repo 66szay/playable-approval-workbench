@@ -6807,6 +6807,36 @@ body[data-workspace='codex'] .inspector {
   display: block;
   margin: 6px 0;
 }
+.co-msg .co-table {
+  margin-block: 7px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  scrollbar-width: thin;
+}
+.co-msg .co-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.co-msg .co-table :is(th, td) {
+  padding: 7px 9px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 78px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.co-msg .co-table th {
+  font-weight: 600;
+  background: var(--raised);
+  color: var(--accent);
+}
+.co-msg .co-table td {
+  border-top: 1px solid var(--line-muted);
+}
 .co-msg .co-gap {
   height: 7px;
 }
@@ -48630,10 +48660,43 @@ window.reviewPackage = {"edition":"full","release":{"version":"2.0.0","repositor
       else container.append(el("strong", part.slice(2, -2)));
     }
   }
+  function tableCells(line) {
+    const stripped = line?.trim();
+    if (!stripped?.includes("|")) return [];
+    return stripped.replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+  }
+  function tableRow(table, cells, tag2) {
+    const row = el("tr");
+    for (const value2 of cells) {
+      const cell = el(tag2);
+      inline(cell, value2);
+      row.append(cell);
+    }
+    table.append(row);
+  }
   function formattedMessage(text3) {
     const fragment = document.createDocumentFragment();
     let code = null;
-    for (const line of text3.split("\n")) {
+    const lines = text3.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!code && line.includes("|")) {
+        const headers = tableCells(line), separator = tableCells(lines[i + 1]);
+        if (headers.length >= 2 && headers.length <= 20 && headers.length === separator.length && separator.every((c) => /^:?-{2,}:?$/.test(c))) {
+          const area = el("div", void 0, "co-table"), table = el("table");
+          area.append(table);
+          tableRow(table, headers, "th");
+          i++;
+          while (i + 1 < lines.length) {
+            const values = tableCells(lines[i + 1]);
+            if (values.length !== headers.length) break;
+            tableRow(table, values, "td");
+            i++;
+          }
+          fragment.append(area);
+          continue;
+        }
+      }
       if (line.trimStart().startsWith("```")) {
         if (code) code = null;
         else {
@@ -53418,7 +53481,7 @@ window.reviewPackage = {"edition":"full","release":{"version":"2.0.0","repositor
   var frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   var keyText = (t) => String(t || "").normalize("NFKC").toLowerCase();
   var labels2 = { all: "全部条目", selected: "已选条目", ...kinds2 };
-  function tableRow(box2, term, value2) {
+  function tableRow2(box2, term, value2) {
     if (!value2) return;
     box2.append(tag("dt", "", term), tag("dd", "", value2));
   }
@@ -53969,26 +54032,26 @@ window.reviewPackage = {"edition":"full","release":{"version":"2.0.0","repositor
         if (lib.restricted.has(e.id))
           el2.append(tag("p", "kb-warning", "仅供查阅 · " + lib.restricted.get(e.id)));
         const dl = tag("dl");
-        tableRow(dl, "来源", p.name);
-        tableRow(dl, "引擎", p.engine);
-        tableRow(dl, "位置", f?.path || e.preview?.scene);
-        tableRow(dl, "文件", f?.size ? bytesLabel(f.size) : null);
-        tableRow(dl, "指纹", f?.sha256);
-        tableRow(dl, "节点 UUID", f?.uuid);
-        tableRow(dl, "来源提交", p.revision);
+        tableRow2(dl, "来源", p.name);
+        tableRow2(dl, "引擎", p.engine);
+        tableRow2(dl, "位置", f?.path || e.preview?.scene);
+        tableRow2(dl, "文件", f?.size ? bytesLabel(f.size) : null);
+        tableRow2(dl, "指纹", f?.sha256);
+        tableRow2(dl, "节点 UUID", f?.uuid);
+        tableRow2(dl, "来源提交", p.revision);
         if (e.module) {
-          tableRow(
+          tableRow2(
             dl,
             "依赖",
             e.module.unresolved?.length ? e.module.unresolved.length + " 项待解析" : "已记录静态引用"
           );
-          tableRow(
+          tableRow2(
             dl,
             "外部依赖",
             e.module.external?.map?.((v) => typeof v === "string" ? v : JSON.stringify(v)).join("、")
           );
         }
-        tableRow(dl, "标识", e.id);
+        tableRow2(dl, "标识", e.id);
         el2.append(dl);
         for (const t of [
           e.userNote,

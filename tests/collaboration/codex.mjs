@@ -60,7 +60,8 @@ const model = createServer(async (req, res) => {
     }
     if (step === 4) {
       assert.match(previous.output, /waiting/);
-      answer = '已读取退回记录。请在工作台确认候选导出。';
+      answer =
+        '已读取退回记录。请在工作台确认候选导出。\n\n| 参数 | 目标 |\n| --- | --- |\n| `reward.points` | **7** |';
     }
     step++;
     let item;
@@ -243,6 +244,7 @@ try {
   assert.equal(server.store.job(taskID).state, 'waiting');
   assert.equal(await $('#co-messages .co-msg[data-type=tool]').count(), 4);
   await $('#co-messages').getByText('已读取退回记录。', { exact: false }).waitFor();
+  assert.equal(await $('#co-messages table td strong').textContent(), '7');
   await p.screenshot({ path: join(output, 'conversation-' + state.cli.split(' ').at(-1) + '.png') });
   await click('#co-new');
   await $('#co-welcome').waitFor();

@@ -492,6 +492,36 @@ body[data-workspace='codex'] .inspector {
   display: block;
   margin: 6px 0;
 }
+.co-msg .co-table {
+  margin-block: 7px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  scrollbar-width: thin;
+}
+.co-msg .co-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.co-msg .co-table :is(th, td) {
+  padding: 7px 9px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 78px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.co-msg .co-table th {
+  font-weight: 600;
+  background: var(--raised);
+  color: var(--accent);
+}
+.co-msg .co-table td {
+  border-top: 1px solid var(--line-muted);
+}
 .co-msg .co-gap {
   height: 7px;
 }

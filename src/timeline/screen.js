@@ -43,8 +43,11 @@ export function createScreen() {
       screen.append(brush);
       screen.hidden = false;
     }
-    view = frame.viewport;
-    layout();
+    document.body.toggleAttribute('data-state-timeline', !!(frame.stateOnly && frame.localState));
+    if (view?.width !== frame.viewport.width || view?.height !== frame.viewport.height) {
+      view = frame.viewport;
+      layout();
+    }
     if (url) URL.revokeObjectURL(url);
     if (frame.blob) {
       url = URL.createObjectURL(frame.blob);
@@ -56,6 +59,7 @@ export function createScreen() {
     if (!view) return;
     view = null;
     delete document.body.dataset.replay;
+    delete document.body.dataset.stateTimeline;
     $('pause-button').setAttribute('aria-keyshortcuts', 'P');
     $('pause-button').title = '暂停或继续试玩 · P';
     $('timeline-play').removeAttribute('aria-keyshortcuts');

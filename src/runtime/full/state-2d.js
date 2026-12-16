@@ -1,5 +1,7 @@
 // Per-game drawing state. Nothing here samples rendered pixels or retains a
 // game subtree. Commands and CSS are plain local data, image handles are weak.
+import { preview2D } from './state-2d-preview.js';
+
 const MAX_BYTES = 128 * 1024;
 const MAX_OPERATIONS = 512;
 const MAX_PIXELS = 8 * 1024 * 1024;
@@ -298,20 +300,23 @@ function commands(enabled, images) {
   };
 }
 
-function paint(canvas, data, images) {
-  canvas.width = data.width;
-  canvas.height = data.height;
+function paint(canvas, data, images, width = data.width, height = data.height) {
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d', { alpha: data.alpha });
   if (!ctx) unsupported();
+  const sx = width / data.width,
+    sy = height / data.height;
+  const apply = ([a, b, c, d, e, f]) => ctx.setTransform(a * sx, b * sy, c * sx, d * sy, e * sx, f * sy);
   for (const op of data.ops) {
     if (op.path) {
       ctx.beginPath();
       for (const step of op.path) {
-        ctx.setTransform(...step.matrix);
+        apply(step.matrix);
         ctx[step.key](...step.args);
       }
     }
-    ctx.setTransform(...op.matrix);
+    apply(op.matrix);
     Object.assign(ctx, op.style);
     if (op.dash) ctx.setLineDash(op.dash);
     if (op.image) ctx.drawImage(images.load(op.image), ...op.args);
@@ -365,14 +370,111 @@ const baseline = {
   justifySelf: 'auto',
 };
 
+// SVG is rebuilt from inert geometry, never from serialized markup. Keep a
+// separate budget so a decorative icon cannot crowd out the rest of a HUD.
+const svgNamespace = 'http://www.w3.org/2000/svg';
+const svgGeometry = {
+  svg: ['viewBox', 'preserveAspectRatio', 'x', 'y', 'width', 'height'],
+  g: [],
+  rect: ['x', 'y', 'width', 'height', 'rx', 'ry'],
+  circle: ['cx', 'cy', 'r'],
+  ellipse: ['cx', 'cy', 'rx', 'ry'],
+  line: ['x1', 'x2', 'y1', 'y2'],
+  polygon: ['points'],
+  polyline: ['points'],
+  path: ['d'],
+  text: ['x', 'y', 'dx', 'dy', 'rotate'],
+  tspan: ['x', 'y', 'dx', 'dy', 'rotate'],
+};
+const svgPaint = (
+  'color fill fillOpacity fillRule stroke strokeWidth strokeOpacity strokeLinecap strokeLinejoin ' +
+  'strokeMiterlimit strokeDasharray strokeDashoffset paintOrder shapeRendering textAnchor ' +
+  'fontFamily fontSize fontWeight fontStyle letterSpacing whiteSpace visibility'
+).split(' ');
+const svgLocal = [
+  'opacity',
+  'transform',
+  'transformOrigin',
+  'transformBox',
+  'vectorEffect',
+  'dominantBaseline',
+];
+const resource = /url\(|image-set\(|paint\(/i;
+const svgSkip = new Set(['script', 'style', 'title', 'desc', 'metadata', 'defs', 'symbol']);
+
+function captureSvg(root, style, budget) {
+  const omit = () => {
+    budget.approximate = true;
+  };
+  function copy(el, parentCss, depth) {
+    if (depth > 24 || ++budget.visited > 192 || budget.bytes > 48 * 1024) return omit();
+    if (el.nodeType !== 1 || el.namespaceURI !== svgNamespace || svgSkip.has(el.localName)) return;
+    const css = getComputedStyle(el);
+    if (css.display === 'none') return;
+    const tag = el.localName;
+    if (!Object.hasOwn(svgGeometry, tag) || el.isContentEditable || el.matches('[role=textbox]'))
+      return omit();
+    const row = { svg: true, tag, attrs: {}, style: depth ? {} : style, children: [] };
+    budget.bytes += 160;
+    for (const name of svgGeometry[tag]) {
+      const value = el.getAttribute(name);
+      if (!value) continue;
+      if (value.length > 8192 || !/^[a-z0-9.,%\s+-]+$/i.test(value)) return omit();
+      row.attrs[name] = value;
+      budget.bytes += 24 + value.length * 2;
+    }
+    for (const key of ['clipPath', 'maskImage', 'filter', 'markerStart', 'markerMid', 'markerEnd'])
+      if (css[key] && css[key] !== 'none') omit();
+    function save(key) {
+      const value = css[key];
+      if (!value || value.length > 512 || resource.test(value)) {
+        if (value) omit();
+        return;
+      }
+      row.style[key] = value;
+      budget.bytes += 24 + value.length * 2;
+    }
+    for (const key of svgPaint) if (css[key] !== parentCss?.[key]) save(key);
+    for (const key of svgLocal) {
+      if (key === 'transformOrigin' && css.transform === 'none') continue;
+      if (css[key] !== baseline[key] && !['auto', 'none', 'view-box'].includes(css[key])) save(key);
+    }
+    if (budget.bytes > 48 * 1024) return omit();
+    const text = tag === 'text' || tag === 'tspan';
+    if (tag !== 'svg' && tag !== 'g' && !text) budget.drawn = true;
+    for (let child = el.firstChild; child; child = child.nextSibling) {
+      if (budget.visited >= 192 || budget.bytes >= 48 * 1024) {
+        omit();
+        break;
+      }
+      if (child.nodeType === 3 && text) {
+        if (child.length > 1024) {
+          omit();
+          continue;
+        }
+        row.children.push(child.data);
+        budget.bytes += 16 + child.length * 2;
+        if (child.data.trim()) budget.drawn = true;
+      } else {
+        const item = copy(child, css, depth + 1);
+        if (item) row.children.push(item);
+      }
+    }
+    return row;
+  }
+  return copy(root, null, 0);
+}
+
 function captureTree(read, images) {
+  const svg = { visited: 0, bytes: 0, drawn: false, approximate: false };
   let count = 0,
     pixels = 0,
     bytes = 0;
   function copy(el) {
-    if (++count > 192 || bytes > MAX_BYTES) unsupported();
+    if (++count > 192 || bytes + svg.bytes > MAX_BYTES) unsupported();
     if (el.nodeType === 3) {
       bytes += 16 + 2 * el.length;
+      if (el.data.trim()) svg.drawn = true;
       return el.data;
     }
     if (
@@ -385,7 +487,7 @@ function captureTree(read, images) {
     if (
       el.isContentEditable ||
       el.shadowRoot ||
-      el.matches('select,input,textarea,iframe,object,embed,video,svg,math,[role=textbox]')
+      el.matches('select,input,textarea,iframe,object,embed,video,math,[role=textbox]')
     )
       unsupported();
     const row = { style: {}, children: [] };
@@ -393,18 +495,32 @@ function captureTree(read, images) {
     for (const key of properties) {
       const value = css[key];
       if (!value || value === baseline[key]) continue;
-      if (value.length > 1024 || /url\(|image-set\(|paint\(/i.test(value)) unsupported();
+      if (value.length > 1024 || resource.test(value)) {
+        if (el.namespaceURI !== svgNamespace) unsupported();
+        svg.approximate = true;
+        continue;
+      }
       row.style[key] = value;
       bytes += 16 + 2 * value.length;
+    }
+    if (el.namespaceURI === svgNamespace) return captureSvg(el, row.style, svg);
+    if (el.localName === 'canvas' || el.localName === 'img') {
+      const rect = el.getBoundingClientRect?.();
+      if (rect) {
+        row.box = { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+        bytes += 64;
+      }
     }
     if (el.localName === 'canvas') {
       row.drawing = read(el);
       if (!row.drawing) unsupported();
       pixels += el.width * el.height;
       bytes += row.drawing.bytes;
+      if (row.drawing.ops.length) svg.drawn = true;
     } else if (el.localName === 'img') {
       row.image = images.save(el);
       pixels += el.naturalWidth * el.naturalHeight;
+      svg.drawn = true;
     } else {
       row.tag = ['br', 'button'].includes(el.localName) ? el.localName : 'div';
       for (let child = el.firstChild; child; child = child.nextSibling) {
@@ -414,27 +530,44 @@ function captureTree(read, images) {
     }
     return row;
   }
-  if (!document.body || document.body.getElementsByTagName('*').item(192) || window.scrollX || window.scrollY)
-    return null;
+  if (!document.body || window.scrollX || window.scrollY) return null;
   const root = getComputedStyle(document.documentElement);
   if (root.backgroundImage !== 'none' || root.transform !== 'none') return null;
   const body = copy(document.body);
+  bytes += svg.bytes;
+  if (svg.approximate && !svg.drawn) return null;
   if (!body || bytes > MAX_BYTES || pixels > MAX_PIXELS) return null;
-  return { state: { width: innerWidth, height: innerHeight, background: root.backgroundColor, body }, bytes };
+  return {
+    state: { width: innerWidth, height: innerHeight, background: root.backgroundColor, body },
+    bytes,
+    ...(svg.approximate ? { approximate: true } : {}),
+  };
 }
 
-function build(row, images) {
+function build(row, images, preview = false) {
   if (typeof row === 'string') return document.createTextNode(row);
-  const el = document.createElement(row.drawing || row.image ? 'canvas' : row.tag);
-  if (row.drawing) paint(el, row.drawing, images);
-  else if (row.image) {
+  const el = row.svg
+    ? document.createElementNS(svgNamespace, row.tag)
+    : document.createElement(row.drawing || row.image ? 'canvas' : row.tag);
+  if (row.svg)
+    for (const name of svgGeometry[row.tag]) {
+      if (row.attrs[name]) el.setAttribute(name, row.attrs[name]);
+    }
+  if (row.drawing && !preview) paint(el, row.drawing, images);
+  else if (row.image && !preview) {
     const image = images.load(row.image);
     el.width = image.naturalWidth;
     el.height = image.naturalHeight;
     el.getContext('2d').drawImage(image, 0, 0);
   }
   Object.assign(el.style, row.style);
-  for (const child of row.children) el.append(build(child, images));
+  if (preview && (row.drawing || row.image)) el.style.opacity = '0';
+  for (const child of row.children) el.append(build(child, images, preview));
+  if (preview && el.querySelector?.('canvas')) {
+    // Keep placeholders for layout without obscuring the command layers.
+    el.style.backgroundColor = 'transparent';
+    el.style.backgroundImage = 'none';
+  }
   return el;
 }
 
@@ -486,6 +619,7 @@ export function createState2D({ enabled = () => true } = {}) {
     capture,
     show,
     leave,
+    preview: (state, w, h) => preview2D(state, w, h, images, paint, build),
     get active() {
       return !!host?.isConnected;
     },

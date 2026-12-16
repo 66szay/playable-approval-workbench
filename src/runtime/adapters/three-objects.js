@@ -1,4 +1,5 @@
 import { clip } from '../full/protocol.js';
+import { historyDetails } from '../full/history-query.js';
 
 // Three's development hook is emitted even by bundled modules and IIFEs.
 // Observe the renderer's real onscreen pass without rewriting game source or
@@ -254,10 +255,13 @@ export function threeObjects(canvas, scene, lens) {
     }
     scene.traverse(visit);
     if (!index.has('three:' + camera.id)) visit(camera);
+    const nodes = Object.freeze(Array.from(index.values(), (row) => row.node));
     return {
-      nodes: () => Array.from(index.values(), (row) => row.node),
-      inspect: (id) => inspectHistory(id, index),
-      pick: (x, y) => inspectHistory(pick(x, y, index), index),
+      nodes: () => nodes,
+      ...historyDetails(
+        (id) => inspectHistory(id, index),
+        (x, y) => pick(x, y, index),
+      ),
     };
   }
   return { canvas, append, inspect, inspectHistory, historyReader, pick, clear: () => rows.clear() };

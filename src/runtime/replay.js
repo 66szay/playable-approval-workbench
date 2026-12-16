@@ -282,7 +282,18 @@ export function createReplayRuntime(send, realTime, session) {
     const rebuildAt = new Map();
     if (rebuild && !plan.inspectOnly) {
       const entries = [...frames];
-      for (const [id, entry] of [...entries.filter(([, f]) => f.stop).slice(-64), ...entries.slice(-24)]) {
+      // Only the explicit restore command reaches this code. Regenerate a
+      // sparse track across the entire retained prefix, plus stops and its tail.
+      const stride = Math.max(1, Math.ceil(entries.length / 96));
+      const retain = new Set(
+        entries
+          .filter(([, f]) => f.stop)
+          .slice(-64)
+          .map(([id]) => id),
+      );
+      for (let j = 0; j < entries.length; j++) {
+        const [id, entry] = entries[j];
+        if (j % stride !== 0 && j < entries.length - 24 && !retain.has(id)) continue;
         if (entry.index <= begin || !entry.viewport) continue;
         if (!rebuildAt.has(entry.index)) rebuildAt.set(entry.index, new Map());
         rebuildAt.get(entry.index).set(id, entry);
@@ -371,7 +382,13 @@ export function createReplayRuntime(send, realTime, session) {
       frames.clear();
       calendarRow = null;
     }
-    send('rewindReady', { serial: plan.serial, generation: plan.generation, metrics: target.metrics });
+    const states = !plan.inspectOnly && rebuild ? rebuild() : {};
+    send('rewindReady', {
+      serial: plan.serial,
+      generation: plan.generation,
+      metrics: target.metrics,
+      ...states,
+    });
   }
 
   return {

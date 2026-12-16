@@ -49,6 +49,7 @@ const bridge = createBridge({
     'rewind',
     'replayPlan',
     'stateView',
+    'statePreview',
   ],
 });
 const { post, request } = bridge;
@@ -284,7 +285,6 @@ function wire() {
     },
   });
   tools.timeline = createTimeline({
-    inspectFrame: preview.inspectFrame,
     onReset: proposals.reset,
     post,
     request,

@@ -56,9 +56,12 @@ body{margin:0} canvas{display:block;width:100vw;height:100vh}
     const v=[side, (n&1)?1:-1, (n&2)?1:-1];
     corners.push(v[i],v[(i+1)%3],v[(i+2)%3]);
   }
+  let shapeBuffer;
   function data(index,size,rows,step){
-    g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
-    g.bufferData(g.ARRAY_BUFFER,new Float32Array(rows),g.STATIC_DRAW);
+    const buffer=g.createBuffer();
+    if(index===1)shapeBuffer=buffer;
+    g.bindBuffer(g.ARRAY_BUFFER,buffer);
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array(rows),index===1?g.DYNAMIC_DRAW:g.STATIC_DRAW);
     g.enableVertexAttribArray(index);
     g.vertexAttribPointer(index,size,g.FLOAT,false,0,0);
     g.vertexAttribDivisor(index,step);
@@ -72,7 +75,15 @@ body{margin:0} canvas{display:block;width:100vw;height:100vh}
   g.enable(g.DEPTH_TEST);
   g.clearColor(0,0,0,0);
   let steps=0,tick=0;
-  out.addEventListener('pointerdown',()=>{steps++});
+  out.addEventListener('pointerdown',()=>{
+    steps++;
+    // Move the front cube away in the future. A stale live ID pass would
+    // incorrectly select the blue cube when inspecting the first action.
+    if(steps===2){
+      g.bindBuffer(g.ARRAY_BUFFER,shapeBuffer);
+      g.bufferSubData(g.ARRAY_BUFFER,0,new Float32Array([.42]));
+    }
+  });
   function update(){
     g.viewport(0,0,320,320);
     g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
@@ -291,6 +302,7 @@ def check_camera(page, brick, out, label):
     save(page, out, label + '-main')
     return {
         'instances': count,
+        'points': points,
         'selected': ids,
         'afterOrbit': rotated_ids,
         'clock': clock,
@@ -312,13 +324,18 @@ def verify(page, game, out, perspective=False):
     digest = hashlib.sha256(raw).hexdigest()
     page.evaluate("""()=>{
       window.samples=[];
+      window.candidates=0;
+      new MutationObserver(records=>{
+        for(const r of records)for(const el of r.addedNodes)
+          if(el.id==='replay-candidate') candidates++;
+      }).observe(document.body,{childList:true,subtree:true});
       window.nodesById=new Map();
       addEventListener('message',e=>{
         if(e.source!==document.querySelector('#game-frame')?.contentWindow)return;
         const p=e.data?.payload;
         if(e.data?.type==='tree')window.nodesById=new Map(p.nodes.map(n=>[n.id,n]));
         if(e.data?.type==='recordedFrame')samples.push({serial:p.serial,ms:p.metrics.elapsedMs,
-          frame:p.metrics.frame,stop:p.stop,replay:p.replay});
+          frame:p.metrics.frame,stop:p.stop,replay:p.replay,method:p.localState,image:!!p.blob});
       });
     }""")
     loc('#file-input').set_input_files(
@@ -352,7 +369,11 @@ def verify(page, game, out, perspective=False):
     expect(loc('#pause-label')).to_have_text('继续')
     page.wait_for_function('samples.at(-1)?.stop')
     target = page.evaluate('samples.at(-1)')
-    assert target['replay']
+    assert target['replay'] and target.get('method')=='webgl' and not target['image'], target
+    card = loc(f'#timeline-keys .tl-key[data-serial="{target["serial"]}"] canvas')
+    expect(card).to_have_attribute('data-kind', '对象示意')
+    preview = card.evaluate('c=>[c.width,c.height]')
+    assert 0 < preview[0] <= 192 and 0 < preview[1] <= 232, preview
     wanted = state(page)
     first = check_camera(page, brick, out, 'pause')
     main = loc('#game-frame').screenshot()
@@ -363,16 +384,23 @@ def verify(page, game, out, perspective=False):
     loc('#timeline-seek').evaluate("(s,t)=>{s.value=t;s.dispatchEvent(new Event('input'))}", target['ms'])
     expect(loc('#timeline-image')).to_have_attribute('data-serial', str(target['serial']))
     expect(loc('#timeline-restore')).to_be_enabled()
-    if not brick:
-        image = loc('#timeline-image')
-        expect(image).to_have_attribute('data-ready','true',timeout=30000)
-        box = image.bounding_box()
-        for i, (u,v) in enumerate(visible_pair(image.screenshot(), False, True), 1):
-            page.mouse.click(box['x']+box['width']*u, box['y']+box['height']*v)
-            expect(loc('.history-box')).to_have_attribute('data-node-id', f'instance:{i}', timeout=15000)
-            expect(loc('#history-fields')).to_contain_text('实例')
-        assert state(page)['steps'] == future['steps'] and not old.is_detached()
-        save(page, out, 'history-instances')
+    image = loc('#timeline-image')
+    expect(image).to_have_attribute('data-ready','true',timeout=30000)
+    expect(loc('#timeline-screen')).to_have_attribute('data-method','webgl')
+    assert image.evaluate("el=>el.tagName==='DIV'")
+    box = image.bounding_box()
+    frozen = state(page)
+    for node_id, (u,v) in zip(first['selected'],first['points']):
+        page.mouse.click(box['x']+box['width']*u, box['y']+box['height']*v)
+        expect(loc('.history-box')).to_have_attribute('data-node-id', node_id, timeout=15000)
+        expect(loc('#history-fields')).to_contain_text('实例')
+        expect(loc('.tree-item[aria-pressed=true]')).to_have_attribute('data-node-id', node_id)
+    save(page, out, 'history-instances')
+    loc('#tree-search').fill('3D 实例 1.1')
+    loc('.tree-item[data-node-id="instance:1"]').click()
+    expect(loc('#history-name')).to_have_text('3D 实例 1.1')
+    assert state(page)==frozen and frozen['steps']==future['steps'] and not old.is_detached()
+    assert page.evaluate('candidates===0 && samples.every(s=>!s.image)')
     loc('#timeline-restore').click()
     page.wait_for_function(
         """() => !document.body.hasAttribute('data-replay') ||
@@ -409,6 +437,7 @@ def verify(page, game, out, perspective=False):
         'game': game.name if game else 'cubes.html',
         'gameSha256': digest,
         'target': target,
+        'history': {'localModelLayer':True, 'previewSize':preview, 'imageSamples':0, 'candidateFramesBeforeRewind':0},
         'restoredState': wanted,
         'subsequentState': future,
         'continuedState': continued,

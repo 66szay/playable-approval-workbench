@@ -151,7 +151,7 @@ export function createCocosHistory() {
     };
   }
 
-  function read(node, old) {
+  function read(node, old, label = old?.label) {
     if (!valid(node)) throw Error('node');
     const parent = ref(node.parent);
     const ui = uiState(node, node._uiProps?._uiComp, old?.ui);
@@ -160,6 +160,7 @@ export function createCocosHistory() {
       !camera &&
       old &&
       !old.camera &&
+      old.label === label &&
       old.name === node.name &&
       old.parent === parent &&
       old.active === node._active &&
@@ -171,6 +172,7 @@ export function createCocosHistory() {
     return {
       node: ref(node),
       name: node.name,
+      label,
       parent,
       active: node._active,
       visible: node._activeInHierarchy,
@@ -215,12 +217,14 @@ export function createCocosHistory() {
         const node = pending.pop();
         if (!node.activeInHierarchy) continue;
         if (rows.length >= 8192) return null;
-        const old = previous.get(node),
-          row = read(node, old);
+        const old = previous.get(node);
+        const label = window.reviewCocos.historyLabel?.(node, previous.get(node.parent)?.label, old?.label);
+        const row = read(node, old, label);
         if (row !== old) {
           previous.set(node, row);
           bytes += 320 + (row.camera ? 160 : 0);
           if (row.name && row.name !== old?.name) bytes += row.name.length * 2;
+          if (label && label !== old?.label) bytes += 208 + 2 * label.data.path.length;
           if (row.ui && row.ui !== old?.ui) bytes += 160 + 2 * (row.ui.text?.length || 0);
         }
         rows.push(row);

@@ -4,6 +4,8 @@ import { createThreeHistory } from './adapters/three-history.js';
 import { createCocosHistory } from './adapters/cocos-history.js';
 import { sanitizeFrameNode } from './full/frame-index.js';
 import { queryHistory } from './full/history-query.js';
+import { captureProjection, previewProjection } from './adapters/preview-3d.js';
+import { retirementBatch, sampleInterval } from './state-budget.js';
 
 const MB = 1024 * 1024;
 
@@ -46,7 +48,8 @@ export function createStateRecorder({
     enabled = true,
     input = false,
     cost = 0,
-    nextInterval = 80,
+    nextInterval = 1000 / 24,
+    traffic = 0,
     bytes = 0,
     active,
     parameterData,
@@ -93,16 +96,37 @@ export function createStateRecorder({
   }
   function store(info, driver, result, method) {
     if (!result || !Number.isFinite(result.bytes) || result.bytes < 0 || result.bytes > 8 * MB) return;
+    if (samples.has(info.serial)) forget(info.serial);
     const item = { ...result, driver, method, viewport: info.viewport };
+    if (method === 'cocos' || method === 'three') {
+      try {
+        const projection = captureProjection(method, item.state, getScene?.()?.three);
+        if (
+          projection &&
+          Number.isFinite(projection.bytes) &&
+          projection.bytes > 0 &&
+          projection.bytes <= 32768
+        ) {
+          item.projection = projection;
+          item.bytes += projection.bytes;
+        }
+      } catch {
+        /* A miniature is optional. Don't discard the scene state. */
+      }
+    }
     samples.set(info.serial, item);
     (info.stop ? pauses : dormant).set(info.serial, true);
     info.localState = method;
+    if (item.approximate) info.approximate = true;
     bytes += item.bytes;
     const dropped = [];
     while (bytes > 64 * MB || samples.size > 4100) {
-      const first = (dormant.size ? dormant : pauses).keys().next().value;
-      forget(first);
-      dropped.push(first);
+      const victims =
+        dormant.size > 1 || !pauses.size ? retirementBatch(dormant.keys()) : [pauses.keys().next().value];
+      for (const id of victims) {
+        forget(id);
+        dropped.push(id);
+      }
     }
     if (dropped.length) send('stateEvicted', { ids: dropped });
   }
@@ -137,10 +161,44 @@ export function createStateRecorder({
       scene?.resetHistoryPicker();
       if (item.driver.show(item.state)) return item.method;
     } catch {
-      // Destroyed nodes and changed renderer topology require input replay.
+      // Let the host seek another local sample. Browsing never runs the trace.
     }
     leave();
     return null;
+  }
+  // Render a small, independent view from previously captured data. No game
+  // ticks, pause, state swap, framebuffer sampling or live-canvas copy here.
+  async function preview({ requestId, serial }) {
+    const item = samples.get(serial);
+    let bitmap,
+      diagram = false;
+    if (item) {
+      const { width, height } = item.viewport;
+      const scale = Math.min(1, 192 / width, 232 / height);
+      const w = Math.max(1, Math.round(width * scale)),
+        h = Math.max(1, Math.round(height * scale));
+      try {
+        if (item.projection) {
+          diagram = true;
+          bitmap = await previewProjection(item.projection, w, h);
+        } else if (item.driver.preview) {
+          bitmap = await item.driver.preview(item.state, w, h, clock.paused);
+          diagram = item.driver !== flat;
+        }
+      } catch {
+        /* Use an object diagram when thumbnail rendering is unavailable. */
+      }
+    }
+    try {
+      if (bitmap && samples.get(serial) === item) {
+        send('statePreview', { requestId, serial, bitmap, diagram }, [bitmap]);
+        return;
+      }
+    } catch {
+      /* e.g. non-transferable images */
+    }
+    bitmap?.close();
+    send('statePreview', { requestId, serial });
   }
   function command(p) {
     const { requestId, serial: id, action } = p;
@@ -244,7 +302,10 @@ export function createStateRecorder({
     capture.lastMethod = info.localState;
     input = false;
     cost = cost * 0.75 + (now() - started) * 0.25;
-    nextInterval = Math.max(80, Math.min(500, Math.ceil(cost * 20)));
+    // A first scene snapshot is often much larger than the later sparse
+    // updates. Limit its influence on the following recording cadence.
+    traffic = traffic * 0.75 + Math.min(128 * 1024, samples.get(info.serial)?.bytes || 0) * 0.25;
+    nextInterval = info.localState ? sampleInterval(cost, traffic) : Math.max(80, sampleInterval(cost, 0));
     info.stateBytes = bytes;
     info.sampleCost = cost;
     if (!info.localState && !info.trace && !info.canRestore && !info.unavailable) return;
@@ -260,9 +321,13 @@ export function createStateRecorder({
   document.addEventListener('DOMContentLoaded', () => capture(), { once: true });
   return {
     command,
+    preview,
     leave,
     release,
-    rebuild: cachePresentation,
+    rebuild(info) {
+      if (info) return cachePresentation(info);
+      return { rebuilt: Array.from(samples, ([id, item]) => [id, item.method]), stateBytes: bytes };
+    },
     paramsChanged() {
       paramsDirty = true;
     },

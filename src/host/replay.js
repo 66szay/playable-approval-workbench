@@ -209,6 +209,17 @@ export function createReplay({ bridge, drop, adopt, receive }) {
               throw Error('重演结果与所选录制帧不一致');
             checkSize();
             result = { serial: p.serial, generation: p.generation, metrics: p.metrics };
+            if (!inspectOnly && Array.isArray(p.rebuilt)) {
+              result.rebuilt = p.rebuilt
+                .slice(0, 4100)
+                .filter(
+                  (r) =>
+                    Array.isArray(r) &&
+                    Number.isSafeInteger(r[0]) &&
+                    ['cocos', '2d', 'three', 'webgl', 'native'].includes(r[1]),
+                );
+              result.stateBytes = p.stateBytes;
+            }
             if (inspectOnly) {
               result.display = !!frame.stateOnly;
               cleanup();

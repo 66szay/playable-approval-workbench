@@ -1,3 +1,6 @@
+import { nearestState } from './track.js';
+import { retirementBatch } from '../runtime/state-budget.js';
+
 // Store compressed frames only for this preview. The journal keeps individual
 // annotated images separately and never serializes the entire recording.
 export function createHistory({
@@ -37,8 +40,17 @@ export function createHistory({
       (frame.stateOnly && frame.stop ? indexedStops : indexed).add(frame);
       while (indexBytes > maxIndexBytes && (indexed.size || indexedStops.size)) {
         const oldest = (indexed.size ? indexed : indexedStops).values().next().value;
-        releaseIndex(oldest);
-        oldest.indexEvicted = true;
+        if (frame.stateOnly && indexed.size >= 8) {
+          const serials = new Set(retirementBatch(Array.from(indexed, (f) => f.serial)));
+          for (const f of indexed)
+            if (serials.has(f.serial)) {
+              releaseIndex(f);
+              f.indexEvicted = true;
+            }
+        } else {
+          releaseIndex(oldest);
+          oldest.indexEvicted = true;
+        }
       }
     }
     frames.push(frame);
@@ -49,9 +61,10 @@ export function createHistory({
       if (frames.length > 4096) {
         let keep = 1;
         let removed = 0;
+        const firstLocal = frames.find((f) => f.localState);
         for (let i = 1; i < frames.length; i++) {
           const f = frames[i];
-          if (i < 3072 && !f.stop && !f.pin && !f.note && i % 2 === 1) {
+          if (i < 3072 && f !== firstLocal && !f.stop && !f.pin && !f.note && i % 2 === 1) {
             release(f);
             dropped.push(f.serial);
             removed++;
@@ -77,15 +90,7 @@ export function createHistory({
   }
   // The slider follows elapsed game time even at a variable capture rate.
   function nearest(ms) {
-    if (!frames.length) return null;
-    let lo = 0,
-      hi = frames.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (frames[mid].ms < ms) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo && ms - frames[lo - 1].ms < frames[lo].ms - ms ? frames[lo - 1] : frames[lo];
+    return nearestState(frames, ms) ?? null;
   }
   function clear() {
     dropped.length = 0;

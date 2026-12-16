@@ -13,7 +13,8 @@ import { installReviewParams } from '../parameters/runtime.js';
   if (typeof session !== 'string' || parent === window) return;
   document.currentScript?.remove();
   const channel = 'playable-review-v1';
-  const send = (type, payload = {}) => parent.postMessage({ channel, session, type, payload }, '*');
+  const send = (type, payload = {}, transfer = []) =>
+    parent.postMessage({ channel, session, type, payload }, '*', transfer);
   bindPauseKey(() => send('pauseShortcut'));
   const params = installReviewParams({}, () => {
     recorder.paramsChanged?.();
@@ -60,7 +61,9 @@ import { installReviewParams } from '../parameters/runtime.js';
   });
   replay.connect(clock);
   const started = replay.start;
+  const scene = { kind: 'cocos', suspendCamera() {}, resetHistoryPicker() {} };
   const recorder = createRecorder({
+    getScene: () => (window.cc?.director?.getScene?.() ? scene : null),
     now,
     params,
     clock,
@@ -70,7 +73,7 @@ import { installReviewParams } from '../parameters/runtime.js';
     read: () => ({ frame, elapsedMs: Math.max(0, Math.round(clock.gameTime() - started)) }),
   });
   window.reviewCocos = {
-    ready: () => !!heldDirector,
+    ready: () => !!window.cc?.director?.getScene?.(),
     redraw() {
       if (heldDirector?.isPaused()) heldDirector.tick(0);
     },
@@ -85,6 +88,7 @@ import { installReviewParams } from '../parameters/runtime.js';
       const p = m.payload || {};
       try {
         if (m.type === 'stateView') recorder.command(p);
+        else if (m.type === 'statePreview') await recorder.preview(p);
         else if (m.type === 'recording') recorder.set(p);
         else if (m.type === 'replayPlan') recorder.replayPlan(p);
         else if (m.type === 'replayCommit') {

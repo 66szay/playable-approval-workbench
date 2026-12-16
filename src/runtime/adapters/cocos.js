@@ -1,6 +1,7 @@
 // Cocos Creator 3.x. Inject before the game starts and attach after its first scene is live.
 import { replayingDirector } from './cocos-replay.js';
 import { drawPausedScene } from './cocos-history.js';
+import { historyDetails } from '../full/history-query.js';
 
 (() => {
   'use strict';
@@ -54,20 +55,24 @@ import { drawPausedScene } from './cocos-history.js';
     return parts.reverse().join('/');
   }
 
-  function describe(node) {
-    const attached = componentsOf(node);
-    const components = attached.map(className);
-    const scripts = attached
-      .filter((component) => {
-        const type = component.constructor,
-          name = className(component);
-        const id = window.cc.js?._getClassId?.(type) || type.prototype.__cid__ || '';
-        return (
-          /^(?:[0-9a-f]{5}[\w+/]{18}|[a-f\d-]{36})$/i.test(id) ||
-          !/^(?:cc|cclegacy|sp|dragonBones|gfx|physics|builtin)\./.test(name)
-        );
-      })
-      .map(className);
+  const classes = new WeakMap();
+  function classInfo(component) {
+    const type = component.constructor;
+    let info = classes.get(type);
+    if (info) return info;
+    const name = className(component);
+    const id = window.cc.js?._getClassId?.(type) || type.prototype.__cid__ || '';
+    const script =
+      /^(?:[0-9a-f]{5}[\w+/]{18}|[a-f\d-]{36})$/i.test(id) ||
+      !/^(?:cc|cclegacy|sp|dragonBones|gfx|physics|builtin)\./.test(name);
+    classes.set(type, (info = { name, script }));
+    return info;
+  }
+
+  function describe(node, path = pathOf(node)) {
+    const attached = componentsOf(node).map(classInfo);
+    const components = attached.map((item) => item.name);
+    const scripts = attached.filter((item) => item.script).map((item) => item.name);
     let kind = 'node';
     if (node === indexedScene) kind = 'scene';
     else if (components.includes('cc.Camera')) kind = 'camera';
@@ -78,12 +83,34 @@ import { drawPausedScene } from './cocos-history.js';
       parentId: node.parent?.uuid ?? null,
       name: node.name,
       scripts,
-      path: pathOf(node),
+      path,
       components,
       kind,
       active: node.activeInHierarchy,
       ...visibilityOf(node),
     };
+  }
+
+  // Snapshot the names of components and parents when recording. Unchanged
+  // labels can be shared, but never borrow a renamed live object on seek.
+  function historyLabel(node, parent, old) {
+    const attached = componentsOf(node);
+    if (
+      old &&
+      old.parent === parent &&
+      old.data.name === node.name &&
+      old.data.id === node.uuid &&
+      old.data.components.length === attached.length
+    ) {
+      let i = 0;
+      while (i < attached.length && classInfo(attached[i]).name === old.data.components[i]) ++i;
+      if (i === attached.length) return old;
+    }
+    const data = describe(node, parent ? parent.data.path + '/' + node.name : node.name);
+    if (!parent) data.kind = 'scene';
+    Object.freeze(data.components);
+    Object.freeze(data.scripts);
+    return { parent, data: Object.freeze(data) };
   }
 
   function visibilityOf(node) {
@@ -108,7 +135,7 @@ import { drawPausedScene } from './cocos-history.js';
 
   function nodes() {
     indexScene();
-    return Array.from(byId.values(), describe);
+    return Array.from(byId.values(), (node) => describe(node));
   }
 
   function viewInfo() {
@@ -261,11 +288,11 @@ import { drawPausedScene } from './cocos-history.js';
     return n && view ? { name: n.name, bounds: nodeBox(n, view) } : null;
   }
 
-  function inspectNode(n, view) {
+  function inspectNode(n, view, label = describe(n)) {
     const camera = n.getComponent('cc.Camera');
     const key = camera?.projection === 0 ? 'orthoHeight' : 'fov';
     return {
-      ...describe(n),
+      ...label,
       position: vec(n.position),
       rotation: vec(n.eulerAngles),
       scale: vec(n.scale),
@@ -444,7 +471,7 @@ import { drawPausedScene } from './cocos-history.js';
   function createHistoryPicker(rows) {
     const scene = currentScene(),
       entries = new Map(),
-      names = new Map();
+      labels = new Map();
     const valid = () => paused && !world?.observer && scene === currentScene() && ready();
     if (valid()) {
       // A local presentation only knows sampled nodes. In particular, newly
@@ -453,8 +480,8 @@ import { drawPausedScene } from './cocos-history.js';
         for (const row of rows) {
           const node = row.node.deref();
           if (!node?.isValid || !node.activeInHierarchy) continue;
-          entries.set(node.uuid, node);
-          names.set(node, row.name);
+          entries.set(row.label.data.id, node);
+          labels.set(row.label.data.id, row.label.data);
         }
       } else walk(scene, (node) => entries.set(node.uuid, node));
     }
@@ -462,24 +489,30 @@ import { drawPausedScene } from './cocos-history.js';
       view: valid() && viewInfo(),
       active: Array.from(entries.values()).filter((n) => n.activeInHierarchy),
     };
-    function labels(node, item) {
-      if (node === scene) item.kind = 'scene';
-      if (rows) {
-        const path = [];
-        for (let n = node; n; n = n.parent) path.push(names.get(n) ?? n.name);
-        item.name = path[0];
-        item.path = path.reverse().join('/');
+    function labelFor(node, id) {
+      if (!labels.has(id)) {
+        const label = describe(node);
+        if (node === scene) label.kind = 'scene';
+        labels.set(id, label);
       }
-      return item;
+      return labels.get(id);
     }
-    function inspect(id) {
-      const node = entries.get(id);
-      if (!valid() || !node?.isValid) return null;
-      return labels(node, { ...inspectNode(node, history.view), worldPosition: vec(node.worldPosition) });
-    }
-    const query = (x, y) => (valid() && history.view ? inspect(pick(x, y, history)) : null);
-    query.inspect = inspect;
-    query.nodes = () => (valid() ? Array.from(entries.values(), (n) => labels(n, describe(n))) : []);
+    const details = historyDetails(
+      (id) => {
+        const node = entries.get(id);
+        if (!node?.isValid) return null;
+        return {
+          ...inspectNode(node, history.view, labelFor(node, id)),
+          worldPosition: vec(node.worldPosition),
+        };
+      },
+      (x, y) => pick(x, y, history),
+    );
+    let list;
+    const query = (x, y) => (valid() && history.view ? details.pick(x, y) : null);
+    query.inspect = (id) => (valid() && entries.get(id)?.isValid ? details.inspect(id) : null);
+    query.nodes = () =>
+      valid() ? (list ||= Object.freeze(Array.from(entries, ([id, node]) => labelFor(node, id)))) : [];
     return query;
   }
 
@@ -549,6 +582,7 @@ import { drawPausedScene } from './cocos-history.js';
     transform,
     pick,
     createHistoryPicker,
+    historyLabel,
     drawCalls,
     attach,
     redraw,

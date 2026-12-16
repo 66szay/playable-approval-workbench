@@ -1,8 +1,10 @@
 import { $, element } from '../ui/dom.js';
 import { timecode } from './history.js';
 import { createMarkers, isKey, keyframes, reason } from './markers.js';
+import { createStatePreviews } from './previews.js';
 
-export function createKeyframes(select) {
+export function createKeyframes(select, request) {
+  const previews = createStatePreviews(request);
   const strip = $('timeline-keys');
   const pin = $('timeline-pin');
   const cards = new Map();
@@ -14,7 +16,9 @@ export function createKeyframes(select) {
     caption = element('span'),
     tip = element('small', '', '点击后按 Shift + ← / → 逐个查看关键帧');
   img.alt = '录制帧预览';
-  popup.append(img, caption, tip);
+  const canvas = element('canvas');
+  canvas.hidden = true;
+  popup.append(img, canvas, caption, tip);
   document.body.append(popup);
   const markers = createMarkers($('timeline-ticks'), { select, show, hide });
   let preview, url, selected, first;
@@ -23,6 +27,7 @@ export function createKeyframes(select) {
     popup.hidden = true;
     if (url) URL.revokeObjectURL(url);
     img.removeAttribute('src');
+    previews.show(canvas, null);
     delete popup.dataset.serial;
     url = preview = null;
   }
@@ -32,6 +37,7 @@ export function createKeyframes(select) {
       hide();
       preview = frame;
       img.hidden = !frame.blob;
+      if (frame.stateOnly) previews.show(canvas, frame);
       if (frame.blob) {
         url = URL.createObjectURL(frame.blob);
         img.src = url;
@@ -52,10 +58,17 @@ export function createKeyframes(select) {
     const label = (kind ? kind + ' · ' : '') + timecode(frame.ms) + ' · #' + frame.serial + cluster;
     if (caption.textContent !== label) caption.textContent = label;
     popup.dataset.kind = kind;
-    const w = popup.offsetWidth;
-    popup.style.left = Math.max(6, Math.min(x - w / 2, innerWidth - w - 6)) + 'px';
-    popup.style.top = Math.max(6, top - popup.offsetHeight - 8) + 'px';
+    anchor = { x, top };
+    position();
   }
+  let anchor;
+  function position() {
+    if (!anchor || popup.hidden) return;
+    popup.style.left =
+      Math.max(6, Math.min(anchor.x - popup.offsetWidth / 2, innerWidth - popup.offsetWidth - 6)) + 'px';
+    popup.style.top = Math.max(6, anchor.top - popup.offsetHeight - 8) + 'px';
+  }
+  new ResizeObserver(position).observe(popup);
   function make(frame) {
     const button = element('button', 'tl-key');
     button.type = 'button';
@@ -69,6 +82,11 @@ export function createKeyframes(select) {
     }
     thumbnail.alt = '';
     thumbnail.draggable = false;
+    const mini = frame.stateOnly ? element('canvas') : null;
+    if (mini) {
+      button.append(mini);
+      previews.show(mini, frame);
+    }
     const text = element('span'),
       kind = element('b');
     text.setAttribute('aria-hidden', 'true');
@@ -106,6 +124,7 @@ export function createKeyframes(select) {
   // Only thumbnails own long-lived object URLs. Release them on eviction and
   // reuse the same buttons while recording so keyboard focus and hover survive.
   function render(frames) {
+    if (!frames.length) previews.reset();
     first = frames[0];
     const visible = keyframes(frames).slice(-2);
     if (preview && !frames.includes(preview)) hide();

@@ -136,6 +136,7 @@ function watch(gl, skip) {
     captured = 0;
   let resources = 0,
     historical = null;
+  let previewGeometry, previewRevision;
   function wrap(method, after) {
     const base = gl[method];
     if (!base) return;
@@ -392,6 +393,39 @@ function watch(gl, skip) {
           for (const data of item.values.values()) bytes += 128 + (data.args.at(-1)?.length || 0) * 8;
         }
         return { state: { list: draws.slice(), resources, mask }, bytes };
+      },
+      preview(state, width, height, paused) {
+        if (state.resources !== resources || !state.list.length) return;
+        // Only consult geometry while paused. During play use the recorded
+        // projection and model origin without synchronising with the GPU.
+        if (paused && previewRevision !== resources) {
+          previewGeometry = positionData(gl, program, buffers);
+          previewRevision = resources;
+        }
+        const surface = new OffscreenCanvas(width, height),
+          ctx = surface.getContext('2d');
+        ctx.fillStyle = '#253448';
+        ctx.fillRect(0, 0, width, height);
+        const rect = { left: 0, top: 0, width, height },
+          identity = new DOMMatrix();
+        let count = 0;
+        for (const draw of state.list) {
+          const matrix = modelView(draw.values);
+          const projection = new DOMMatrix(draw.values.get(key).args[2]);
+          const shape = previewRevision === resources && previewGeometry?.(draw);
+          const b = shape && outline({ geometry: shape, modelView: matrix, projection }, rect, identity);
+          ctx.fillStyle = ['#6ebaba', '#ecb573', '#8caad4', '#ba90be'][count % 4];
+          if (b) ctx.fillRect(b.x, b.y, b.w, b.h);
+          else {
+            const p = projection.multiply(matrix).transformPoint({ x: 0, y: 0, z: 0 });
+            if (p.w <= 0 || Math.abs(p.x) > p.w || Math.abs(p.y) > p.w) continue;
+            ctx.beginPath();
+            ctx.arc(((p.x / p.w + 1) * width) / 2, ((1 - p.y / p.w) * height) / 2, 4, 0, 2 * Math.PI);
+            ctx.fill();
+          }
+          count++;
+        }
+        if (count) return surface.transferToImageBitmap();
       },
       show(state) {
         if (state.resources !== resources || state.mask !== mask) return false;

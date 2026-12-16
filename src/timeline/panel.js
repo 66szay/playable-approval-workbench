@@ -4,13 +4,13 @@ import { createScreen } from './screen.js';
 import { bindPauseKey } from '../runtime/pause-key.js';
 import { createKeyframes } from './keyframes.js';
 import { createStateView } from './state-view.js';
+import { createPresentationTrack, nearestState } from './track.js';
 
 export function createTimeline({
   post,
   request,
   replay,
   createInspector,
-  inspectFrame,
   onReset,
   pause,
   beforeMove,
@@ -24,11 +24,31 @@ export function createTimeline({
 }) {
   const history = createHistory(),
     { frames } = history;
+  const track = createPresentationTrack(frames);
   const screen = createScreen();
   const view = createStateView({
     request,
     post,
-    inspectFrame,
+    missed(frame) {
+      if (cursor !== frame) return false;
+      track.reject(frame);
+      keys.render(track.points);
+      renderMarks();
+      if (!track.available) {
+        stop();
+        return false;
+      }
+      // Bound retries when a whole scene has been discarded, e.g. a resize.
+      // Try the latest sample once instead of iterating through 4096 misses.
+      const replacement =
+        ++attempts <= 2 ? track.resolve(frame) : attempts === 3 ? track.points.at(-1) : null;
+      if (!replacement || replacement === frame) {
+        stop();
+        return false;
+      }
+      snapped = true;
+      return move(replacement);
+    },
     changed: () => {
       render();
       if (playing) schedule();
@@ -41,7 +61,7 @@ export function createTimeline({
     play = $('timeline-play'),
     rate = $('timeline-rate');
   const marks = $('timeline-marks');
-  const keys = createKeyframes(select);
+  const keys = createKeyframes(select, request);
   const record = $('timeline-record');
   const restore = $('timeline-restore');
   const rewindStatus = $('timeline-restore-status');
@@ -52,6 +72,9 @@ export function createTimeline({
     generation = 0,
     session = 0;
   let cursor = null,
+    snapped = false,
+    attempts = 0,
+    dragging = false,
     paused = false,
     enabled = true,
     failed = false;
@@ -61,11 +84,12 @@ export function createTimeline({
     timer = 0,
     pending = false,
     markerKey = '';
-  const latest = () => frames.at(-1);
+  const latest = () => track.points.at(-1);
   const current = () => cursor || latest();
+  const nearest = (ms) => nearestState(track.points, ms);
 
   function renderMarks() {
-    keys.markers.render(frames);
+    keys.markers.render(track.points);
     const marked = frames.filter((f) => f.stop || f.note || f.pin);
     const key = marked.map((f) => f.serial + (f.note ? '*' : f.pin ? '+' : '')).join(',');
     if (markerKey !== key) {
@@ -82,7 +106,7 @@ export function createTimeline({
 
   function render() {
     const frame = current(),
-      first = frames[0],
+      first = track.points[0],
       last = latest();
     const from = first?.ms || 0,
       to = last?.ms || 0,
@@ -128,10 +152,10 @@ export function createTimeline({
         ? cursor.unavailable || '调整前或尚未完成加载的画面仅供回看。'
         : '恢复游戏并保持暂停。后续时间点会被清除，批注和待确认建议会保留。自动重演期间可取消。';
     }
-    play.disabled = !frame;
+    play.disabled = !frame || !track.available;
     const label = playing ? '暂停回放' : '回放';
     play.setAttribute('aria-label', label);
-    play.title = label + (cursor ? ' · P' : '');
+    play.title = !track.available && frame ? '等待可重绘的缓存状态' : label + (cursor ? ' · P' : '');
     play.lastElementChild.textContent = playing ? '暂停' : '回放';
     play.querySelector('path').setAttribute('d', playing ? 'M3 2h4v12H3zM10 2h4v12h-4z' : 'M3 1v14l11-7z');
     const status = failed
@@ -178,10 +202,14 @@ export function createTimeline({
           cocos: 'Cocos 状态',
           three: 'Three.js 状态',
           webgl: 'WebGL 状态',
-          replay: '兼容重演',
           unavailable: '无法重绘',
         };
-        $('timeline-frame').textContent = labels[view.method] || '状态 #' + cursor.serial;
+        const method = labels[view.method] || '状态 #' + cursor.serial;
+        $('timeline-frame').textContent =
+          (snapped ? '就近 · ' : '') + method + (frame.approximate ? ' · 局部简化' : '');
+        if (snapped)
+          $('timeline-frame').title =
+            '已定位到最近的可用状态 · ' + timecode(cursor.ms) + ' · #' + cursor.serial;
       }
     }
     record.setAttribute('aria-pressed', String(enabled));
@@ -198,11 +226,13 @@ export function createTimeline({
         .filter(Boolean)
         .join(' · ');
     }
-    if (cursor?.stateOnly && paused && !restoring) view.show(cursor);
+    if (cursor?.stateOnly && (paused || !track.usable(cursor)) && !restoring)
+      view.show(cursor, track.usable(cursor));
     else if (!cursor || restoring) view.leave();
     inspection?.display(
       cursor,
       !!cursor && paused && !restoring && (!cursor.stateOnly || view.ready(cursor)),
+      dragging || playing,
     );
   }
 
@@ -226,9 +256,13 @@ export function createTimeline({
     render();
     return true;
   }
-  function select(frame) {
+  function select(frame, requestedMs = frame?.ms) {
     if (!frame || busy()) return;
     stop();
+    attempts = 0;
+    const target = track.usable(frame) ? frame : nearest(requestedMs);
+    snapped = frame !== target;
+    frame = target;
     if (frame !== cursor) beforeMove();
     move(frame);
   }
@@ -239,6 +273,12 @@ export function createTimeline({
       closeBrush();
     }
     cursor = null;
+    snapped = dragging = false;
+    if (track.rejected) {
+      track.rebuild(true);
+      keys.render(track.points);
+      renderMarks();
+    }
     screen.hide();
     render();
     sync();
@@ -247,7 +287,8 @@ export function createTimeline({
   function schedule() {
     clearTimeout(timer);
     if (cursor?.stateOnly && !view.ready(cursor) && view.method !== 'unavailable') return;
-    const next = frames[frames.indexOf(cursor) + 1];
+    const points = track.points;
+    const next = points[points.indexOf(cursor) + 1];
     if (!next || !playing) {
       stop();
       render();
@@ -261,7 +302,9 @@ export function createTimeline({
       ? Math.max(0, (next.ms - elapsed()) / speed)
       : Math.max(16, Math.min(500, next.ms - cursor.ms)) / speed;
     timer = setTimeout(() => {
-      const due = cursor?.stateOnly ? history.nearest(elapsed()) : next;
+      const due = cursor?.stateOnly ? nearest(elapsed()) : next;
+      attempts = 0;
+      snapped = false;
       if (move(due?.serial > next.serial ? due : next)) schedule();
       else freeze();
     }, delay);
@@ -273,8 +316,9 @@ export function createTimeline({
     }
   }
   function step(by) {
-    const i = frames.indexOf(current());
-    select(frames[Math.max(0, Math.min(frames.length - 1, i + by))]);
+    const points = track.points;
+    const i = points.indexOf(current());
+    select(points[Math.max(0, Math.min(points.length - 1, i + by))]);
   }
   function jump(row) {
     const target = row.recordedFrame
@@ -291,7 +335,7 @@ export function createTimeline({
 
   play.onclick = () => {
     if (playing) return freeze();
-    if (busy() || !frames.length) return;
+    if (busy() || !track.available) return;
     beforeMove();
     if (cursor && inspection) {
       closeBrush();
@@ -299,7 +343,9 @@ export function createTimeline({
       sync();
     }
     playing = true;
-    const start = !cursor || cursor === latest() ? frames[0] : cursor;
+    attempts = 0;
+    snapped = false;
+    const start = !cursor || cursor === latest() || !track.usable(cursor) ? track.points[0] : cursor;
     playStart = performance.now();
     playFrom = start.ms;
     if (move(start)) schedule();
@@ -359,17 +405,22 @@ export function createTimeline({
       history.truncate(frame);
       parameters = frame.params || [];
       if (frame.replay) {
-        if (frame.stateOnly)
+        if (frame.stateOnly) {
+          const rebuilt = new Map(result.rebuilt || []);
           for (const f of frames) {
-            f.localState = null;
+            f.localState = rebuilt.get(f.serial) || null;
             f.replay = f.canRestore = !!f.trace;
           }
+          stateBytes = result.stateBytes || 0;
+        }
         post('releaseFrames', { first: frames[0].serial });
         post('recording', { active: enabled });
       }
       cursor = null;
+      track.rebuild(true);
+      snapped = dragging = false;
       screen.hide();
-      keys.render(frames);
+      keys.render(track.points);
       renderMarks();
       onRestore?.(frame);
       sync();
@@ -391,7 +442,7 @@ export function createTimeline({
     if (!frame || busy()) return;
     select(frame);
     frame.pin = !frame.pin;
-    keys.render(frames);
+    keys.render(track.points);
     keys.markActive(frame);
     renderMarks();
   };
@@ -405,10 +456,21 @@ export function createTimeline({
     select(frames.find((f) => f.serial === Number(marks.value)));
     marks.value = '';
   };
-  seek.oninput = () => select(history.nearest(seek.valueAsNumber));
+  seek.onpointerdown = () => {
+    dragging = true;
+  };
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    render();
+  }
+  window.addEventListener('pointerup', endDrag, true);
+  window.addEventListener('pointercancel', endDrag, true);
+  window.addEventListener('blur', endDrag);
+  seek.oninput = () => select(history.nearest(seek.valueAsNumber), seek.valueAsNumber);
   // Clicking the active endpoint does not fire an input event.
   seek.onclick = () => {
-    if (!cursor || playing) select(history.nearest(seek.valueAsNumber));
+    if (!cursor || playing) select(history.nearest(seek.valueAsNumber), seek.valueAsNumber);
   };
   seek.onkeydown = (event) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
@@ -423,7 +485,7 @@ export function createTimeline({
     // The 11px thumb travels between its centre points, not the edges
     // of the input. Use the same millisecond grid as the native range.
     const ratio = Math.max(0, Math.min(1, (event.clientX - box.x - 5.5) / (box.width - 11)));
-    const frame = history.nearest(Math.round(+seek.min + ratio * (+seek.max - +seek.min)));
+    const frame = nearest(Math.round(+seek.min + ratio * (+seek.max - +seek.min)));
     if (frame) keys.show(frame, event.clientX, box.top);
   };
   seek.onpointerleave = seek.onpointerup = keys.hide;
@@ -493,11 +555,17 @@ export function createTimeline({
           frame.canRestore = false;
           frame.invalidated = true;
         }
+      track.rebuild(true);
+      keys.render(track.points);
+      renderMarks();
       inspection?.invalidate();
       render();
     } else if (type === 'stateEvicted') {
       const gone = new Set(data.ids);
       for (const f of frames) if (gone.has(f.serial)) f.localState = null;
+      track.rebuild();
+      keys.render(track.points);
+      renderMarks();
     } else if (type === 'mode') {
       paused = !!data.paused;
       pending = false;
@@ -537,9 +605,13 @@ export function createTimeline({
       }
       if (!history.add({ ...data, ms: metrics.elapsedMs })) return;
       const ids = history.takeDropped();
+      const firstLocal = !track.available;
+      if (ids.length || start !== frames[0]) track.rebuild();
+      else track.added(frames.at(-1));
       if (ids.length) post('releaseFrames', { ids });
       if (start && start !== frames[0]) post('releaseFrames', { first: frames[0].serial });
-      if (ids.length || start !== frames[0] || data.highlight || data.stop) keys.render(frames);
+      if (ids.length || start !== frames[0] || data.highlight || data.stop || (firstLocal && track.available))
+        keys.render(track.points);
       failed = false;
       renderMarks();
       render();
@@ -549,7 +621,7 @@ export function createTimeline({
     freeze();
     if (cursor) {
       cursor.note = true;
-      keys.render(frames);
+      keys.render(track.points);
       renderMarks();
     }
     return cursor;
@@ -565,8 +637,10 @@ export function createTimeline({
     lock(false);
     stop();
     cursor = null;
+    snapped = dragging = false;
     screen.hide();
     history.clear();
+    track.rebuild(true);
     enabled = true;
     pending = paused = failed = false;
     keys.hide();

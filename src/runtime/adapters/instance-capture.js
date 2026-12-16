@@ -1,6 +1,6 @@
 // Follow instanced WebGL2 draws into the canvas on which the player actually
-// sees them. Only the current frame is retained. Never call an application's
-// draw loop or read GPU buffers while the game is running.
+// sees them. A history sample keeps immutable draws, not colour buffers.
+// Never call an application's draw loop or read the GPU during sampling.
 const MAX_BATCHES = 128;
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_INSTANCES = 10000;
@@ -244,6 +244,11 @@ function observeDraws(gl, images, skip) {
     const record = shaders.get(shader);
     if (record) program(p)[record.type === gl.VERTEX_SHADER ? 'vertex' : 'fragment'] = record;
   });
+  after(gl, 'linkProgram', ([p]) => {
+    const record = program(p);
+    record.revision = (record.revision || 0) + 1;
+    record.reflection = null;
+  });
   after(gl, 'useProgram', ([p]) => {
     current = p && program(p);
   });
@@ -366,6 +371,7 @@ function observeDraws(gl, images, skip) {
       ...state,
       cullFace: state.cull ? state.face : 0,
       shader: current,
+      revision: current.revision,
       values: new Map(current.values),
       attributes,
       indices: indexed ? reference(layout.index) : null,
@@ -381,19 +387,68 @@ function observeDraws(gl, images, skip) {
   after(gl, 'drawElementsInstanced', (args) => draw(true, args));
 }
 
+// Uploaded streaming data is already copy-on-write. A static GPU handle
+// remains usable until the application mutates that exact buffer. Charge
+// every retained upload once per sample, regardless of attribute aliases.
+export function retainInstanceState(image, canvas) {
+  if (
+    !image?.batches.length ||
+    image.batches.length > MAX_BATCHES ||
+    image.total > MAX_INSTANCES ||
+    !canvas.isConnected ||
+    !canvas.width ||
+    !canvas.height
+  )
+    return null;
+  const rect = canvas.getBoundingClientRect();
+  if (!(rect.width > 0 && rect.height > 0)) return null;
+  let bytes = 512;
+  const used = new Set();
+  function count(entry) {
+    if (!entry || used.has(entry)) return;
+    used.add(entry);
+    bytes += 64 + (entry.data?.byteLength || 0);
+  }
+  for (const b of image.batches) {
+    bytes += 384 + b.attributes.size * 160;
+    for (const a of b.attributes.values()) count(a.buffer);
+    count(b.indices);
+    for (const v of b.values.values()) bytes += 96 + (v?.byteLength || 0);
+    if (bytes > 8 * 1024 * 1024) return null;
+  }
+  return {
+    bytes,
+    state: {
+      ...image,
+      batches: image.batches.slice(),
+      layout: {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        sourceWidth: canvas.width,
+        sourceHeight: canvas.height,
+        viewportWidth: globalThis.innerWidth,
+        viewportHeight: globalThis.innerHeight,
+      },
+    },
+  };
+}
+
 // Get static data and program reflection only on pause. Do not bind a VAO, swap
 // programs or mutate a game's element array binding while inspecting.
-function snapshot({ gl, width, height, matrix, batches }) {
+function snapshot({ gl, width, height, matrix, batches, layout }, previous, retained) {
   if (gl.isContextLost() || !width || !height || !batches.length) return null;
-  const read = gl.getParameter(gl.COPY_READ_BUFFER_BINDING);
+  let read;
   const cache = new Map(),
     descriptors = new Map();
   let bytes = 0;
   function data(entry) {
     if (cache.has(entry)) return cache.get(entry);
     if (!entry || entry.stale) throw Error('顶点缓冲区已不可用');
-    let buffer = entry.data;
+    let buffer = entry.data || previous?.get(entry);
     if (!buffer) {
+      if (read === undefined) read = gl.getParameter(gl.COPY_READ_BUFFER_BINDING);
       if (!gl.isBuffer(entry.buffer)) throw Error('顶点缓冲区已被释放');
       gl.bindBuffer(gl.COPY_READ_BUFFER, entry.buffer);
       const size = gl.getBufferParameter(gl.COPY_READ_BUFFER, gl.BUFFER_SIZE);
@@ -403,11 +458,13 @@ function snapshot({ gl, width, height, matrix, batches }) {
     }
     bytes += buffer.byteLength;
     if (bytes > MAX_BYTES) throw Error('顶点缓冲区超出预览范围');
+    if (!entry.data) retained?.set(entry, buffer);
     cache.set(entry, buffer);
     return buffer;
   }
   function reflect(shader) {
     if (descriptors.has(shader)) return descriptors.get(shader);
+    if (shader.reflection) return shader.reflection;
     const p = shader.program;
     if (
       !gl.isProgram(p) ||
@@ -447,6 +504,7 @@ function snapshot({ gl, width, height, matrix, batches }) {
       }
     }
     const info = { attributes, uniforms };
+    shader.reflection = info;
     descriptors.set(shader, info);
     return info;
   }
@@ -470,6 +528,7 @@ function snapshot({ gl, width, height, matrix, batches }) {
       first,
       instances,
     } = batch;
+    if (layout && batch.revision !== shader.revision) throw Error('实例程序已更新');
     const info = reflect(shader);
     const attrs = info.attributes.map(({ name, location }) => {
       const attr = attributes.get(location);
@@ -479,6 +538,7 @@ function snapshot({ gl, width, height, matrix, batches }) {
     });
     const uniforms = info.uniforms.map(({ name, type, key }) => {
       if (values.has(key)) return { name, type, value: values.get(key) };
+      if (layout && shader.values.has(key)) throw Error('缺少历史实例参数');
       const loc = gl.getUniformLocation(shader.program, name);
       if (!loc) throw Error('当前材质参数不可用');
       return { name, type, value: gl.getUniform(shader.program, loc) };
@@ -504,9 +564,9 @@ function snapshot({ gl, width, height, matrix, batches }) {
     };
   }
   try {
-    return { width, height, matrix, batches: batches.map(materialize) };
+    return { width, height, matrix, layout, batches: batches.map(materialize) };
   } finally {
-    gl.bindBuffer(gl.COPY_READ_BUFFER, read);
+    if (read !== undefined) gl.bindBuffer(gl.COPY_READ_BUFFER, read);
   }
 }
 
@@ -542,10 +602,11 @@ export function observeInstances(skip = () => false) {
     if (!canvas) return null;
     return {
       canvas,
-      snapshot() {
-        const image = images.get(canvas);
+      capture: () => retainInstanceState(images.get(canvas), canvas),
+      snapshot(state, previous, retained) {
+        const image = state || images.get(canvas);
         if (!image) return null;
-        return snapshot(image);
+        return snapshot(image, previous, retained);
       },
     };
   };

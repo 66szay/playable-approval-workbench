@@ -248,8 +248,12 @@ body:not([data-replay]) #timeline-stats {
   box-shadow: 0 6px 22px #0005;
   z-index: 25;
 }
-#timeline-hint img {
+#timeline-hint img, #timeline-hint canvas {
   border-radius: 4px;
+}
+#timeline-hint canvas { max-width:min(192px,75vw);max-height:min(232px,40vh); }
+#timeline-hint:has(canvas[data-kind="对象示意"]:not([hidden])) span::before {
+  content:"对象示意 · ";color:var(--muted);
 }
 #timeline-hint span {
   color: var(--mark);
@@ -461,6 +465,11 @@ body[data-replay] #viewport-preview {
   pointer-events: none;
   opacity: 0;
 }
+/* Hold the previous presentation until the new local state has been drawn,
+   including the first seek while the sandbox acknowledges the pause. */
+body[data-state-timeline]:not(:has(#timeline-screen[data-method="unavailable"])) #viewport-preview {
+  opacity: 1;
+}
 body[data-state-view] #viewport-preview {
   opacity: 1;
   width: var(--history-width) !important;
@@ -472,12 +481,10 @@ body[data-state-view] #frame-wrap {
   overflow: visible;
 }
 body[data-state-view] #frame-wrap > :not(iframe),
-body[data-state-view="remote"] #game-frame,
 body[data-state-view] #viewport-handles, body[data-state-view] .pick-preview:not(#timeline-screen *) {
   visibility: hidden;
 }
-body[data-state-view] #frame-wrap iframe[inert],
-body[data-state-view="remote"] #replay-candidate {
+body[data-state-view] #frame-wrap iframe[inert] {
   opacity: 1 !important;
 }
 #timeline-screen[data-wait]:not([data-wait=""])::after {
@@ -487,11 +494,14 @@ body[data-state-view="remote"] #replay-candidate {
   color:var(--text); border-radius:7px; font-size:12px; pointer-events:none;
 }
 #timeline-keys.state-keys {padding-right:0;}
-#timeline button.state-key {width:82px;max-height:54px;border-left:3px solid var(--mark);}
+#timeline button.state-key {width:106px;max-height:68px;border-left:3px solid var(--mark);gap:4px;}
+#timeline button.state-key canvas {height:100%;max-width:48%;object-fit:contain;border-radius:3px;}
 #timeline .state-key span {position:static; transform:none; display:grid; text-align:center;}
 #timeline .state-key time {font-size:10px;}
 @container timeline (max-width: 445px) {
-  #timeline button.state-key {width:49px;}
+  #timeline button.state-key {width:55px;}
+  #timeline .state-key:has(canvas:not([hidden])) span {display:none;}
+  #timeline button.state-key canvas {max-width:100%;}
   #timeline .state-key time {font-size:9px;}
 }
 body[data-replay] #timeline-image { cursor: pointer; }

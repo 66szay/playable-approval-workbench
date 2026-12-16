@@ -44,6 +44,8 @@ def cases(args, out):
         yield name, f'verify_{name}.py'
     yield 'instance-camera', 'verify_instance_camera.py', '--out', out / 'instance-camera'
     yield 'history-hierarchy', 'verify_history_hierarchy.py', '--out', out / 'history-hierarchy'
+    yield 'no-replay-scrub', 'verify_no_replay_scrub.py', '--out', out / 'no-replay-scrub'
+    yield 'trace-only', 'verify_trace_only.py', '--out', out / 'trace-only'
     for test in ['state_2d','state_renderers']:
         yield test, 'verify_'+test+'.py', '--out', out / test
     if args.brick:
@@ -55,6 +57,7 @@ def cases(args, out):
             yield f'rv-{name}', f'verify_{name}.py', '--game', args.rv.resolve()
         yield 'replay-cocos', 'verify_cocos_replay.py', '--game', args.rv.resolve(), '--out', out / 'replay-cocos'
         yield 'state-cocos', 'verify_state_cocos.py', '--game', args.rv.resolve(), '--out', out / 'state-cocos'
+        yield 'scrub-cocos', 'verify_no_replay_scrub.py', '--game', args.rv.resolve(), '--out', out / 'scrub-cocos'
     if args.cake:
         yield 'replay-cake', 'verify_cocos_replay.py', '--cake', args.cake.resolve(), '--out', out / 'replay-cake'
     if args.sand:

@@ -21,8 +21,10 @@ export function hitsAt(index, { x, y }) {
     .reverse();
 }
 
+const decoded = new WeakMap();
 function decode(block) {
   if (!block) return;
+  if (decoded.has(block)) return decoded.get(block);
   try {
     const data = JSON.parse(block.text);
     if (Array.isArray(data.nodes)) {
@@ -30,7 +32,11 @@ function decode(block) {
         .slice(0, 64)
         .map((n) => sanitizeFrameNode(n))
         .filter(Boolean);
-      if (nodes.length) return { nodes, partial: !!data.partial };
+      if (nodes.length) {
+        const result = { nodes, partial: !!data.partial };
+        decoded.set(block, result);
+        return result;
+      }
     }
   } catch {
     // Unreadable metadata does not invalidate a recorded image.
@@ -201,13 +207,21 @@ export function createFrameInspector({
     point = index = null;
     layer = 0;
   }
-  function display(next, enabled) {
+  let deferredTree = false;
+  function display(next, enabled, moving = false) {
     if (next && frame === next && !enabled && view.method === 'unavailable') {
       tree.unavailable();
       waitingPick = null;
       status.textContent = hint();
     }
-    if (frame === next && ready === enabled) return;
+    if (frame === next && ready === enabled) {
+      if (ready && deferredTree && !moving) {
+        deferredTree = false;
+        index = decode(frame.objectIndex);
+        tree.load(index);
+      }
+      return;
+    }
     const wasSelected = nodes.length || multi || busy;
     const moved = frame !== next;
     if (moved) waitingPick = null;
@@ -216,7 +230,8 @@ export function createFrameInspector({
     ready = enabled;
     if (!frame) multi = false;
     if (moved || !enabled) tree.reset(next);
-    if (ready) {
+    deferredTree = !!(ready && moving && frame.stateOnly && tree.model?.nodeList.length);
+    if (ready && !deferredTree) {
       index = decode(frame.objectIndex);
       tree.load(index);
     }
@@ -261,9 +276,7 @@ export function createFrameInspector({
         ? '录制时的屏幕范围 · 近似命中' + (index.partial ? ' · 部分对象' : '')
         : source === 'state-hit'
           ? '历史状态重绘 · 按场景点选'
-          : frame.stateOnly
-            ? '兼容重演 · 按场景点选'
-            : '已核对重演画面 · 按场景点选';
+          : '已核对重演画面 · 按场景点选';
     const scope =
       node.kind === 'canvas-draw'
         ? ' · 绘制项'
@@ -290,7 +303,7 @@ export function createFrameInspector({
         if (signal.aborted || current !== frame) return;
         busy = false;
         if (node) hits = [];
-        choose(node, view.method === 'replay' ? 'replayed-hit' : 'state-hit', append, toggle);
+        choose(node, 'state-hit', append, toggle);
       } catch (e) {
         if (signal.aborted) return;
         busy = false;

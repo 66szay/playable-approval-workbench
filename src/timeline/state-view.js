@@ -1,21 +1,22 @@
 import { $ } from '../ui/dom.js';
 
-// One in-flight display request. While dragging the thumb, replace the pending
-// destination instead of making the game render all intermediate positions.
-export function createStateView({ request, post, inspectFrame, changed }) {
+// The state viewer has no way to run the game's input trace. Only the
+// explicit restore action in panel.js may instantiate a replacement game.
+export function createStateView({ request, post, changed, missed }) {
   const screen = $('timeline-screen'),
     image = $('timeline-image');
   let active,
+    ready,
     drawing = false,
     queued,
-    probe,
-    timer,
-    revision = 0,
-    ready,
-    controller;
+    revision = 0;
+  // Hot inspection data is local to this pause. Never share mutable engine
+  // objects, IDs or results with a replacement game after restoring.
+  const details = new Map();
+  let cachedRows = 0;
   function layout() {
-    if (!ready) return;
-    const target = $(probe ? 'replay-candidate' : 'game-frame');
+    if (!active) return;
+    const target = $('game-frame');
     if (!target) return;
     const preview = $('viewport-preview');
     preview.style.setProperty('--history-width', screen.style.width);
@@ -30,68 +31,28 @@ export function createStateView({ request, post, inspectFrame, changed }) {
     );
   }
   new ResizeObserver(layout).observe(screen);
-  function cancel() {
-    clearTimeout(timer);
-    controller?.abort();
-    controller = probe = null;
-    queued = null;
-    ready = null;
+  function reset() {
+    revision++;
+    queued = ready = null;
     delete screen.dataset.rendered;
     delete screen.dataset.method;
-    delete document.body.dataset.stateView;
+    delete screen.dataset.wait;
     delete image.dataset.ready;
-    revision++;
   }
   function leave() {
     if (!active) return;
-    cancel();
+    reset();
     active = null;
+    details.clear();
+    cachedRows = 0;
+    delete document.body.dataset.stateView;
     post('stateView', { action: 'leave' });
   }
-  function complete(frame, method) {
-    if (frame !== active) return;
-    ready = frame;
-    document.body.dataset.stateView = probe ? 'remote' : 'local';
-    screen.dataset.method = method;
-    screen.dataset.rendered = String(frame.serial);
-    image.dataset.ready = 'true';
-    screen.removeAttribute('data-wait');
-    layout();
-    changed();
-  }
-  function error(msg) {
-    delete document.body.dataset.stateView;
-    screen.dataset.wait = msg;
+  function unavailable(reason) {
     screen.dataset.method = 'unavailable';
-    changed();
-  }
-  function replay(frame, token) {
+    screen.dataset.wait = reason || '此时刻没有缓存画面';
     delete document.body.dataset.stateView;
-    if (!frame.trace || !frame.canRestore) {
-      error(frame.unavailable || '此时间点缺少可重绘的状态，请选择相邻标记');
-      return;
-    }
-    screen.dataset.wait = '正在重演该时间点…';
-    // Never spin up a separate game for every pointermove.
-    timer = setTimeout(async () => {
-      if (token !== revision) return;
-      controller = new AbortController();
-      try {
-        const result = await inspectFrame(
-          frame,
-          ({ done, total }) => {
-            if (token === revision && total)
-              screen.dataset.wait = '重演中 · ' + Math.floor((done * 100) / total) + '%';
-          },
-          controller.signal,
-        );
-        if (token !== revision) return;
-        probe = result;
-        complete(frame, 'replay');
-      } catch (e) {
-        if (token === revision) error('该时间点无法重建 · ' + e.message);
-      }
-    }, 75);
+    changed();
   }
   async function draw() {
     if (drawing || !queued) return;
@@ -102,53 +63,77 @@ export function createStateView({ request, post, inspectFrame, changed }) {
     try {
       const result = await request('stateView', { action: 'show', serial: frame.serial });
       if (token !== revision || result.serial !== frame.serial) return;
-      if (result.method) complete(frame, result.method);
-      else replay(frame, token);
+      if (!result.method) {
+        if (!missed(frame)) unavailable('状态已失效，无法在本地重绘');
+        return;
+      }
+      ready = frame;
+      screen.dataset.method = result.method;
+      screen.dataset.rendered = String(frame.serial);
+      image.dataset.ready = 'true';
+      changed();
     } catch (e) {
-      if (token === revision) error('历史状态读取失败 · ' + e.message);
+      if (token === revision) unavailable('历史状态读取失败 · ' + e.message);
     } finally {
       drawing = false;
       if (queued) draw();
     }
   }
-  function show(frame) {
+  function show(frame, usable) {
     if (!frame?.stateOnly) return leave();
     if (active === frame) return;
-    const smooth = !!ready && !probe && frame.localState;
-    cancel();
+    const previous = active;
+    reset();
     active = frame;
-    if (smooth) document.body.dataset.stateView = 'local';
-    screen.dataset.wait = smooth ? '' : '正在重绘…';
+    if (!usable) {
+      if (previous) post('stateView', { action: 'leave' });
+      return unavailable(frame.canRestore ? '此点仅有操作轨迹，可手动回溯' : frame.unavailable);
+    }
+    // Leave the last presentation visible through a burst of inputs. Its
+    // hit regions and details are invalidated immediately, before the next draw.
+    document.body.dataset.stateView = 'local';
+    if (
+      !previous ||
+      previous.viewport.width !== frame.viewport.width ||
+      previous.viewport.height !== frame.viewport.height
+    )
+      layout();
     queued = frame;
     draw();
   }
   function canPick(frame) {
     return ready === frame && screen.dataset.method !== '2d';
   }
-  async function pick(frame, point) {
+  async function query(frame, data) {
     if (!canPick(frame)) throw Error('请等待当前状态重绘');
     const token = revision;
-    const result = probe
-      ? await probe.pick(point)
-      : (await request('stateView', { action: 'pick', serial: frame.serial, ...point })).node;
-    if (token !== revision) throw Error('已切换时间点');
+    const result = await request('stateView', { ...data, serial: frame.serial });
+    if (token !== revision || ready !== frame || result.serial !== frame.serial) throw Error('已切换时间点');
     return result;
   }
   async function nodes(frame, action, ids) {
     if (!canPick(frame)) return [];
-    const token = revision;
-    const list = probe
-      ? await probe.nodes(action, ids)
-      : (await request('stateView', { action, ids, serial: frame.serial })).nodes;
-    if (token !== revision || ready !== frame) return [];
-    return Array.isArray(list) ? list : [];
+    const key = JSON.stringify([frame.serial, action, ids]);
+    if (details.has(key)) return details.get(key);
+    const { nodes } = await query(frame, { action, ids });
+    if (!Array.isArray(nodes)) return [];
+    if (nodes.length && nodes.length <= 4000 && !details.has(key)) {
+      while (details.size >= 24 || cachedRows + nodes.length > 4000) {
+        const oldest = details.keys().next().value;
+        cachedRows -= details.get(oldest).length;
+        details.delete(oldest);
+      }
+      details.set(key, nodes);
+      cachedRows += nodes.length;
+    }
+    return nodes;
   }
   return {
     show,
     leave,
-    pick,
-    nodes,
     canPick,
+    nodes,
+    pick: async (frame, point) => (await query(frame, { action: 'pick', ...point })).node,
     ready: (frame) => frame === ready,
     get method() {
       return screen.dataset.method;

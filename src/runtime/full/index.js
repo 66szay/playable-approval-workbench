@@ -124,6 +124,7 @@ function start() {
       releaseFrames: recorder.release,
       replayPlan: recorder.replayPlan,
       stateView: recorder.command,
+      statePreview: recorder.preview,
       historyPick(p) {
         if (!replay.canInspect(p)) throw Error('该历史画面尚未完成校验');
         if (p.action === 'tree' || p.action === 'inspect') {

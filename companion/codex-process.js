@@ -1,48 +1,9 @@
-import { spawn, spawnSync } from 'node:child_process';
-import { join, delimiter, resolve, isAbsolute } from 'node:path';
-import { existsSync, statSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { check, clip } from './common.js';
-
-export function codexBinary(preference) {
-  const win = process.platform === 'win32';
-  const name = win ? 'codex.exe' : 'codex';
-  const candidates = [];
-  if (preference) {
-    check(isAbsolute(preference), '请提供 Codex 程序的绝对路径');
-    candidates.push(preference);
-  } else {
-    const nodeBinaries = [];
-    for (const folder of (process.env.PATH || '').split(delimiter)) {
-      if (!isAbsolute(folder)) continue;
-      if (win) {
-        const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-        const base = join(
-          folder,
-          'node_modules',
-          '@openai',
-          'codex',
-          'node_modules',
-          '@openai',
-          'codex-win32-' + process.arch,
-          'vendor',
-          arch + '-pc-windows-msvc',
-        );
-        nodeBinaries.push(join(base, 'bin', name), join(base, 'codex', name));
-      }
-      candidates.push(join(folder, name));
-    }
-    // Prefer the CLI executable explicitly on PATH (including Codex Desktop)
-    // over a possibly stale npm shim sharing the same account and config.
-    candidates.push(...nodeBinaries);
-  }
-  const binary = candidates.find((path) => existsSync(path) && statSync(path).isFile());
-  if (!binary)
-    return { error: '未找到 Codex CLI。安装 Codex 并执行 codex login，或通过 --codex 指定可执行文件。' };
-  const info = spawnSync(binary, ['--version'], { windowsHide: true, encoding: 'utf8', timeout: 6000 });
-  if (info.status !== 0 || !info.stdout?.includes('codex')) return { error: '无法读取 Codex CLI 版本' };
-  return { binary: resolve(binary), version: info.stdout.trim() };
-}
+import release from '../src/release-config.json' with { type: 'json' };
+export { codexBinary } from './codex-install.js';
 
 export function codexConnection({ endpoint, token }, managed = true) {
   const env = { ...process.env, WORKBENCH_MCP_TOKEN: token };
@@ -78,21 +39,62 @@ export async function accountModels(rpc) {
   const account = await rpc.request('account/read', { refreshToken: false });
   check(
     !account.requiresOpenaiAuth || account.account,
-    'Codex 尚未登录。请在本机运行 codex login 后重新连接。',
+    '请在本机桌面 Codex 登录，然后点击「连接 Codex」。',
     'LOGIN_REQUIRED',
     401,
   );
-  if (!['chatgpt', 'chatgptAuthTokens'].includes(account.account?.type)) return [];
-  const result = await rpc.request('model/list', { includeHidden: false, limit: 100 });
-  return result.data
-    .filter((m) => !m.hidden && typeof m.id === 'string')
-    .map((m) => ({
-      id: m.id,
-      name: m.displayName || m.id,
-      recommended: !!m.isDefault,
-      effort: m.defaultReasoningEffort,
-      acceptsImages: !m.inputModalities || m.inputModalities.includes('image'),
-    }));
+  // An independent provider owns its model selection. Never replace it with
+  // the ChatGPT catalogue or send an unsupported model on a custom endpoint.
+  const openai = ['chatgpt', 'chatgptAuthTokens', 'apiKey'].includes(account.account?.type);
+  if (!openai) return { models: [] };
+  const config = await rpc
+    .request('config/read', {})
+    .then((r) => ({
+      model: r?.config?.model,
+      provider: r?.config?.model_provider,
+      effort: r?.config?.model_reasoning_effort,
+    }))
+    .catch(() => ({}));
+  if (config.provider && config.provider !== 'openai') return { models: [] };
+  const seen = new Set(),
+    choices = new Map();
+  let cursor;
+  do {
+    const page = await rpc.request('model/list', {
+      includeHidden: false,
+      limit: 100,
+      ...(cursor ? { cursor } : {}),
+    });
+    for (const m of page.data) {
+      if (m.hidden || typeof m.id !== 'string' || !m.id || choices.has(m.id)) continue;
+      const efforts = [
+        ...new Set(
+          (m.supportedReasoningEfforts || [])
+            .map((o) => o?.reasoningEffort)
+            .filter((v) => typeof v === 'string' && v),
+        ),
+      ];
+      const standard =
+        efforts.length && !efforts.includes(m.defaultReasoningEffort) ? efforts[0] : m.defaultReasoningEffort;
+      choices.set(m.id, {
+        id: m.id,
+        name: m.displayName || m.id,
+        recommended: !!m.isDefault,
+        efforts,
+        effort: efforts.includes(config.effort) ? config.effort : standard,
+        acceptsImages: !m.inputModalities || m.inputModalities.includes('image'),
+      });
+    }
+    cursor = page.nextCursor;
+    check(
+      !cursor || (typeof cursor === 'string' && !seen.has(cursor) && seen.size < 50),
+      'Codex 返回了无效的模型分页，请稍后重试。',
+    );
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  const models = [...choices.values()];
+  check(models.length, 'Codex 暂无可用模型，请检查账号或刷新模型列表。');
+  return { models, configured: choices.get(config.model)?.id };
 }
 
 // JSON-RPC over a private stdio pipe. The only endpoint available to the
@@ -171,7 +173,7 @@ export class CodexProcess {
   async initialize() {
     this.start();
     const hello = await this.request('initialize', {
-      clientInfo: { name: 'playable_workbench', title: '试玩审批工作台', version: '2.0.0' },
+      clientInfo: { name: 'playable_workbench', title: '试玩审批工作台', version: release.version },
     });
     this.send({ method: 'initialized' });
     return hello;

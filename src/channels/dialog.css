@@ -1,0 +1,249 @@
+.ch-entry,
+#ch-open,
+#ch-dialog header,
+.ch-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.ch-entry {
+  flex-wrap: wrap;
+}
+#packages-pane #ch-open {
+  font-weight: 650;
+  min-height: 34px;
+}
+#ch-summary {
+  font-size: 11px;
+  color: var(--muted);
+}
+#ch-dialog {
+  color: var(--text);
+  background: var(--surface);
+  color-scheme: inherit;
+  border: 1px solid var(--line);
+  padding: 0;
+  border-radius: 15px;
+  box-shadow: 0 22px 100px #0006;
+  width: min(850px, 96vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#ch-dialog::backdrop {
+  background: #080c16ad;
+}
+#ch-dialog header {
+  padding: 17px 22px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+#ch-dialog h2 {
+  font-size: 18px;
+}
+#ch-dialog p,
+.ch-meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 5px 0 0;
+  white-space: pre-wrap;
+}
+#ch-dialog h3 {
+  font-size: 14px;
+  font-weight: 650;
+}
+#ch-dialog button {
+  flex: none;
+  white-space: nowrap;
+}
+#ch-dialog button.text-button,
+#ch-count,
+#ch-dialog summary {
+  color: var(--accent);
+}
+#ch-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+#ch-form section,
+#ch-activity {
+  min-width: 0;
+  padding: 17px 22px;
+}
+#ch-form section + section {
+  border-left: 1px solid var(--line);
+}
+#ch-dialog .ch-line {
+  min-height: 27px;
+}
+#ch-dialog label {
+  display: block;
+  font-weight: 600;
+  margin: 14px 0 5px;
+  font-size: 12px;
+}
+#ch-form input,
+#ch-form select {
+  min-width: 0;
+  width: 100%;
+  min-height: 35px;
+  padding: 7px 9px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+#ch-form input[type='file'] {
+  margin-top: 7px;
+}
+#ch-form:disabled {
+  opacity: 0.7;
+}
+#ch-preview {
+  padding: 12px;
+  min-height: 62px;
+  max-height: 128px;
+  overflow: auto;
+  display: block;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+#ch-channels {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 13px;
+}
+#ch-channels span {
+  padding: 3px 9px;
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+#ch-dialog details {
+  font-size: 12px;
+  margin-top: 7px;
+}
+#ch-dialog summary {
+  cursor: pointer;
+}
+#ch-links div,
+#ch-errors p {
+  max-height: 155px;
+  overflow: auto;
+  white-space: pre-wrap;
+  margin-top: 5px;
+}
+.ch-auth {
+  margin: 9px 0 4px;
+}
+#ch-dialog .ch-auth label {
+  margin: 0;
+}
+#ch-dialog #ch-health-status {
+  color: var(--success);
+}
+#ch-dialog #ch-health-status[data-error='true'] {
+  color: var(--danger);
+}
+#ch-submit {
+  margin-top: 15px;
+  width: 100%;
+  font-size: 14px;
+  min-height: 39px;
+}
+.ch-status {
+  padding: 12px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--field);
+  font-size: 12px;
+  color: var(--muted);
+}
+#ch-local-warning {
+  padding: 0 22px 12px;
+}
+#ch-dialog #ch-local-warning,
+#ch-dialog #ch-errors summary {
+  color: var(--warning);
+}
+#ch-message[data-error='true'],
+#ch-preview[data-error='true'],
+.ch-job[data-error='true'] .ch-phase {
+  color: var(--danger);
+}
+#ch-activity {
+  border-top: 1px solid var(--line);
+}
+.ch-job {
+  border-top: 1px solid var(--line-muted);
+  padding: 12px 0;
+}
+.ch-job:first-child {
+  margin-top: 10px;
+}
+.ch-job:last-child {
+  padding-bottom: 0;
+}
+.ch-job .ch-line {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.ch-job strong {
+  flex: 1;
+  min-width: 110px;
+}
+.ch-phase {
+  font-weight: 600;
+  color: var(--accent);
+}
+.ch-job[data-finished='true'] .ch-phase {
+  color: var(--success);
+}
+.ch-log {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.75;
+  color: var(--muted);
+  user-select: text;
+}
+#ch-dialog .ch-job button {
+  min-height: 25px;
+  padding: 3px 8px;
+}
+@media (max-width: 690px) {
+  #ch-form {
+    grid-template-columns: 1fr;
+  }
+  #ch-form section + section {
+    border-top: 1px solid var(--line);
+    border-left: none;
+  }
+  #ch-dialog header,
+  #ch-form section,
+  #ch-activity,
+  .ch-status {
+    padding: 14px;
+  }
+  #ch-dialog header p {
+    display: none;
+  }
+}

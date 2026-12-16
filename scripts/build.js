@@ -71,18 +71,26 @@ function render(edition) {
     'ui/layout',
     ...(!full ? ['ui/lite'] : []),
     'packages/panel',
+    'channels/dialog',
     'approval/dialog',
     'approval/history-edits',
     'models/viewer',
     'timeline/panel',
     'storage/exports',
     'knowledge/panel',
+    'projects/shell',
+    'projects/pages',
+    'projects/toolbar',
     'collaboration/panel',
+    'collaboration/desktop',
   ]
     .map((file) => read('src/' + file + '.css'))
     .join('\n');
   const runtimeBase64 = Buffer.from(bundle('runtime/' + edition)).toString('base64');
   const config =
+    'window.reviewVersionTool=' +
+    JSON.stringify(read('scripts/project_versions.py')).replace(/</g, '\\u003c') +
+    ';\n' +
     'window.reviewProjectRunner=' +
     JSON.stringify(read('scripts/kbtools/project_runner.py')).replace(/</g, '\\u003c') +
     ';\n' +

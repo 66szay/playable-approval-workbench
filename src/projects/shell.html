@@ -1,0 +1,51 @@
+<div id="pj-bar" hidden>
+  <button data-pj="center" id="pj-switch" type="button" title="打开工程管理">
+    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    </svg>
+    <span class="pj-identity"><span id="pj-current"></span><span id="pj-base"></span></span><span>⌄</span>
+  </button>
+</div>
+<div id="pj-tools" hidden>
+  <span id="pj-state" role="status"></span>
+  <div id="pj-bar-actions">
+    <button type="button" id="pj-save" data-pj="save" class="accent">保存新版本</button>
+    <details class="pj-cmd" id="pj-export-cmd">
+      <summary>导出 <span>⌄</span></summary>
+      <div id="pj-export-options">
+        <button type="button" data-pj="deliveries">交付清单</button>
+        <button type="button" data-pj="backup">工程备份</button>
+      </div>
+    </details>
+    <details class="pj-cmd">
+      <summary aria-label="工作台工具" title="知识库、配色、更新与使用指南">工具 <span>⌄</span></summary>
+      <div id="pj-tool-options">
+        <button type="button" data-pj="recent">切换工程</button>
+        <button type="button" data-pj="settings">工程设置</button>
+      </div>
+    </details>
+  </div>
+</div>
+<dialog id="pj-dialog" aria-labelledby="pj-title">
+  <div class="pj-frame">
+    <div class="pj-head">
+      <button id="pj-back" type="button" class="pj-icon-btn" aria-label="返回" data-pj="back" hidden>
+        ‹
+      </button>
+      <h2 id="pj-title"></h2>
+      <span id="pj-status"></span>
+      <button id="pj-close" type="button" class="pj-icon-btn" aria-label="关闭工程面板" data-pj="dismiss">
+        ×
+      </button>
+    </div>
+    <nav class="pj-nav" id="pj-nav" aria-label="工程页面" hidden></nav>
+    <div id="pj-page"></div>
+    <div id="pj-message" role="status" hidden></div>
+    <div id="pj-footer" hidden></div>
+  </div>
+</dialog>
+<input type="file" id="pj-folder" webkitdirectory multiple hidden />
+<input type="file" id="pj-files" multiple accept=".html,.htm,.zip" hidden />
+<input type="file" id="pj-archive" accept=".playproj.zip,.zip" hidden />
+<input type="file" id="pj-evidence" accept=".json,application/json" hidden />
+<input type="file" id="pj-repair" hidden />

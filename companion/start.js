@@ -7,7 +7,7 @@ import { codexBinary, codexConnection, CodexProcess, accountModels } from './cod
 import { check } from './common.js';
 
 const help = `
-试玩审批工作台 2.0 · Codex 协同开发
+试玩审批工作台 2.1 · Codex 协同开发
   node companion/start.js [--project <目录>] [--entry <相对 HTML>] [--open]
   node companion/start.js --cli [--project <目录>]
   node companion/start.js --pair [--project <目录>] [--lite]
@@ -84,8 +84,9 @@ async function main() {
     });
     try {
       await rpc.initialize();
-      const models = await accountModels(rpc);
-      const suggested = models.find((m) => m.recommended) || models[0];
+      const { models, configured } = await accountModels(rpc);
+      const suggested =
+        models.find((m) => m.id === configured) || models.find((m) => m.recommended) || models[0];
       if (suggested) args.push('-m', suggested.id);
     } finally {
       await rpc.close();

@@ -2,7 +2,7 @@ import { exportJSON } from '../storage/exports.js';
 import { reviewBrush } from './brush.js';
 import { recordedCapture, recordedNote } from '../timeline/history.js';
 // Keep only author-created annotations for the current file, in memory.
-export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecord }) => {
+export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecord, changed }) => {
   const $ = (id) => document.getElementById(id);
   const note = $('note-text'),
     download = $('export-button'),
@@ -95,6 +95,7 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
     active.records.push(row);
     const session = active;
     onRecord?.(row, session);
+    changed?.();
     const shot = attach(row, active, recorded)
       .catch(() => {})
       .finally(() => {
@@ -176,6 +177,15 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
   sync();
   return {
     annotate,
+    async snapshot(flush) {
+      if (flush) annotate(true);
+      const entry = active;
+      await Promise.allSettled([fingerprint, ...captures]);
+      return entry ? structuredClone({ ...entry, draft: note.value }) : null;
+    },
+    archived(entry) {
+      if (entry && active?.id === entry.id) exported = entry.records.length;
+    },
     close,
     beforeLoad(reload, action = '换包') {
       if (

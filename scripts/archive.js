@@ -13,6 +13,7 @@ function walk(folder) {
   const entries = readdirSync(join(root, folder), { withFileTypes: true });
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     if (entry.name === 'node_modules' || entry.name === '__pycache__' || entry.name.startsWith('.')) continue;
+    if (folder === 'desktop' && ['bin', 'obj'].includes(entry.name)) continue;
     if (folder === 'tests/browser' && entry.isDirectory() && entry.name !== 'fixtures') continue;
     const path = folder + '/' + entry.name;
     if (entry.isDirectory()) walk(path);
@@ -26,13 +27,12 @@ for (const file of [
   'README.md',
   'LICENSE',
   '试玩审批工作台.code-workspace',
-  '启动Codex协同工作台.cmd',
-  '连接终端Codex.cmd',
   'package.json',
   'package-lock.json',
 ])
   add(file);
-for (const folder of ['src', 'vendor', 'scripts', 'examples', 'docs', 'tests', 'companion']) walk(folder);
+for (const folder of ['src', 'vendor', 'scripts', 'examples', 'docs', 'tests', 'companion', 'desktop'])
+  walk(folder);
 for (const file of [
   'playable-workbench.html',
   'playable-workbench-lite.html',
@@ -56,10 +56,11 @@ if (runtime) {
     walk(path);
   }
 }
+const version = JSON.parse(readFileSync(join(root, 'src/release-config.json'), 'utf8')).version;
 const path = join(
   root,
   'artifacts',
-  runtime ? '试玩审批工作台-v2.0.0-Codex协同开发版.zip' : '试玩审批工作台-独立工程.zip',
+  runtime ? '试玩审批工作台-v' + version + '-开发环境.zip' : '试玩审批工作台-独立工程.zip',
 );
 const data = zipSync(files, { level: 6, mtime: new Date(2000, 0, 1) });
 writeFileSync(path, data);

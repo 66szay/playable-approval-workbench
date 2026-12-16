@@ -1,0 +1,66 @@
+<div id="ds-bar" hidden role="region" aria-label="本机协同服务">
+  <button type="button" id="ds-codex" title="打开 Codex 协同开发">
+    <svg class="ui-icon" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
+    Codex 协同
+  </button>
+  <span class="ds-divider"></span>
+  <span id="ds-status" role="status" aria-live="polite">正在启动</span>
+  <button type="button" id="ds-power" disabled>启动服务</button>
+  <button type="button" id="ds-restart" disabled title="重启协同服务，重新识别本机 Codex">
+    <svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>重启
+  </button>
+  <span class="ds-divider"></span>
+  <button type="button" id="ds-root" title="设置开发目录">
+    <svg class="ui-icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></svg>
+    <span id="ds-path">绑定开发目录</span>
+  </button>
+  <span class="ds-space"></span>
+  <span id="ds-version"></span>
+  <select id="ds-model" aria-label="工作台模型" disabled><option>正在检测 Codex</option></select>
+  <button type="button" id="ds-refresh" aria-label="刷新可用模型" title="向本机 Codex 刷新模型列表" disabled>
+    <svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5m5 5a8 8 0 0 1-14 4l-2-3m0 5v-5h5"/></svg>
+  </button>
+  <span class="ds-divider"></span>
+  <button type="button" id="ds-channel" title="打开渠道打包与任务列表">
+    <svg class="ui-icon" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5Zm0 0 9 5 9-5m-9 5v10m-4-17 9 5"/></svg>渠道打包
+  </button>
+  <button type="button" id="ds-settings" title="协同设置" aria-haspopup="dialog">
+    <svg class="ui-icon" viewBox="0 0 24 24"><path d="M3 7h10m4 0h4M3 17h4m4 0h10"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/></svg>设置
+  </button>
+</div>
+<div id="ds-banner" role="alert" hidden></div>
+<dialog id="ds-dialog" aria-labelledby="ds-title">
+  <div class="ds-head">
+    <h2 id="ds-title">协同设置</h2>
+    <button type="button" id="ds-shortcut">创建桌面快捷方式</button>
+    <button type="button" id="ds-edition"></button>
+    <button type="button" id="ds-close" aria-label="关闭协同设置">×</button>
+  </div>
+  <div class="ds-scroll">
+    <div class="ds-info">
+      <div><strong id="ds-server"></strong><span id="ds-address"></span></div>
+      <label><input type="checkbox" id="ds-auto">打开工作台时启动服务</label>
+    </div>
+    <h3>开发与审批</h3>
+    <p>开发目录决定 Codex 的工作范围。每次开启工程写入前都需要你确认。</p>
+    <div id="ds-project-fields"></div>
+    <div class="ds-linked">
+      <button type="button" id="ds-inbox">打开收件目录 ↗</button>
+      <button type="button" id="ds-output">打开候选目录 ↗</button>
+    </div>
+    <h3>Codex 与模型</h3>
+    <p id="ds-runtime"></p>
+    <label id="ds-effort-field" class="ds-field" hidden>
+      <span>推理强度</span><select id="ds-effort" aria-label="当前模型推理强度"></select>
+    </label>
+    <div id="ds-cli-fields"></div>
+    <p id="ds-binary"></p>
+    <p>自动识别优先使用桌面 Codex。模型由当前账号提供，升级桌面版后可重启服务重新识别。</p>
+  </div>
+  <p id="ds-warning" role="alert" hidden></p>
+  <div class="ds-footer">
+    <span id="ds-note"></span>
+    <button type="button" id="ds-cancel">取消</button>
+    <button class="accent" type="button" id="ds-apply" disabled>保存设置</button>
+  </div>
+</dialog>

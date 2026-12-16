@@ -1,6 +1,6 @@
 {
   "name": "playable-approval-workbench",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "试玩审批工作台，离线审阅与 Codex 协同开发",
   "type": "module",
@@ -14,6 +14,9 @@
     "pair": "node companion/start.js --pair",
     "collab": "node companion/start.js --open",
     "build": "node scripts/build.js",
+    "desktop": "npm run build && python -B -X utf8 scripts/desktop.py",
+    "test:desktop-archive": "python -B -X utf8 tests/collaboration/desktop_archive.py",
+    "test:desktop": "npm run build && python -B -X utf8 scripts/desktop.py --qa",
     "watch": "node --watch --watch-path=src --watch-path=scripts --watch-path=examples scripts/build.js",
     "test": "node --test",
     "test:browser": "python tests/browser/run.py",
@@ -21,7 +24,7 @@
     "check": "npm run build && npm test",
     "archive": "npm run check && node scripts/archive.js",
     "archive:runtime": "npm run check && node scripts/archive.js --runtime",
-    "test:collab": "node tests/collaboration/browser.mjs && node tests/collaboration/sync.mjs && node tests/collaboration/codex.mjs && node tests/collaboration/source.mjs --configured"
+    "test:collab": "node tests/collaboration/browser.mjs && node tests/collaboration/project.mjs && node tests/collaboration/sync.mjs && node tests/collaboration/codex.mjs && node tests/collaboration/source.mjs --configured"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

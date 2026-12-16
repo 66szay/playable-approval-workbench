@@ -141,7 +141,7 @@ process.env.NO_PROXY = 'localhost,127.0.0.1';
 writeFileSync(
   join(process.env.CODEX_HOME, 'config.toml'),
   [
-    'model = "gpt-5.5"',
+    'model = "workbench-fixture"',
     'model_provider = "local_fixture"',
     'check_for_update_on_startup = false',
     '[model_providers.local_fixture]',

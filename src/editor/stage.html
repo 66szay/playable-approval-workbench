@@ -43,10 +43,13 @@
       <button type="button" id="world-preview-toggle" aria-controls="main-preview" aria-pressed="true" title="收起主视角小窗">小窗</button>
     </div>
     <div id="stage-empty" class="empty-state">
-      {{include:ui/art}}
-      <strong>拖入试玩文件</strong>
-      <p>支持单文件 HTML 和 ZIP 压缩包</p>
-      <button id="stage-import" type="button" class="accent">选择本地文件</button>
+      {{include:projects/welcome}}
+      <div class="pj-quick">
+        <span>临时审阅</span>
+        <button id="stage-import" type="button">打开单个试玩</button>
+        <span class="pj-hint">也可直接拖入 HTML / ZIP</span>
+        <button type="button" data-pj="empty" class="text-button">进入编辑区 ›</button>
+      </div>
     </div>
     <div id="viewport-preview">
       <div id="frame-wrap" hidden="">

@@ -12,6 +12,7 @@ import { createPlayableImporter } from '../files/import.js';
 import { $ } from '../ui/dom.js';
 import '../ui/update.js';
 import '../ui/theme.js';
+import { mountProjects } from '../projects/manager.js';
 const runtime = readRuntime();
 const viewport = createReviewViewport(() => {});
 const bridge = createBridge({
@@ -55,6 +56,7 @@ const timeline = createTimeline({
 });
 const review = createLiteReview({
   onRecord: (row, active) => workbench.recordChanged(row, active),
+  changed: () => workbench.projects?.changed(),
   uid,
   toast,
   request,
@@ -124,11 +126,26 @@ async function open(html, name, existing) {
   viewport.render();
   iframe = mountFrame(name, doc, 'brush-layer');
 }
-const importFile = createPlayableImporter((bytes, name, kind, existing) => {
-  return open(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), name, existing);
-}, toast);
-const drop = mountReviewFileDrop(importFile, toast);
+const importFile = createPlayableImporter(
+  (bytes, name, kind, existing) => {
+    return open(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), name, existing);
+  },
+  toast,
+  (file) => workbench.projects?.intercept(file),
+);
+const drop = mountReviewFileDrop(importFile, toast, (data) => workbench.projects.drop(data));
 bindGameActions(importFile, workbench, closeGame);
+mountProjects(workbench, {
+  toast,
+  cancelImport: importFile.cancel,
+  closeGame,
+  load: (bytes, name, info) =>
+    open(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), name, info),
+  beforeExit: (action) => review.beforeLoad(false, action),
+  snapshot: review.snapshot,
+  archived: review.archived,
+});
+$('note-text').addEventListener('input', () => workbench.projects?.changed());
 function receive(event) {
   const m = bridge.receive(event);
   if (!m) return;

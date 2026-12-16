@@ -1,5 +1,5 @@
 // Keep dropped playables on the same import path as the native file picker.
-export const mountReviewFileDrop = function (importFile, toast) {
+export const mountReviewFileDrop = function (importFile, toast, projectDrop) {
   const workspace = document.querySelector('.workspace');
   const hint = document.createElement('div');
   hint.id = 'file-drop-hint';
@@ -35,13 +35,20 @@ export const mountReviewFileDrop = function (importFile, toast) {
   window.addEventListener(
     'drop',
     (event) => {
-      if (!fileDrag(event) || event.target.closest?.('#pkg-drop,#knowledge')) return;
+      if (!fileDrag(event) || event.target.closest?.('#pkg-drop,#knowledge,#pj-dialog')) return;
       const files = event.dataTransfer.files;
       highlight(false);
       // Media dropped on a resource card belongs to that card's replacement handler.
       if (event.target.closest?.('.asset-card') && !playable(files[0])) return;
       event.preventDefault();
       event.stopPropagation();
+      if (
+        projectDrop &&
+        !document.querySelector('dialog[open]') &&
+        (event.dataTransfer.items[0]?.webkitGetAsEntry?.()?.isDirectory ||
+          (files.length > 1 && [...files].every(playable) && document.body.hasAttribute('data-launch')))
+      )
+        return projectDrop(event.dataTransfer);
       open(files);
     },
     true,

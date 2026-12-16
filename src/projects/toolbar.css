@@ -1,0 +1,260 @@
+/* In project mode the identity replaces the wordmark. Tools that export or
+   configure the workbench live in two disclosure menus, not another toolbar. */
+body[data-project] .masthead {
+  display: flex;
+  gap: 12px;
+  padding: 7px 14px;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-height: 58px;
+}
+body[data-project] .masthead :is(.brand, .header-actions, .session-status) {
+  display: none;
+}
+body[data-project] #pj-bar {
+  flex: 1 1 185px;
+  min-width: 100px;
+  max-width: 330px;
+  padding: 0;
+  gap: 0;
+  background: none;
+  border: none;
+}
+body[data-project] #pj-switch {
+  max-width: 100%;
+  padding: 3px 5px;
+  gap: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+body[data-project] #pj-switch svg {
+  width: 22px;
+  height: 22px;
+}
+.pj-identity {
+  display: grid;
+  text-align: left;
+  min-width: 0;
+  gap: 2px;
+}
+body[data-project] #pj-base {
+  font-size: 11px;
+  font-weight: 400;
+  max-width: 100%;
+  color: var(--muted);
+  padding: 0;
+  border: 0;
+}
+body[data-project] .masthead .work-tabs {
+  display: flex;
+  min-width: 0;
+  width: auto;
+  flex: none;
+  align-self: center;
+  justify-self: auto;
+  margin: 0;
+}
+body[data-project] .masthead .work-tabs button {
+  white-space: nowrap;
+  max-width: none;
+}
+#pj-tools {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  margin-left: auto;
+  min-width: 0;
+}
+#pj-tools #pj-state {
+  font-size: 11px;
+  max-width: 146px;
+}
+#pj-tools #pj-save {
+  padding: 7px 13px;
+  border-radius: 7px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+#pj-tools #pj-bar-actions {
+  gap: 8px;
+  align-items: center;
+}
+.pj-cmd {
+  position: relative;
+}
+.pj-cmd summary {
+  display: flex;
+  list-style: none;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 9px;
+  border-radius: 7px;
+  min-height: 32px;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.pj-cmd summary::-webkit-details-marker {
+  display: none;
+}
+.pj-cmd summary span {
+  color: var(--muted);
+}
+.pj-cmd[open] summary,
+.pj-cmd summary:hover {
+  background: var(--hover);
+}
+.pj-cmd > div {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  z-index: 50;
+  right: 0;
+  top: calc(100% + 8px);
+  padding: 6px;
+  width: 194px;
+  border-radius: 9px;
+  box-shadow: 0 10px 35px var(--shadow);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  gap: 1px;
+}
+.pj-cmd:not([open]) > div {
+  display: none;
+}
+#pj-tools .pj-cmd > div > button {
+  grid-area: auto;
+  align-self: stretch;
+  flex: none;
+  height: auto;
+  max-width: none;
+  white-space: nowrap;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#pj-tools .pj-cmd button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  color: var(--text);
+  font-weight: 500;
+  order: 0;
+  margin: 0;
+  gap: 8px;
+  padding: 8px 10px;
+  min-height: 34px;
+  border: none;
+  background: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#pj-tools .pj-cmd button:hover:enabled {
+  background: var(--hover);
+}
+#pj-tools .pj-cmd button .ui-icon {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+#pj-tools .pj-cmd #export-game .export-current {
+  display: none;
+}
+#pj-tools #theme-button span {
+  display: inline;
+  font-size: inherit;
+  margin: 0;
+}
+#pj-tools #location-open::after {
+  content: '导出位置';
+}
+#pj-tools #skill-guide-button::after {
+  content: '使用指南';
+}
+#pj-tools .pj-cmd button[data-pj] {
+  padding-left: 34px;
+}
+#pj-tools #update-button {
+  padding-left: 34px;
+}
+#pj-tool-options::before {
+  content: none;
+}
+#pj-tools [data-pj='recent'],
+#pj-tools [data-pj='deliveries'] {
+  border-top: 1px solid var(--line-muted) !important;
+  border-radius: 0;
+  padding-top: 10px;
+}
+@media (max-width: 1100px) {
+  body[data-project] .masthead .work-tabs button {
+    padding-inline: 9px;
+  }
+  body[data-project] .masthead .work-tabs .ui-icon {
+    display: none;
+  }
+  body:not(.lite) #pj-tools #pj-state {
+    display: none;
+  }
+}
+@media (max-width: 895px) {
+  body[data-project] .masthead {
+    display: grid;
+    grid-template-columns: minmax(100px, 1fr) auto;
+    gap: 5px;
+    padding: 6px 10px;
+  }
+  body[data-project] .masthead .work-tabs {
+    grid-area: 2/1/3/3;
+    justify-content: center;
+    display: flex;
+    justify-self: stretch;
+  }
+  body[data-project] .masthead .work-tabs button {
+    flex: 1;
+  }
+  #pj-tools #pj-state {
+    display: none;
+  }
+  body[data-project] #pj-bar {
+    max-width: 100%;
+  }
+  body[data-project] #pj-switch {
+    font-size: 12px;
+    gap: 5px;
+    padding-inline: 0;
+  }
+}
+@media (max-width: 540px) {
+  body[data-project] .masthead .work-tabs button {
+    font-size: 11px;
+    min-width: 0;
+    padding-inline: 3px;
+  }
+  body[data-project] .masthead {
+    padding: 5px 6px;
+    gap: 3px;
+  }
+  #pj-tools .pj-cmd summary {
+    padding: 4px 5px;
+    gap: 3px;
+  }
+  #pj-tools #pj-bar-actions {
+    gap: 3px;
+  }
+  #pj-tools #pj-save {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  body[data-project] #pj-switch svg {
+    width: 16px;
+    height: 16px;
+  }
+  #pj-tools .pj-cmd > div {
+    max-height: calc(100dvh - 64px);
+    overflow: auto;
+  }
+}

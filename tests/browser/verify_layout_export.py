@@ -46,6 +46,7 @@ setTimeout(()=>window.playableReviewScene={
 
 
 def verify(page, directory):
+    page.locator('[data-pj=empty]').click()
     def load(name, source):
         page.locator('[data-work=review]').click()
         page.locator('#file-input').set_input_files(

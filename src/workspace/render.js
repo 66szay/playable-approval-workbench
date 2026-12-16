@@ -4,6 +4,6 @@ export function renderedGame(s, assets = s.workspace.applied) {
   return withParams(withLayout(html, s.layoutEdits), s.params);
 }
 export function reloadState(s) {
-  const { workspace, config, params, sequence, layoutEdits, originalHTML } = s;
-  return { workspace, config, params, sequence, layoutEdits, originalHTML };
+  const { workspace, config, params, sequence, layoutEdits, originalHTML, sourcePath } = s;
+  return { workspace, config, params, sequence, layoutEdits, originalHTML, sourcePath };
 }

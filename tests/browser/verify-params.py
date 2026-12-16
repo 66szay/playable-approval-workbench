@@ -51,6 +51,7 @@ def run(path):
         page.goto(path.as_uri())
         expect(page.locator('#stage-empty')).to_be_visible()
         assert page.locator('#game-frame').count() == 0
+        page.locator('[data-pj=empty]').click()
         params = page.locator('[data-work=params]')
         assets = page.locator('[data-work=assets]')
         params.click()

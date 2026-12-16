@@ -1,3 +1,4 @@
+import { showModels, wireModels } from './models.js';
 import { $ } from '../ui/dom.js';
 import { formattedMessage, diffView, toolLabel } from './message.js';
 import { el, box, toggle, field, short, time } from './elements.js';
@@ -9,7 +10,19 @@ const statusLabels = {
   interrupted: '已中断',
   declined: '未授权',
 };
-export function conversation({ ui, api, state, context, refresh, notice, sync, current, switchView, load }) {
+export function conversation({
+  toast,
+  ui,
+  api,
+  state,
+  context,
+  refresh,
+  notice,
+  sync,
+  current,
+  switchView,
+  load,
+}) {
   const { btn, wire, open, close } = ui;
   const stream = $('co-stream'),
     messages = $('co-messages'),
@@ -83,7 +96,9 @@ export function conversation({ ui, api, state, context, refresh, notice, sync, c
     $('co-sync').disabled = !current()?.ready;
     $('co-entry').hidden =
       !project.entryStatus?.hash ||
-      (current() && snapshot?.packages.some((p) => p.base && p.hash === project.entryStatus?.hash));
+      (!sync.held &&
+        current() &&
+        snapshot?.packages.some((p) => p.base && p.hash === project.entryStatus?.hash));
     $('co-entry').textContent = project.demo ? '打开积分练习' : '打开工程入口';
     $('co-connect').hidden = ready;
     $('co-connect').disabled = chat.status === 'connecting';
@@ -92,19 +107,7 @@ export function conversation({ ui, api, state, context, refresh, notice, sync, c
       (ready
         ? '已连接本机 Codex。引用记录或画面后发送，所选上下文会交给模型。'
         : '可直接发消息连接本机 Codex。只做候选导出无需登录。');
-    const picker = $('co-model');
-    const choices = chat.models || [];
-    if (picker.dataset.items !== JSON.stringify([choices, chat.model, chat.version])) {
-      picker.dataset.items = JSON.stringify([choices, chat.model, chat.version]);
-      picker.replaceChildren(
-        ...(choices.length
-          ? choices.map((m) => new Option(m.name, m.id))
-          : [new Option(chat.model || chat.version || '本机 CLI', chat.model || '')]),
-      );
-    }
-    picker.value = chat.model || '';
-    picker.disabled = !!busy || !choices.length || !ready;
-    $('co-model').title = chat.version || '';
+    showModels(chat);
     $('co-new').disabled = !!busy;
     $('co-send').textContent = busy ? '补充 ↑' : '发送 ↑';
     $('co-send').disabled = busy && !chat.turnId;
@@ -259,7 +262,7 @@ export function conversation({ ui, api, state, context, refresh, notice, sync, c
       data.push(
         el(
           'small',
-          '当前是独立练习工程。要开发真实项目，请将工程文件夹拖到启动器上，或在命令行指定 --project 与 --entry。',
+          '当前是独立练习工程。在 Windows 版顶部打开「设置」，选择开发目录和试玩入口即可绑定源码。',
         ),
       );
     if (chat.error) data.push(el('p', chat.error, 'co-warn'));
@@ -324,15 +327,7 @@ export function conversation({ ui, api, state, context, refresh, notice, sync, c
     }
     open('工程与会话', data);
   }
-  $('co-model').onchange = async () => {
-    try {
-      await api('chat/model', { model: $('co-model').value });
-      await refresh();
-    } catch (e) {
-      notice(e.message);
-      render();
-    }
-  };
+  wireModels({ api, state, refresh, notice, toast });
   wire($('co-root'), settings);
   wire($('co-sessions'), settings);
   wire($('co-new'), () => select(null, 'read-only'));

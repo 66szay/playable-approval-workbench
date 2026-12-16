@@ -9,8 +9,8 @@ npm run test:browser -- --smoke
 npm run test:browser -- --out evidence/browser
 ```
 
-- 快速检查运行 4 组，覆盖两版包体审批、完整版布局导出和精简版交互。
-- 默认运行 40 组。包含实例捕获的六条画面输出路径，以及正交和透视两种离屏模型的深度点选、相机控制、回溯和继续运行。新增无需接口的 Canvas、Three.js 和原生 WebGL 重演，双版本切换与失败保护，以及时钟和输入回归。包含真实状态恢复、分支续玩、定时器还原、重玩和换包、暂停快捷键、2D 连续点选和多选、纯 HTML 相机、关键帧预览、回溯批注与审批附图，并检查参数、技能指南、画笔、动态 DOM、文件拖入、布局、材质、多选、主题、视口和双版本 3D 预览。更新检查全程使用本地模拟响应，只写入隔离的临时工作台副本。Windows 上请将工程解压到普通可写目录，Chrome 限制在系统临时目录内测试原生文件替换。
+- 快速检查运行 5 组，覆盖两版包体审批、完整版布局导出、精简版交互与跨版本工程恢复。
+- 默认运行 43 组。包含实例捕获的六条画面输出路径，以及正交和透视两种离屏模型的深度点选、相机控制、回溯和继续运行。新增无需接口的 Canvas、Three.js 和原生 WebGL 重演，双版本切换与失败保护，以及时钟和输入回归。包含真实状态恢复、分支续玩、定时器还原、重玩和换包、暂停快捷键、2D 连续点选和多选、纯 HTML 相机、关键帧预览、回溯批注与审批附图，并检查参数、技能指南、画笔、动态 DOM、文件拖入、布局、材质、多选、主题、视口和双版本 3D 预览。更新检查全程使用本地模拟响应，只写入隔离的临时工作台副本。Windows 上请将工程解压到普通可写目录，Chrome 限制在系统临时目录内测试原生文件替换。
 - 通过与退回都使用 [积分示例](../../examples/approval-demo.html) 测试，覆盖缺少必填项、未绑定节点、实际加分、批量导出重开、切换基准后保留原件哈希。测试的通过记录仅在浏览器临时目录内读取，不会写到项目根目录。
 - [动画三角形](fixtures/triangle.glb) 是测试专用的单网格 GLB，含一条位移动画。验证材质、实体、线框、旋转、动画和窄屏画布。
 - 默认串行执行。机器资源充足时可加 `--jobs 2`。不指定 `--out` 时自动清理测试输出。指定时会写入每组日志、截图、测试导出文件和包含 HTML 哈希与各组退出码的 `report.json`。任意一组失败则命令返回非零退出码。
@@ -24,6 +24,10 @@ npm run test:browser -- --out evidence/browser
 默认状态路径用 `verify_state_2d.py`、`verify_state_renderers.py`、`verify_state_scrub.py` 和 `verify_history_approval.py` 验证。包含多次暂停和分支、2D 与 Three.js 和 WebGL 重绘、时间与像素对照、连续拖动、8 倍速和历史审批。可选 `verify_state_cocos.py --game 本地房车白天.html --out evidence/state-timeline/cocos` 验证实际 Cocos 3.x 场景。对照 PNG 由外部脚本截取。原有 `verify_timeline.py`、`verify_history_objects.py` 和 `verify_cocos_replay.py` 保留图片模式回归。
 
 长测单独运行 `python -B -X utf8 tests/browser/measure_recording_storage.py --seconds 130`。输出在 `evidence/state-timeline/storage.json`。可选 `--images --output evidence/history-objects/storage.json` 对照旧模式。使用临时 Chrome 配置，目录逻辑大小不等于实际磁盘写入量。
+
+## 工程功能
+
+`verify_projects.py` 用内置练习验证原件、换版、草稿、审阅、退回、分支、恢复、交付和完整版与精简版互开。`verify_project_entry.py` 验证空白工程、目录拖入、同名文件、冲突救援与篡改备份。`verify_project_storage.py` 用独立 Chrome 配置和一次性测试目录验证原生文件句柄、并发写入、脚本登记、交付目录与缺件恢复。操作系统选取目录这一步由测试句柄代替。新首页要先操作编辑控件时可点 `[data-pj=empty]`，直接上传到 `#file-input` 仍可用。
 
 ## 选测真实场景
 
@@ -44,3 +48,9 @@ python tests/browser/verify_model_preview.py distribution/playable-workbench.htm
 ```
 
 `--rv` 增加 Cocos 视口选择、编辑器相机、真实场景尺寸、自动重演、状态回放与无重演拖动六组，`--cake` 增加蛋糕订单的 Cocos 盘面与进度恢复，`--sand` 增加沙桶、输送机及沙画区域的预览与导出检查。`--rv-html` 增加纯 HTML 3D 相机及实际状态回溯两组。后者通过鼠标走位、开包、取件和合成，恢复几个历史帧后核对游戏数据、点选、多选、镜头和新分支结果。`--brick` 使用小炮拼积木房车关原件，在暂停和回溯后从模型像素直接选取实例，比较游戏时钟、镜头变化、前后选区和新分支。五个参数可以分别使用。
+
+`--rv` 增加 Cocos 视口选择、编辑器相机、真实场景尺寸、自动重演与状态回放五组，`--cake` 增加蛋糕订单的 Cocos 盘面与进度恢复，`--sand` 增加沙桶、输送机及沙画区域的预览与导出检查。`--rv-html` 增加纯 HTML 3D 相机及实际状态回溯两组。后者通过鼠标走位、开包、取件和合成，恢复几个历史帧后核对游戏数据、点选、多选、镜头和新分支结果。`--brick` 使用小炮拼积木房车关原件，在暂停和回溯后从模型像素直接选取实例，比较游戏时钟、镜头变化、前后选区和新分支。五个参数可以分别使用。
+
+## 渠道出包回归
+
+运行 `python -B tests/browser/verify_channel_packing.py --out evidence/channel-qa` 和 `python -B tests/browser/verify_channel_builds.py`，或运行完整浏览器回归。两组测试均使用离线 Chrome 和拦截接口，临时生成预设、凭证占位值与响应文件，无需访问真实队列。前者用可写工作目录下的临时文件夹验证设置记忆、字节与恢复行为。后者检查独立 Cocos 和 Luna 输入。系统目录选择器、线上鉴权、打包转换及广告容器验收另测。

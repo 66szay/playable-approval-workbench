@@ -3,7 +3,7 @@
     <h2 id="location-heading">导出位置</h2>
     <button type="button" id="location-close">完成</button>
   </header>
-  <p>两个目录可以分别设置。未设置时沿用浏览器的下载方式。</p>
+  <p>各目录独立设置。JSON 和试玩包体未指定目录时使用浏览器下载。</p>
   <section data-destination="json">
     <h3>JSON 文件</h3>
     <p>审阅记录、审批结果、参数、材质和知识选型清单</p>
@@ -18,6 +18,22 @@
     <div>
       <output id="folder-package"></output><button type="button" id="pick-folder-package">选择文件夹</button
       ><button type="button" id="clear-folder-package">恢复默认</button>
+    </div>
+  </section>
+  <section data-destination="channel">
+    <h3>独立渠道包目录</h3>
+    <p>渠道打包选用此目录时，按包名创建子文件夹，分别保存各渠道产物。</p>
+    <div>
+      <output id="folder-channel"></output><button type="button" id="pick-folder-channel">选择文件夹</button
+      ><button type="button" id="clear-folder-channel">清除设置</button>
+    </div>
+  </section>
+  <section data-destination="presets">
+    <h3>渠道预设库 · 只读</h3>
+    <p>选择打包网页使用的预设根目录，读取各项目的配置和附件。</p>
+    <div>
+      <output id="folder-presets"></output><button type="button" id="pick-folder-presets">选择文件夹</button
+      ><button type="button" id="clear-folder-presets">清除设置</button>
     </div>
   </section>
   <div id="location-state" role="status"></div>

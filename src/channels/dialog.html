@@ -1,0 +1,63 @@
+<dialog id="ch-dialog" aria-labelledby="ch-title">
+  <header>
+    <div><h2 id="ch-title">一键出渠道包</h2>
+      <p>使用现有转发服务生成渠道文件，普通导出继续离线使用。</p></div>
+    <button id="ch-close" type="button" autofocus>关闭</button>
+  </header>
+  <div class="ch-body">
+    <fieldset id="ch-form">
+      <section>
+        <div class="ch-line"><h3>出包设置</h3><button type="button" id="ch-refresh" class="text-button">刷新预设</button></div>
+        <label for="ch-mode">打包来源</label>
+        <select id="ch-mode">
+          <option value="html">当前已调节 HTML</option>
+          <option value="batch">批量 HTML · 同步基准参数</option>
+          <option value="cocos">Cocos · web-mobile.zip</option>
+          <option value="unity">Unity · Luna HTML</option>
+        </select>
+        <input hidden type="file" id="ch-file" aria-label="选择原始构建文件">
+        <p id="ch-source"></p>
+        <label for="ch-preset">项目预设</label>
+        <div class="ch-line"><select id="ch-preset"></select>
+          <button id="ch-folder" type="button">选预设库</button>
+          <input type="file" id="ch-files" hidden webkitdirectory multiple>
+        </div>
+        <p id="ch-library"></p>
+        <details id="ch-errors" hidden><summary>查看未加载的预设</summary><p></p></details>
+        <label for="ch-name">包体名字</label>
+        <input id="ch-name" type="text" maxlength="80" autocomplete="off">
+        <p id="ch-template">默认沿用工作台导出名称，切换预设保留本次命名。</p>
+        <label for="ch-dest">下载位置</label>
+        <div class="ch-line"><select id="ch-dest">
+          <option value="package">跟随工作台包体目录</option>
+          <option value="channel">独立渠道目录</option>
+          <option value="browser">浏览器下载 ZIP</option>
+        </select><button id="ch-pick" type="button">选目录</button></div>
+        <p id="ch-target"></p>
+        <button id="ch-save" type="button" class="text-button" disabled>记住这组源件的设置</button>
+      </section>
+      <section>
+        <div class="ch-line"><h3>本次任务</h3><span id="ch-count"></span></div>
+        <div id="ch-channels"></div><p id="ch-options"></p>
+        <details id="ch-links" hidden><summary>商店链接和附件</summary><div></div></details>
+        <label for="ch-preview">保存预览</label><output id="ch-preview"></output>
+        <div class="ch-line ch-auth"><label for="ch-key">转发密钥</label>
+          <button id="ch-health" type="button" class="text-button" title="仅检查连接，不发送密钥和文件">检查连接</button></div>
+        <div class="ch-line"><input id="ch-key" type="password" autocomplete="off" spellcheck="false" placeholder="仅在本页使用，关闭页面后清除">
+          <button id="ch-clear-key" type="button">清空</button></div>
+        <p id="ch-health-status" role="status" hidden></p>
+        <p>点击出包后向 lsupload.iepose.cn 发送所列源件、渠道配置和必要附件。审阅记录和知识库留在本机。</p>
+        <button id="ch-submit" type="button" class="accent" disabled>一键出渠道包</button>
+      </section>
+    </fieldset>
+    <div class="ch-line ch-status"><span id="ch-message" role="status"></span>
+      <button type="button" id="ch-stop" hidden>停止本地等待</button>
+    </div>
+    <p id="ch-local-warning" hidden></p>
+    <section id="ch-activity" hidden>
+      <div class="ch-line"><h3>任务记录</h3><button type="button" id="ch-reset">清除已结束记录</button></div>
+      <p>继续查询或补下载使用上方密钥和当前下载位置，不重复提交源件。关闭面板后任务继续，请保留工作台页面。</p>
+      <div id="ch-jobs"></div>
+    </section>
+  </div>
+</dialog>

@@ -1,0 +1,74 @@
+<div class="pj-home" aria-label="工程首页">
+  <div class="pj-welcome">
+    <div>
+      <div class="pj-kicker"><i></i> 本地工作空间</div>
+      <h2>试玩工程</h2>
+      <p>从上次的版本继续，或开始一个新项目。</p>
+    </div>
+    <svg class="pj-illustration" viewBox="0 0 270 114" fill="none" aria-hidden="true">
+      <g stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+        <path
+          stroke-dasharray="4 5"
+          opacity=".56"
+          d="M2 81h24q13 0 13-13V49q0-12 12-12h173q14 0 14 14v21q0 12 12 12h18M53 38v39q0 8 8 8h105"
+        />
+        <circle fill="var(--surface)" cx="39" cy="63" r="4" />
+        <circle fill="var(--accent)" cx="64" cy="85" r="4" />
+        <circle fill="var(--surface)" cx="238" cy="56" r="4" />
+        <circle fill="var(--success)" stroke="var(--success)" cx="256" cy="84" r="3.3" />
+        <g transform="rotate(-9 143 63)">
+          <path fill="var(--tint)" d="M79 37v-9q0-6 6-6h37l11 10h55q7 0 7 7v47q0 7-7 7H86q-7 0-7-7Z" />
+          <rect x="91" y="37" width="97" height="49" rx="4" fill="var(--surface)" />
+          <path opacity=".7" d="M100 46h26m7 0h14" />
+        </g>
+        <g transform="rotate(6 151 67)">
+          <rect x="98" y="38" width="112" height="61" rx="7" fill="var(--surface)" />
+          <rect x="105" y="45" width="98" height="47" rx="4" stroke="none" fill="var(--tint)" />
+          <path
+            d="M141 59q2-5 7-4h13q5 0 7 5l3 13q1 6-4 6l-7-5h-12l-6 5q-6 0-5-6Z"
+            fill="var(--solid)"
+            stroke="var(--solid)"
+          />
+          <path
+            d="M145 65h7m-3.5-3.5v7m11.5-5h1m3 4h1"
+            stroke="var(--on-solid)"
+            stroke-linecap="round"
+            stroke-width="2"
+          />
+        </g>
+        <path stroke-width="1.7" d="M207 12v10m-5-5h10M50 14v6m-3-3h6M224 93v8m-4-4h8" />
+      </g>
+    </svg>
+  </div>
+  <div class="pj-entry">
+    <button type="button" id="project-new" data-pj="new">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 13h6m-3-3v6" />
+      </svg>
+      <b>新建空白工程</b><small>从需求和选型开始</small>
+    </button>
+    <button type="button" id="project-open" data-pj="open">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h6a2 2 0 0 1 2 2v1M3 19l3-8h16l-3 8H3z" />
+      </svg>
+      <b>打开工程</b><small>工程目录或备份包</small>
+    </button>
+    <button type="button" id="project-import" data-pj="import">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3v11m-4-4 4 4 4-4M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+      </svg>
+      <b>导入已有项目</b><small>HTML、Cocos 或 ZIP</small>
+    </button>
+  </div>
+  <div class="pj-between pj-recent-head">
+    <h3>最近工程</h3>
+    <div class="pj-inline">
+      <button class="text-button" data-pj="example" type="button" id="pj-example-again" hidden>
+        示例工程
+      </button>
+      <button class="text-button" data-pj="recent" type="button">管理全部 ›</button>
+    </div>
+  </div>
+  <div id="pj-recent"></div>
+</div>
+<div id="pj-compact" hidden></div>

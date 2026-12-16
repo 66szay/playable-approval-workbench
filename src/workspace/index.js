@@ -36,7 +36,8 @@ export function createWorkspace({
   const current = () => state;
   mountExports();
   const library = mountLibrary(current);
-  const commands = createQueue(current, toast);
+  let projects;
+  const commands = createQueue(current, toast, () => projects?.changed());
   const { queue, action } = commands;
   const common = { current, request, chooseNode, setPane, onEdit, ...commands };
   const materials = createMaterialPanel?.({ ...common, visible: () => pane === 'materials' });
@@ -62,6 +63,8 @@ export function createWorkspace({
     reviewFrame,
     onReport: (data) => collaboration?.report(data),
     changed: onEdit,
+    inProject: () => !!projects?.active,
+    exported: (rows) => projects?.exported(rows),
   });
   // Compatibility with local scripts. The panels themselves use explicit dependencies.
   window.reviewParamProfiles = parameters.profiles;
@@ -93,19 +96,22 @@ export function createWorkspace({
     if (s.workspace.pending()) throw Error('请先在换皮资产页应用待预览的修改');
     return renderedGame(s);
   }
-  function exportSource(callback) {
+  function exportSource(callback, { readParams = true } = {}) {
     if (!state) return toast('请先导入试玩');
     return queue(async (s) => {
       const html = exportHtml(s);
-      const { value: params } = await request('params', { action: 'list' });
+      const params = readParams ? (await request('params', { action: 'list' })).value : null;
       if (state === s)
         return callback({ html, originalHTML: s.originalHTML, name: s.name, workspace: s.workspace, params });
     });
   }
   action('export-game', async (s) => {
     const html = exportHtml(s);
-    await exportFile('package', title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
-    if (state === s) savedHtml = html;
+    const name = await exportFile('package', title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
+    if (state === s) {
+      projects?.exported([{ name, html }]);
+      savedHtml = html;
+    }
   });
   const sourceInputs = [
     'export-game',
@@ -122,6 +128,45 @@ export function createWorkspace({
   const api = {
     recordChanged(row, session) {
       collaboration?.record(row, session);
+    },
+    current,
+    attachProjects(manager) {
+      projects = manager;
+    },
+    resetProfiles: packages.resetProfiles,
+    get multiple() {
+      return packages.multiple;
+    },
+    get packageBusy() {
+      return packages.busy;
+    },
+    async snapshot() {
+      const s = current();
+      if (!s) throw Error('请先打开试玩');
+      await s.sequence.tail;
+      if (current()?.sequence !== s.sequence || packages.busy) throw Error('请等待包体操作完成后重试');
+      const live = current(),
+        html = exportHtml(live);
+      const batch = packages.snapshots(html);
+      const originalHTML = batch[0]?.originalHTML ?? live.originalHTML;
+      const name = live.name,
+        path = live.sourcePath || name;
+      return {
+        name,
+        path,
+        originalHTML,
+        html,
+        changed: html !== originalHTML,
+        batch: batch.length ? batch : [{ name, path, originalHTML, html }],
+        total: batch.length || 1,
+        sequence: live.sequence,
+      };
+    },
+    saved(html) {
+      savedHtml = html;
+    },
+    get projects() {
+      return projects;
     },
     restart() {
       return queue((s) => {
@@ -164,6 +209,7 @@ export function createWorkspace({
       else if (adapter === 'custom' || (adapter === 'dom' && record.target.layoutSelector))
         state.layoutEdits.set(record.id, { adapter, record });
       onEdit();
+      projects?.changed();
     },
 
     restoreEdits(frame) {
@@ -175,6 +221,7 @@ export function createWorkspace({
       for (const key of Object.keys(state.params)) {
         if (historical.has(key)) state.params[key] = historical.get(key);
       }
+      projects?.changed();
       parameters.schedule();
       onEdit();
     },
@@ -185,6 +232,7 @@ export function createWorkspace({
       if (!existing?.workspace) savedHtml = html;
       state = {
         name,
+        sourcePath: existing?.sourcePath || name,
         workspace: existing?.workspace || reviewAssets.create(html, name, existing?.entry),
         config: existing?.config || null,
         originalHTML: existing?.originalHTML || html,
@@ -243,6 +291,8 @@ export function createWorkspace({
     selection,
     capture,
     setPane,
+    confirmLeave: async (action) =>
+      (await (projects?.prepareExit(action) ?? true)) && api.confirmLeave(action),
     toast,
     library,
     jumpTo,

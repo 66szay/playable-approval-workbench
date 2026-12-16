@@ -95,6 +95,14 @@ export class Chat {
     return {
       status: this.status,
       version: this.cli.version,
+      source: this.cli.source,
+      binary: this.cli.binary,
+      followModel: this.followModel,
+      following: this.following,
+      effort: this.effort,
+      followingEffort: this.followingEffort,
+      modelsAt: this.modelsAt,
+      refreshing: !!this.refreshing,
       error: this.error,
       mode: this.mode,
       model: this.model,
@@ -161,13 +169,7 @@ export class Chat {
     this.rpc = rpc;
     try {
       await rpc.initialize();
-      this.models = await accountModels(rpc);
-      const preferred = this.store.get('preferredModel:' + this.cli.version);
-      this.model = (
-        this.models.find((m) => m.id === preferred) ||
-        this.models.find((m) => m.recommended) ||
-        this.models[0]
-      )?.id;
+      await this.readModels(rpc);
       this.status = 'connected';
       this.publish();
     } catch (e) {
@@ -176,14 +178,67 @@ export class Chat {
       throw e;
     }
   }
+  async readModels(rpc) {
+    const { models, configured } = await accountModels(rpc);
+    check(this.rpc === rpc, 'Codex 已断开，请重新连接。');
+    const preference = this.store.get('preferredModel:' + this.cli.version);
+    const preferred = models.find((m) => m.id === preference)?.id;
+    this.models = models;
+    this.followModel = configured || models.find((m) => m.recommended)?.id || models[0]?.id;
+    this.following = !preferred;
+    this.model = preferred || this.followModel;
+    this.updateEffort();
+    this.modelsAt = now();
+    if (preference && !preferred && models.length) this.store.set('preferredModel:' + this.cli.version, '');
+  }
+  async refreshModels() {
+    check(!this.sending && !this.turnId && !this.refreshing, '请在空闲时刷新模型');
+    if (this.status !== 'connected') return this.connect();
+    this.refreshing = true;
+    this.publish();
+    try {
+      await this.readModels(this.rpc);
+      this.error = '';
+    } finally {
+      this.refreshing = false;
+      this.publish();
+    }
+  }
   chooseModel(model) {
-    check(this.status === 'connected' && !this.sending && !this.turnId, '请在空闲时切换模型');
     check(
-      this.models.some((m) => m.id === model),
-      '此模型不在当前 CLI 列表内',
+      this.status === 'connected' && !this.sending && !this.turnId && !this.refreshing,
+      '请在空闲时切换模型',
+    );
+    check(
+      (model === '' && this.followModel) || this.models.some((m) => m.id === model),
+      '此模型不在当前 Codex 列表内',
     );
     this.store.set('preferredModel:' + this.cli.version, model);
-    this.model = model;
+    this.following = !model;
+    this.model = model || this.followModel;
+    this.updateEffort();
+    this.publish();
+  }
+  updateEffort() {
+    const choice = this.models.find((m) => m.id === this.model);
+    const key = 'preferredEffort:' + this.cli.version + ':' + this.model;
+    const preferred = choice && this.store.get(key);
+    this.followingEffort = !preferred || !choice.efforts.includes(preferred);
+    this.effort = this.followingEffort ? choice?.effort : preferred;
+    if (preferred && this.followingEffort) this.store.set(key, '');
+  }
+  chooseEffort({ model, effort }) {
+    check(
+      this.status === 'connected' && !this.sending && !this.turnId && !this.refreshing,
+      '请在空闲时切换推理强度',
+    );
+    const choice = this.models.find((m) => m.id === model);
+    check(
+      model === this.model && choice && (effort === '' || choice.efforts.includes(effort)),
+      '当前模型不支持该推理强度，请刷新后重试。',
+    );
+    this.store.set('preferredEffort:' + this.cli.version + ':' + this.model, effort);
+    this.updateEffort();
     this.publish();
   }
   disconnect(reason) {
@@ -266,7 +321,7 @@ export class Chat {
       409,
     );
     check(creating || this.threadId === response.thread.id, '会话恢复不一致', 'WRONG_THREAD', 409);
-    this.model = response.model;
+    if (!this.models.length) this.model = response.model;
     this.threadId = response.thread.id;
     if (creating) this.store.putThread(this.threadId, clip(title, 52), this.mode);
     this.loaded = this.threadId;
@@ -276,7 +331,12 @@ export class Chat {
     const text = clip(data.message, 12000).trim();
     check(text && data.message.length <= 12000, '请填写 1 至 12000 字的内容');
     const steer = data.steer === true;
-    check(!this.sending && (!this.turnId || steer), 'Codex 正在执行，可选择补充当前任务', 'BUSY', 409);
+    check(
+      !this.refreshing && !this.sending && (!this.turnId || steer),
+      'Codex 正在执行，可选择补充当前任务',
+      'BUSY',
+      409,
+    );
     if (steer)
       check(this.turnId && data.turnId === this.turnId, '当前轮次已变化，请重新发送', 'STALE_TURN', 409);
     const ids = data.reviewIds || [];
@@ -323,7 +383,7 @@ export class Chat {
         : await this.rpc.request('turn/start', {
             threadId,
             input,
-            ...(choice ? { model: choice.id, effort: choice.effort } : {}),
+            ...(choice ? { model: choice.id, effort: this.effort } : {}),
             approvalsReviewer: 'user',
             approvalPolicy: 'on-request',
           });

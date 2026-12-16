@@ -101,8 +101,10 @@ export function createPreview({
     const ticket = ++loadTicket;
     if (review.active) {
       if (tools.timeline?.active) annotations.annotate();
+      if (tools.workbench?.projects?.bound) annotations.annotate();
       exitBrush();
       if (review.captureTimers.size) await settleAttachments(review.active);
+      tools.workbench?.projects?.beforeReload(review.active);
       if (ticket !== loadTicket) return false;
       review.active.endedAt = iso();
       review.active.draft = $('note-text').value;
@@ -153,6 +155,7 @@ export function createPreview({
     sizeFrame();
     player.iframe = mountFrame(name, doc, 'selection-box');
     fingerprint(bytes, session);
+    tools.workbench?.projects?.tagSession(session);
     addRecord('load', { text: '载入 ' + name });
     scheduleSave();
   }

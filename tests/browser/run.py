@@ -19,12 +19,17 @@ def cases(args, out):
     yield 'packages-lite', 'verify_packages.py', LITE, APPROVAL_DEMO, out / 'packages-lite'
     yield 'layout-export', 'verify_layout_export.py'
     yield 'lite', 'verify_lite.py'
+    yield 'projects', 'verify_projects.py', '--out', out / 'projects'
     if args.smoke:
         return
+    yield 'project-storage', 'verify_project_storage.py', '--out', out / 'project-storage'
+    yield 'project-entry', 'verify_project_entry.py', '--out', out / 'project-entry'
     yield 'params', 'verify-params.py', WORKBENCH
     yield 'param-groups', 'verify_param_groups.py', WORKBENCH, LITE
     yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
     yield 'update', 'verify-update.py', WORKBENCH, LITE
+    yield 'channel-packing', 'verify_channel_packing.py', '--out', out / 'channel-packing'
+    yield 'channel-builds', 'verify_channel_builds.py'
     yield 'export-folders', 'verify_export_folders.py'
     yield 'knowledge', 'verify_library.py'
     if args.knowledge:
@@ -92,7 +97,7 @@ def run(args, out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--smoke', action='store_true', help='Only test packages, approval, layout export and Lite')
+    parser.add_argument('--smoke', action='store_true', help='Run packages, approval, layout export, Lite and project exchange')
     parser.add_argument('--out', type=Path, help='Keep logs, reports and fixture exports in this directory')
     parser.add_argument('--jobs', type=int, default=1, help='Number of concurrent Chrome instances')
     parser.add_argument('--rv', type=Path, help='Optional Cocos repair level HTML for camera and picking regressions')

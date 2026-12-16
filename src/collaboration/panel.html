@@ -23,9 +23,8 @@
       <p>一起读退回意见，引用选中的对象和时间点，生成可逐包复验的候选版本。</p>
       <div class="co-card">
         <strong>启动本机协同服务</strong>
-        <p>从 v2.0 工程包运行「启动Codex协同工作台.cmd」。把项目文件夹拖到启动器上，可以绑定自己的试玩工程。</p>
-        <code>npm run collab</code>
-        <p>使用启动器打开的配对页面。需要 Node.js 24，智能对话还需在本机登录 Codex CLI。</p>
+        <p id="co-desktop-help">解压 Windows 版，双击「试玩工作台.exe」。通过窗口顶部的协同设置选择开发目录，使用本机 Codex 登录状态。</p>
+        <button class="accent" id="co-start-service" hidden>启动服务</button>
       </div>
       <p>当前 HTML 仍可离线审阅、调参和导出，不会自动连接本地服务。</p>
     </div>
@@ -62,6 +61,8 @@
         <div class="co-row">
           <button id="co-add" class="co-plain" title="添加上下文">＋ 引用</button>
           <select id="co-model" aria-label="Codex 模型" class="co-ellipsis" disabled></select>
+          <select id="co-effort" aria-label="推理强度" title="推理强度" hidden></select>
+          <button class="co-plain" id="co-refresh-models" aria-label="刷新模型" title="刷新模型" disabled>↻</button>
           <button id="co-stop" hidden>停止</button>
           <button id="co-send" class="accent">发送 ↑</button>
         </div>

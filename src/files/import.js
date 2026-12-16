@@ -1,11 +1,12 @@
 // Pick and drop use the same reader in both editions, including multi-entry ZIPs.
-export const createPlayableImporter = (loadSource, toast) => {
+export const createPlayableImporter = (loadSource, toast, intercept) => {
   const $ = (id) => document.getElementById(id);
   let importTicket = 0;
   async function importFile(file) {
     if (!file) return;
     const ticket = ++importTicket;
     try {
+      if (intercept?.(file)) return;
       let bytes = new Uint8Array(await file.arrayBuffer()),
         name = file.name,
         entry = 'index.html';
@@ -31,7 +32,11 @@ export const createPlayableImporter = (loadSource, toast) => {
         name = selectedPath.split('/').pop();
         bytes = entries[selectedPath];
       }
-      if (ticket === importTicket) await loadSource(bytes, name, 'import', { entry });
+      if (ticket === importTicket)
+        await loadSource(bytes, name, 'import', {
+          entry,
+          sourcePath: file.name === name ? name : file.name + '!' + entry,
+        });
     } catch (err) {
       if (ticket === importTicket) toast('导入失败 · ' + err.message);
     }

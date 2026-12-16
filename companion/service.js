@@ -67,7 +67,7 @@ export function locateService(project) {
 export async function startService(options = {}) {
   const project = createProject(options);
   const release = loadRelease();
-  const cli = options.cli || codexBinary(options.codex);
+  const cli = options.cli || codexBinary(options.codex, options.runningCodex);
   const sockets = new WebSocketServer({
     noServer: true,
     maxPayload: 1024,
@@ -102,6 +102,9 @@ export async function startService(options = {}) {
   });
   const authority = host + ':' + server.address().port;
   const origin = 'http://' + authority;
+  const appOrigin = 'https://workbench.playable.invalid';
+  const isApp = (value) => options.desktop === true && value === appOrigin;
+  const isUI = (value) => value === origin || isApp(value);
   let store,
     jobs,
     chat,
@@ -159,7 +162,7 @@ export async function startService(options = {}) {
           alive = e.code === 'EPERM';
         }
       }
-      check(!alive, '本工程已有协同服务，请使用 --pair 打开新页面。');
+      check(!alive, '本工程已有协同服务。请先关闭原窗口的服务，或切换到其他开发目录。');
       unlinkSync(lock);
     }
     writeFileSync(
@@ -199,7 +202,7 @@ export async function startService(options = {}) {
     if (
       req.headers.host !== authority ||
       req.url !== '/events' ||
-      req.headers.origin !== origin ||
+      !isUI(req.headers.origin) ||
       protocol !== 'wb-v2' ||
       other.length ||
       !session(token)
@@ -262,6 +265,20 @@ export async function startService(options = {}) {
     check(!closed, '服务已停止', 'OFFLINE', 503);
     check(req.headers.host === authority, '访问地址无效', 'HOST', 403);
     const path = req.url;
+    if (isApp(req.headers.origin) && path.startsWith('/api/')) {
+      res.setHeader('Access-Control-Allow-Origin', appOrigin);
+      res.setHeader('Vary', 'Origin');
+      if (req.method === 'OPTIONS') {
+        check(req.headers['access-control-request-method'] === 'POST', '方法不支持', 'METHOD', 405);
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        res.setHeader('Access-Control-Allow-Methods', 'POST');
+        if (req.headers['access-control-request-private-network'] === 'true')
+          res.setHeader('Access-Control-Allow-Private-Network', 'true');
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+    }
     if (req.method === 'GET' && (path === '/' || path === '/lite')) {
       const edition = path === '/' ? 'full' : 'lite';
       return bytes(res, release[edition].bytes, 'text/html; charset=utf-8');
@@ -284,7 +301,7 @@ export async function startService(options = {}) {
       check(sameToken(bearer, cliToken) || sameToken(bearer, appToken), '未授权的 MCP 请求', 'AUTH', 401);
       return serveMcp(service, req, res, await read(req, limit.meta), sameToken(bearer, appToken));
     }
-    check(req.headers.origin === origin, '请求来源不受信任', 'ORIGIN', 403);
+    check(isUI(req.headers.origin), '请求来源不受信任', 'ORIGIN', 403);
     if (path === '/api/pair') {
       const { key } = await read(req, 512);
       check(
@@ -413,8 +430,14 @@ export async function startService(options = {}) {
       case '/api/chat/connect':
         await chat.connect();
         return reply(chat.state());
+      case '/api/chat/models':
+        await chat.refreshModels();
+        return reply(chat.state());
       case '/api/chat/model':
         chat.chooseModel(data.model);
+        return reply(chat.state());
+      case '/api/chat/effort':
+        chat.chooseEffort(data);
         return reply(chat.state());
       case '/api/chat/select':
         chat.select(data);

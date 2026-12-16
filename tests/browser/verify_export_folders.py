@@ -43,9 +43,17 @@ def route(ctx, page, folder, key):
 
 
 def written(page, folder, pattern, count=1):
-    deadline = time.monotonic() + 9
+    deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        files = sorted([p for p in folder.glob(pattern) if p.stat().st_size])
+        # Windows can expose a non-empty size before the browser releases its exclusive writer.
+        files = []
+        for file in sorted(folder.glob(pattern)):
+            try:
+                with file.open('rb') as stream:
+                    if stream.read(1):
+                        files.append(file)
+            except (FileNotFoundError, PermissionError):
+                continue
         if len(files) >= count:
             return files
         page.wait_for_timeout(80)

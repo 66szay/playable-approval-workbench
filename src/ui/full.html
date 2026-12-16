@@ -8,10 +8,11 @@
     <title>试玩审批工作台</title>
     <!-- REVIEW_STYLES -->
   </head>
-  <body data-workspace="review">
+  <body data-workspace="review" data-launch>
     <header class="masthead">
       <div class="brand">
         {{include:ui/brand}}
+        <button type="button" id="project-menu" data-pj="center" aria-haspopup="dialog" title="工程与版本管理">工程 <span>⌄</span></button>
         <h1>试玩审批工作台</h1>
       </div>
       <div class="session-status">
@@ -38,7 +39,9 @@
         <button id="skill-guide-button" type="button" aria-haspopup="dialog" aria-controls="skill-guide" title="使用指南" aria-label="使用指南"><span class="sr-only">使用指南</span></button>
       </div>
     </header>
+    {{include:collaboration/desktop}}
     {{include:ui/palette}}
+    {{include:projects/shell}}
     <main>
       <section class="workspace" aria-label="试玩工作区">
         {{include:editor/hierarchy}}
@@ -62,6 +65,7 @@
     {{include:ui/dialogs}}
     {{include:storage/exports}}
     {{include:collaboration/dialog}}
+    {{include:channels/dialog}}
     <div id="saved-file" hidden role="status"></div>
     {{include:knowledge/panel}}
     <!-- WORKBENCH_KNOWLEDGE -->

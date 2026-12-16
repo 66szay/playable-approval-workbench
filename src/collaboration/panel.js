@@ -1,6 +1,7 @@
 import { $ } from '../ui/dom.js';
 import { controls } from './elements.js';
-import { createClient } from './client.js';
+import { createClient, desktop } from './client.js';
+import { mountDesktop } from './desktop.js';
 import { createSync } from './sync.js';
 import { createContext } from './context.js';
 import { createJobsView } from './jobs-view.js';
@@ -12,7 +13,9 @@ export function mountCollaboration(host) {
     revision = 0,
     noticeTimer,
     refreshTimer,
-    started = false;
+    started = false,
+    shell,
+    lastProject;
   function notice(message, persist = false) {
     clearTimeout(noticeTimer);
     $('co-notice').hidden = !message;
@@ -40,10 +43,32 @@ export function mountCollaboration(host) {
       b.setAttribute('aria-pressed', String(chosen));
       $('co-' + b.dataset.coView).hidden = !chosen;
     }
-    if (next === 'chat') chat.render();
+    if (next === 'chat' && data) chat.render();
   }
   for (const b of document.querySelectorAll('[data-co-view]')) b.onclick = () => switchView(b.dataset.coView);
+  function openChat() {
+    document.body.removeAttribute('data-launch');
+    host.setPane('codex');
+    switchView('chat');
+    if (client.online) $('co-text').focus();
+  }
+  function projectChanged() {
+    context.clear();
+    $('co-text').value = '';
+    switchView('chat');
+  }
   function offline(message) {
+    if (desktop) {
+      revision++;
+      clearTimeout(refreshTimer);
+      data = null;
+      sync.detach();
+      ui.close();
+      $('co-offline').hidden = false;
+      for (const name of ['online', 'project', 'sessions', 'new', 'unread']) $('co-' + name).hidden = true;
+      shell?.offline(message);
+      notice('');
+    }
     $('co-connection').textContent = '已离线';
     $('co-connection').dataset.ok = 'false';
     if (message) notice(message, true);
@@ -61,6 +86,7 @@ export function mountCollaboration(host) {
     context.render();
     jobs.render();
     chat.render();
+    shell?.chat();
     if (data.chat.error && data.chat.threadId) notice(data.chat.error);
   }
   async function connected(projectId) {
@@ -68,12 +94,23 @@ export function mountCollaboration(host) {
       notice('');
       await refresh();
       if (!data || projectId !== data.project.id) throw Error('本机工程不一致，请重新配对。');
+      if (desktop && lastProject && lastProject !== projectId) {
+        projectChanged();
+      }
+      lastProject = projectId;
       await sync.bind(data);
+      if (!client.online || projectId !== data?.project.id) return;
+      shell?.online();
       $('co-offline').hidden = true;
       for (const name of ['online', 'project', 'sessions', 'new']) $('co-' + name).hidden = false;
-      if (!started) {
+      if (desktop) {
+        if (data.chat.status === 'offline' && data.chat.binary) {
+          await api('chat/connect');
+          await refresh();
+        }
+      } else if (!started) {
         started = true;
-        host.setPane('codex');
+        openChat();
         if (data.project.demo && !data.snapshot && !host.current() && data.project.entryStatus?.hash)
           await chat.openEntry();
       }
@@ -86,6 +123,7 @@ export function mountCollaboration(host) {
     if (type === 'chat') {
       data.chat = value;
       chat.render();
+      shell?.chat();
       if (value.error) notice(value.error);
       return;
     }
@@ -101,7 +139,8 @@ export function mountCollaboration(host) {
     if (type === 'warning') notice(value.at(-1));
     schedule();
   }
-  client.start();
+  if (desktop) shell = mountDesktop({ ...common, client, offline, openChat, projectChanged });
+  else client.start();
   return {
     ...sync,
     show() {

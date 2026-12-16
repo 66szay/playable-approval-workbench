@@ -28,7 +28,7 @@ async function run(edition) {
   const dataDir = mkdtempSync(join(tmpdir(), 'wb-ui-'));
   const service = await startService({ dataDir, port: 0 });
   const { origin, store } = service;
-  const client = new Client({ name: 'workbench-ui-test', version: '2.0.0' });
+  const client = new Client({ name: 'workbench-ui-test', version: '2.1.0' });
   const transport = new StreamableHTTPClientTransport(new URL(origin + '/mcp'), {
     requestInit: {
       headers: { Authorization: 'Bearer ' + locateService(service.project).cliToken },

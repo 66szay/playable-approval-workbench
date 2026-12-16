@@ -1,3 +1,4 @@
+import { mountChannels } from '../channels/dialog.js';
 import { createApprovalDialog } from '../approval/dialog.js';
 import { withParams } from '../source/index.js';
 import { prepareBatch } from './batch.js';
@@ -12,6 +13,8 @@ export function createPackages({
   reviewFrame,
   onReport,
   changed,
+  inProject,
+  exported,
 }) {
   const $ = (id) => document.getElementById('pkg-' + id);
   const showApproval = createApprovalDialog($, downloadJSON, reviewFrame, onReport);
@@ -19,7 +22,8 @@ export function createPackages({
     profiles = new Map();
   let active,
     switching,
-    busy = false;
+    busy = false,
+    revision = 0;
 
   function status(msg, error = false) {
     $('status').textContent = msg;
@@ -53,8 +57,11 @@ export function createPackages({
         const size = Math.ceil(new Blob([item.html]).size / 1024) + ' KB';
         const detail = (item === active ? '基准 · ' : '') + size + (item.note ? ' · ' + item.note : '');
         const r = row(item.name, detail, [
-          [item === active ? '已是基准' : '设为基准', item === active ? null : () => choose(item)],
-          ['移除', () => remove(item)],
+          [
+            item === active ? '已是基准' : inProject() ? '随版本保存' : '设为基准',
+            item === active || inProject() ? null : () => choose(item),
+          ],
+          ['移除', inProject() && item === active ? null : () => remove(item)],
         ]);
         r.setAttribute('aria-current', String(item === active));
         return r;
@@ -95,13 +102,16 @@ export function createPackages({
     }
   }
 
-  async function snapshot() {
+  async function snapshot(readParams = true) {
     const target = active;
     if (!target) throw Error('请先选择基准包');
     let result;
-    await exportSource((data) => {
-      result = data;
-    });
+    await exportSource(
+      (data) => {
+        result = data;
+      },
+      { readParams },
+    );
     if (!result || active !== target || target.name !== result.name) {
       throw Error('请等待基准包加载完成，确认已应用待修改的素材后重试');
     }
@@ -130,6 +140,7 @@ export function createPackages({
     if (index < 0) return;
     entries.splice(index, 1);
     changed?.();
+    revision++;
     if (item === active) {
       active = null;
       if (entries.length) open(entries[0]);
@@ -139,12 +150,18 @@ export function createPackages({
 
   function opened(html, name, existing) {
     if (existing?.workspace) return;
+    revision++;
     if (switching && switching.name === name && html === switching.html) {
       active = switching;
     } else {
       // A normal import starts a new session. Never export an unrelated old game.
       entries.length = 0;
-      active = { name, html, originalHTML: html };
+      active = {
+        name,
+        html,
+        originalHTML: existing?.originalHTML ?? html,
+        path: existing?.sourcePath || name,
+      };
       entries.push(active);
     }
     switching = null;
@@ -177,6 +194,7 @@ export function createPackages({
     if (active !== before) throw Error('基准包发生变化，请重新操作');
     entries.push(...added);
     if (added.length) changed?.();
+    if (added.length) revision++;
     if (!active && entries.length) open(entries[0]);
     status(['已添加 ' + added.length + ' 个包', ...errors].join('\n'), errors.length > 0);
   }
@@ -186,20 +204,16 @@ export function createPackages({
     const name = safeName(stem($('name').value.trim() || base.name));
     const handle = mode === 'save' ? await chooseTarget(name, entries.length > 1) : null;
     if (base !== active) throw Error('基准包发生变化，请重新操作');
-    const { params } = await snapshot();
-    const { values } = parameterProfiles.create(params, '批量', true);
-    const { results, count, note } = await prepareBatch({
-      entries: [...entries],
-      base,
-      descriptors: params.descriptors,
-      values,
-      strict: $('strict').checked,
-      writeParams: withParams,
-      probe: probeStartup,
-      status,
-    });
-    if (base !== active) throw Error('基准包发生变化，请重新操作');
-    if (mode !== 'apply') await saveBatch(name, results, handle);
+    const { results, count, note } = await prepare(base, status);
+    if (mode !== 'apply') {
+      await saveBatch(name, results, handle);
+      exported?.(
+        Array.from(results, ([item, html]) => ({
+          name: results.size > 1 ? safeName(stem(item.name)) + '.html' : name + '.html',
+          html,
+        })),
+      );
+    }
     for (const [item, html] of results) Object.assign(item, { html, note });
     changed?.();
     status(
@@ -212,6 +226,49 @@ export function createPackages({
         note,
     );
   }
+
+  async function prepare(base, report) {
+    const { params } = await snapshot();
+    const { values } = parameterProfiles.create(params, '批量', true);
+    const prepared = await prepareBatch({
+      entries: [...entries],
+      base,
+      descriptors: params.descriptors,
+      values,
+      strict: $('strict').checked,
+      writeParams: withParams,
+      probe: probeStartup,
+      status: report,
+    });
+    if (base !== active) throw Error('基准包发生变化，请重新操作');
+    return prepared;
+  }
+
+  mountChannels({
+    source: () => ({
+      revision,
+      active,
+      name: $('name').value.trim(),
+      entries: [...entries],
+    }),
+    // Only lock the package editor while producing an immutable copy.
+    async capture(batch, report) {
+      if (busy || switching || !active) throw Error('请先导入试玩并等待基准包加载完成');
+      busy = true;
+      render();
+      try {
+        if (!batch) {
+          const { html, name } = await snapshot(false);
+          return [{ name, html }];
+        }
+        const { results } = await prepare(active, report);
+        return Array.from(results, ([item, html]) => ({ name: item.name, html }));
+      } finally {
+        busy = false;
+        render();
+      }
+    },
+  });
 
   bindInputs($, run, add, addProfile);
   for (const id of ['all', 'delta']) {
@@ -228,6 +285,18 @@ export function createPackages({
   render();
   return {
     opened,
+    snapshots(html) {
+      return [active, ...entries.filter((item) => item !== active)].filter(Boolean).map((item) => ({
+        name: item.originalName || item.name,
+        path: item.path || item.name,
+        html: item === active ? html : item.html,
+        originalHTML: item.originalHTML,
+      }));
+    },
+    resetProfiles() {
+      profiles.clear();
+      render();
+    },
     refresh: render,
     original: () => active?.originalHTML,
     capture(html, name) {
@@ -249,6 +318,7 @@ export function createPackages({
       return entries.length > 1;
     },
     close() {
+      revision++;
       active = switching = null;
       entries.length = 0;
       $('name').value = $('profile-name').value = '';

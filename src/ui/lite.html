@@ -8,10 +8,11 @@
     <title>试玩审批工作台 · 精简版</title>
     <!-- REVIEW_STYLES -->
   </head>
-  <body class="lite" data-workspace="params">
+  <body class="lite" data-workspace="params" data-launch>
     <header class="masthead">
       <div class="brand">
         {{include:ui/brand}}
+        <button type="button" id="project-menu" data-pj="center" aria-haspopup="dialog" title="工程与版本管理">工程 <span>⌄</span></button>
         <h1>试玩审批工作台</h1><span class="edition">精简版</span>
       </div>
       <div class="header-actions">
@@ -24,18 +25,22 @@
         <button id="skill-guide-button" type="button" aria-label="使用指南" aria-controls="skill-guide" title="使用指南"></button>
       </div>
     </header>
+    {{include:collaboration/desktop}}
     {{include:ui/palette}}
+    {{include:projects/shell}}
     <main>
       <section class="workspace" aria-label="试玩工作区">
         <section class="panel stage" id="stage-panel">
           {{include:ui/viewport}}
           <div id="stage-well" class="stage-well">
             <div id="stage-empty" class="empty-state">
-              {{include:ui/art}}
-              <strong>拖入试玩文件</strong>
-              <p>支持单文件 HTML 和 ZIP 压缩包</p>
-              <button id="stage-import" class="accent" type="button">选择本地文件</button>
-              <button id="try-example" class="text-button" type="button">打开示例试玩</button>
+              {{include:projects/welcome}}
+              <div class="pj-quick">
+                <span>临时审阅</span>
+                <button id="stage-import" type="button">打开单个试玩</button>
+                <button id="try-example" class="text-button" type="button">打开示例试玩</button>
+                <button type="button" data-pj="empty" class="text-button">进入编辑区 ›</button>
+              </div>
             </div>
             <div id="viewport-preview">
               <div id="frame-wrap" hidden>
@@ -112,6 +117,7 @@
         <p>「导出审阅 JSON」保存本次试玩的批注、笔迹和可用截图，也会收录当前未记录的内容。「导出试玩 HTML」保存调参与换皮结果。切换试玩或关闭页面前请先导出。</p>
       </section>
       {{include:collaboration/guide}}
+      {{include:projects/guide}}
       {{include:timeline/guide}}
       {{include:knowledge/guide}}
       {{include:approval/guide}}
@@ -119,6 +125,7 @@
     {{include:ui/dialogs}}
     {{include:storage/exports}}
     {{include:collaboration/dialog}}
+    {{include:channels/dialog}}
     <div id="saved-file" hidden role="status"></div>
     {{include:knowledge/panel}}
     <!-- WORKBENCH_KNOWLEDGE -->

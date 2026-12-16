@@ -58,6 +58,7 @@ def run(html):
             }""")
             expect(page.frame_locator('#game-frame').locator('#object')).to_be_visible()
             page.reload()
+            page.locator('[data-pj=empty]').click()
             assert dimensions(page)['hierarchy-panel'] == enlarged['hierarchy-panel']
             assert dimensions(page)['inspector-panel'] == enlarged['inspector-panel']
             assert dimensions(page)['journal-panel'] == enlarged['journal-panel']
@@ -91,6 +92,7 @@ def run(html):
             assert adjusted['journal-panel'][1] == mobile['journal-panel'][1] + 65
             assert adjusted['game-frame'] == adjusted['stage-well']
             page.reload()
+            page.locator('[data-pj=empty]').click()
             restored = dimensions(page)
             assert all(restored[k] == v for k,v in adjusted.items() if k.endswith('-panel'))
             page.locator('[data-work=assets]').click()

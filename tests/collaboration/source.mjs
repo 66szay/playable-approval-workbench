@@ -83,7 +83,7 @@ if (!useConfiguredSandbox) {
   writeFileSync(
     join(process.env.CODEX_HOME, 'config.toml'),
     [
-      'model="gpt-5.5"',
+      'model="workbench-fixture"',
       'model_provider="offline"',
       'check_for_update_on_startup=false',
       '[model_providers.offline]',
@@ -105,12 +105,16 @@ if (!useConfiguredSandbox) {
 class TestProcess extends CodexProcess {
   async request(method, params, timeout) {
     if (useConfiguredSandbox && method === 'thread/start') {
+      // apply_patch is a custom tool only on models that support it. Use
+      // the installed catalog's actual default with the loopback provider.
+      const { data } = await super.request('model/list', { includeHidden: false, limit: 100 });
+      this.fixtureModel = (data.find((m) => m.isDefault) || data[0]).id;
       const result = await super.request(
         method,
         {
           ...params,
           ephemeral: true,
-          model: 'gpt-5.5',
+          model: this.fixtureModel,
           modelProvider: 'workbench_fixture',
           config: {
             model_providers: {
@@ -132,7 +136,7 @@ class TestProcess extends CodexProcess {
       assert.equal(result.modelProvider, 'workbench_fixture');
       return result;
     }
-    if (useConfiguredSandbox && method === 'turn/start') params = { ...params, model: 'gpt-5.5' };
+    if (useConfiguredSandbox && method === 'turn/start') params = { ...params, model: this.fixtureModel };
     return super.request(method, params, timeout);
   }
 }

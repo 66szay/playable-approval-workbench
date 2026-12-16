@@ -10,11 +10,11 @@ import zipfile
 root = Path(__file__).resolve().parents[2]
 base = root / 'artifacts'
 head = 'playable-approval-workbench/'
-runtime = base / '试玩审批工作台-v2.0.0-Codex协同开发版.zip'
 source = base / '试玩审批工作台-独立工程.zip'
 output = root / 'evidence/collaboration'
 output.mkdir(parents=True, exist_ok=True)
 release = json.loads((root/'distribution/release.json').read_bytes())
+runtime = base / ("试玩审批工作台-v"+release['version']+"-开发环境.zip")
 report = {'version': release['version'], 'artifacts': []}
 
 def run(args, cwd):
@@ -38,7 +38,7 @@ for filename in (source, runtime):
             assert not rel.startswith(('evidence/', 'artifacts/', '.git/', '.codex/'))
             assert not n.endswith(('.sqlite', 'auth.json', 'runtime.json', '.log', '.toml', '.env'))
         assert z.testzip() is None
-        for n in ['package.json', 'package-lock.json', '启动Codex协同工作台.cmd', '连接终端Codex.cmd',
+        for n in ['package.json', 'package-lock.json', 'desktop/Workbench.csproj', 'desktop/Program.cs', 'scripts/desktop.py',
                   'docs/Codex协同开发.md', 'companion/start.js', 'companion/build-example.js',
                   'examples/approval-demo.html', 'examples/collaboration-profile.json']:
             assert z.read(head+n)==(root/n).read_bytes(), n

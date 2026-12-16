@@ -32,6 +32,7 @@ import { bindGameActions } from './frame.js';
 import { createTimeline } from '../timeline/panel.js';
 import { createFrameInspector } from '../timeline/inspection.js';
 import { createHistoryEdits } from '../approval/history-edits.js';
+import { mountProjects } from '../projects/manager.js';
 
 const state = createState();
 const { review, player, scene, editing, tools } = state;
@@ -202,9 +203,11 @@ const preview = createPreview({
   receive,
 });
 const { loadSource, sizeFrame } = preview;
-const importFile = createPlayableImporter(loadSource, toast);
+const importFile = createPlayableImporter(loadSource, toast, (file) =>
+  tools.workbench?.projects?.intercept(file),
+);
 function wire() {
-  tools.fileDrop = mountReviewFileDrop(importFile, toast);
+  tools.fileDrop = mountReviewFileDrop(importFile, toast, (data) => tools.workbench.projects.drop(data));
   tools.pickPreview = createPickPreview($('viewport-preview'));
   tools.worldControls = createReviewWorldControls({
     post,
@@ -257,6 +260,30 @@ function wire() {
     reload: (html, name, workspace) => loadSource(new TextEncoder().encode(html), name, 'variant', workspace),
   });
   bindGameActions(importFile, tools.workbench, preview.closeGame);
+  mountProjects(tools.workbench, {
+    toast,
+    cancelImport: importFile.cancel,
+    closeGame: preview.closeGame,
+    load: (bytes, name, info) => loadSource(bytes, name, 'project', info),
+    async beforeExit() {
+      if (tools.brush?.hasInk) annotate();
+      await annotations.settleAttachments(review.active);
+      saveNow();
+      return !$('save-state').textContent.includes('不可用') || confirm('本地草稿未能保存，是否仍要继续？');
+    },
+    scope(enabled) {
+      drafts.projectScope(enabled);
+      renderSessions();
+      renderJournal();
+    },
+    async snapshot(flush) {
+      if (!review.active) return null;
+      if (flush) annotate();
+      const session = review.active;
+      await annotations.settleAttachments(session);
+      return structuredClone(session);
+    },
+  });
   reviewHierarchyIcons.legend($('type-legend'));
   setInterval(refreshVisibleRows, 700);
   tools.gizmo = reviewGizmo.mount($('frame-wrap'), {
@@ -406,6 +433,7 @@ function wire() {
   });
   $('attach-object').addEventListener('change', syncControls);
   $('note-text').addEventListener('input', () => {
+    tools.workbench.projects?.changed();
     if (review.active) review.active.draft = $('note-text').value;
     syncControls();
     scheduleSave();

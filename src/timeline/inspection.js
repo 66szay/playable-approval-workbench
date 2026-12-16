@@ -274,9 +274,11 @@ export function createFrameInspector({
     const method =
       source === 'recorded-bounds'
         ? '录制时的屏幕范围 · 近似命中' + (index.partial ? ' · 部分对象' : '')
-        : source === 'state-hit'
-          ? '历史状态重绘 · 按场景点选'
-          : '已核对重演画面 · 按场景点选';
+        : source === 'recorded-projection'
+          ? '历史相机投影 · 按录制范围近似命中'
+          : source === 'state-hit'
+            ? '历史状态重绘 · 按场景点选'
+            : '已核对重演画面 · 按场景点选';
     const scope =
       node.kind === 'canvas-draw'
         ? ' · 绘制项'
@@ -299,11 +301,18 @@ export function createFrameInspector({
       const { signal } = operation;
       busy = true;
       try {
-        const node = sanitizeFrameNode(await view.pick(frame, point));
+        const result = await view.pick(frame, point);
+        const node = sanitizeFrameNode(result.node);
         if (signal.aborted || current !== frame) return;
         busy = false;
-        if (node) hits = [];
-        choose(node, 'state-hit', append, toggle);
+        if (node)
+          hits = Array.isArray(result.hits)
+            ? result.hits
+                .slice(0, 32)
+                .map((n) => sanitizeFrameNode(n))
+                .filter(Boolean)
+            : [];
+        choose(node, screen.dataset.projected ? 'recorded-projection' : 'state-hit', append, toggle);
       } catch (e) {
         if (signal.aborted) return;
         busy = false;
@@ -381,7 +390,7 @@ export function createFrameInspector({
     if (!target.replay) return preview.show(target.layers[0], viewport);
     if (frame.stateOnly)
       return preview.query(async () => ({
-        node: sanitizeFrameNode(await view.pick(frame, target.location)),
+        node: sanitizeFrameNode((await view.pick(frame, target.location)).node),
         viewport,
       }));
     // Never start a replay on hover. Reuse only a previously verified frame.
@@ -419,7 +428,7 @@ export function createFrameInspector({
     if (busy || !hits.length) return;
     beforeMove();
     layer = (layer + 1) % hits.length;
-    choose(hits[layer], 'recorded-bounds');
+    choose(hits[layer], screen.dataset.projected ? 'recorded-projection' : 'recorded-bounds');
   };
   $('history-query').onclick = () => {
     beforeMove();

@@ -61,7 +61,7 @@ export function createApprovalDialog($, downloadJSON, reviewFrame, onReport) {
     $('include-replay').checked = false;
     $('replay-reference').hidden = true;
     if (frame) {
-      const shot = frame.blob ? await recordedCapture(frame).catch(() => null) : null;
+      const shot = frame.blob || frame.picture ? await recordedCapture(frame).catch(() => null) : null;
       if (reviewFrame() === frame) {
         reference = {
           source: shot ? 'preview-recording' : 'preview-state',

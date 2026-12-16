@@ -148,7 +148,7 @@ def scrub_timeline(page, name, out):
     box = seek.bounding_box()
     left, right, y = box["x"] + 2, box["x"] + box["width"] - 2, box["y"] + box["height"] / 2
     hovered = []
-    kind = "对象示意" if name == "cocos" else "状态预览"
+    kind = "录制画面" if name == "cocos" else "状态预览"
     card = page.locator("#timeline-keys .tl-key").last
     mini = check_thumbnail(
         card.locator("canvas"),
@@ -283,7 +283,11 @@ def verify(page, args, cocos):
     note = notes[-1]
     assert note["recordedFrame"] == actual["serial"] == note["target"]["history"]["recordedFrame"]
     assert note["elapsedMs"] == actual["ms"] and note["frame"] == actual["frame"]
-    assert note["target"]["name"] == contact["name"] and "screenshot" not in note
+    assert note["target"]["name"] == contact["name"]
+    if cocos:
+        assert note["screenshot"]["dataUrl"].startswith("data:image/jpeg;base64,")
+    else:
+        assert "screenshot" not in note
     assert str(note["target"]["id"]) == selected.get_attribute("data-node-id")
     loc("#timeline-live").click()
     expect(loc("#history-inspection")).to_be_hidden()

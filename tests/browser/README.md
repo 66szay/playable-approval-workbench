@@ -17,6 +17,17 @@ npm run test:browser -- --out evidence/browser
 
 ## 状态回放和历史对象
 
+用对应原包单独复测 v1.9.1 的画面、对象与待审批建议。每项都接受 --html 指向另一份工作台。建议在同一台机器上串行执行并记录 HTML 摘要，计时只代表桌面浏览器的定位和绘制确认。
+
+```powershell
+python -B -X utf8 tests/browser/verify_timeline_rv_merge.py --game $rv --out evidence/timeline-1216/rv/final
+python -B -X utf8 tests/browser/verify_timeline_sand.py --game $sand --out evidence/timeline-1216/sand/final
+python -B -X utf8 tests/browser/verify_timeline_sand.py --game $sand --landscape --out evidence/timeline-1216/sand/landscape
+python -B -X utf8 tests/browser/verify_timeline_cake.py --game $cake --out evidence/timeline-1216/cake/final
+```
+
+以上变量分别指向房车旅行白天 Cocos 版、沙画接接乐 R7 和合成蛋糕简单 8 标准版 AppLovin 的本地 HTML。
+
 `verify_no_replay_scrub.py` 验证静态 SVG、两端往返拖动、密集输入、悬停预览、8 倍播放与历史批注，监听任何独立重演 iframe 或重演协议。提供 `--game 房车旅行-白天.html` 还会验证 Cocos 开局占位处理和历史角色位置。`verify_trace_only.py` 验证两版在整段仅有轨迹或局部存在空档时的画面、选区和批注一致性。
 
 `verify_history_hierarchy.py` 使用同位置替换的按钮验证历史对象身份、播放中点击暂停、重绘完成前点击、画面与左侧层级互选、Ctrl 与 Shift 多选和 Q 工具。还会实际拖动手柄和滑条、记录显隐、撤销、多选变换，导出并检查历史批注，核对返回现场后的选区、搜索、时钟和表单。Cocos 用例另外检查三维投影手柄、建议预填和历史坐标。
@@ -48,8 +59,6 @@ python tests/browser/verify_model_preview.py distribution/playable-workbench.htm
 ```
 
 `--rv` 增加 Cocos 视口选择、编辑器相机、真实场景尺寸、自动重演、状态回放与无重演拖动六组，`--cake` 增加蛋糕订单的 Cocos 盘面与进度恢复，`--sand` 增加沙桶、输送机及沙画区域的预览与导出检查。`--rv-html` 增加纯 HTML 3D 相机及实际状态回溯两组。后者通过鼠标走位、开包、取件和合成，恢复几个历史帧后核对游戏数据、点选、多选、镜头和新分支结果。`--brick` 使用小炮拼积木房车关原件，在暂停和回溯后从模型像素直接选取实例，比较游戏时钟、镜头变化、前后选区和新分支。五个参数可以分别使用。
-
-`--rv` 增加 Cocos 视口选择、编辑器相机、真实场景尺寸、自动重演与状态回放五组，`--cake` 增加蛋糕订单的 Cocos 盘面与进度恢复，`--sand` 增加沙桶、输送机及沙画区域的预览与导出检查。`--rv-html` 增加纯 HTML 3D 相机及实际状态回溯两组。后者通过鼠标走位、开包、取件和合成，恢复几个历史帧后核对游戏数据、点选、多选、镜头和新分支结果。`--brick` 使用小炮拼积木房车关原件，在暂停和回溯后从模型像素直接选取实例，比较游戏时钟、镜头变化、前后选区和新分支。五个参数可以分别使用。
 
 ## 渠道出包回归
 

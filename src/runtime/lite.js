@@ -87,7 +87,7 @@ import { installReviewParams } from '../parameters/runtime.js';
       event.stopImmediatePropagation();
       const p = m.payload || {};
       try {
-        if (m.type === 'stateView') recorder.command(p);
+        if (m.type === 'stateView') await recorder.command(p);
         else if (m.type === 'statePreview') await recorder.preview(p);
         else if (m.type === 'recording') recorder.set(p);
         else if (m.type === 'replayPlan') recorder.replayPlan(p);

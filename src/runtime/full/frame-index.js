@@ -202,7 +202,7 @@ export function createIndexSampler(now, read) {
   let next = 0;
   return (info, input) => {
     const start = now();
-    if (info.replay && !info.stop && !input && start < next) return;
+    if (!info.stateOnly && info.replay && !info.stop && !input && start < next) return;
     const index = read(info.viewport);
     const data = index ? JSON.stringify(index) : undefined;
     const cost = now() - start;

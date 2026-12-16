@@ -137,7 +137,7 @@ export function createHistoryEdits({ toast, record }) {
       note.value = status.textContent = '';
       $('history-edit-stamp').textContent =
         timecode(frame.ms) +
-        (frame.blob ? ' · 录制帧 #' : ' · 状态帧 #') +
+        (frame.blob || frame.picture ? ' · 录制帧 #' : ' · 状态帧 #') +
         frame.serial +
         ' · ' +
         nodes.length +

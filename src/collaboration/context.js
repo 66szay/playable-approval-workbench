@@ -135,20 +135,44 @@ export function createContext({
         ),
       );
   }
+  function frameReference(frame) {
+    return {
+      elapsedMs: frame.ms,
+      recordedFrame: frame.serial,
+      runtimeFrame: frame.metrics?.frame,
+      viewport: frame.viewport,
+    };
+  }
   async function screenshot() {
     if (!current()?.ready) throw Error('请先加载试玩');
     const frame = reviewFrame();
-    if (frame && !frame.blob)
+    if (frame && !frame.blob && !frame.picture?.blob)
       throw Error('当前为状态帧，仅支持引用时间与帧号。请回到现场或选择带截图的记录。');
     const shot = frame ? await recordedCapture(frame) : await request('capture');
+    if (frame && reviewFrame() !== frame) throw Error('时间线位置已变化，请重新预览要引用的画面。');
+    const metadata = frame ? frameReference(frame) : null;
     if (!shot?.image) throw Error('此画面无法截取，可改用时间点或批注');
     const img = el('img');
     img.src = shot.image;
     img.alt = '将附上的截图';
     open(
       '检查截图',
-      [img, el('p', '随下一条消息发送给模型，可在发送前移除。')],
-      [btn('附上这张截图', () => attach('image', '画面截图', { image: shot.image }), 'accent')],
+      [
+        img,
+        el(
+          'p',
+          (frame ? '历史帧 #' + frame.serial + ' · ' + Math.round(frame.ms) + ' ms。' : '') +
+            '随下一条消息发送给模型，可在发送前移除。',
+        ),
+      ],
+      [
+        btn(
+          '附上这张截图',
+          () =>
+            attach('image', frame ? '历史帧 #' + frame.serial : '画面截图', { image: shot.image, metadata }),
+          'accent',
+        ),
+      ],
     );
   }
   function parameterDiff() {
@@ -196,12 +220,7 @@ export function createContext({
         Math.round(frame.ms) + ' ms',
         btn('引用时间点', () =>
           attach('frame', '录制帧 #' + frame.serial, {
-            value: {
-              elapsedMs: frame.ms,
-              recordedFrame: frame.serial,
-              runtimeFrame: frame.metrics?.frame,
-              viewport: frame.viewport,
-            },
+            value: frameReference(frame),
           }),
         ),
       );
@@ -292,8 +311,10 @@ export function createContext({
       let image;
       for (const [key, ref] of refs) {
         if (ref.reviewId) reviewIds.push(ref.reviewId);
-        else if (ref.image) image = ref.image;
-        else context[key] = ref.value;
+        else if (ref.image) {
+          image = ref.image;
+          if (ref.metadata) context.screenshotFrame = ref.metadata;
+        } else context[key] = ref.value;
       }
       return { reviewIds, context, image };
     },

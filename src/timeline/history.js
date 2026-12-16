@@ -129,11 +129,13 @@ export function recordedNote(frame) {
     elapsedMs: frame.ms,
     viewport: { ...frame.viewport },
     paused: true,
-    recordingSurface: frame.surface,
+    recordingSurface: frame.picture?.surface || frame.surface,
   };
 }
 
-export function recordedCapture({ blob, width, height, viewport }) {
+export function recordedCapture(frame) {
+  const { blob, width, height } = frame.picture || frame;
+  const { viewport } = frame;
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve({ image: reader.result, width, height, viewport });

@@ -51,7 +51,7 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
     sync();
   }
   async function attach(row, session, recorded) {
-    if (recorded?.stateOnly) {
+    if (recorded?.stateOnly && !recorded.picture) {
       row.screenshotOmitted = 'state-only';
       return;
     }

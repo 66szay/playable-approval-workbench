@@ -7,8 +7,7 @@ export function trackWebGL(isRecording) {
   const getContext = proto.getContext;
   proto.getContext = function (kind, ...args) {
     const context = Reflect.apply(getContext, this, [kind, ...args]);
-    if (context && /^(experimental-)?webgl2?$/i.test(kind) && !surfaces.has(this))
-      observe(this, context);
+    if (context && /^(experimental-)?webgl2?$/i.test(kind) && !surfaces.has(this)) observe(this, context);
     return context;
   };
 
@@ -93,7 +92,7 @@ export function trackWebGL(isRecording) {
   };
 }
 
-function visible(element) {
+export function visible(element) {
   const box = element.getBoundingClientRect();
   return (
     box.width &&
@@ -108,7 +107,7 @@ function visible(element) {
 
 // Serialize only a small, inert visual copy. No game script, iframe or
 // executable HTML crosses the sandbox. Leave the actual canvases to drawImage.
-function domImage(hasCanvas) {
+function domImage(hasCanvas, firstCanvas, background = false) {
   const skip = 'script,iframe,object,embed,link,meta,base,title,template,noscript,audio,source';
   if (hasCanvas) {
     // Canvas-only playables (including WebGL + HUD) never need SVG decoding.
@@ -131,7 +130,17 @@ function domImage(hasCanvas) {
       if (/^on|^srcdoc$/i.test(attr.name)) item.removeAttribute(attr.name);
     }
     if (node.matches('canvas,video')) item.style.setProperty('opacity', '0', 'important');
-    if (node.matches('input[type=password]')) item.removeAttribute('value');
+    // A full-bleed background sibling before a canvas must never cover it.
+    // Keep placeholders in both passes so grid/flex layout stays identical.
+    if (firstCanvas && !node.contains(firstCanvas) && !node.matches('style,head')) {
+      const behind = !!(firstCanvas.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING);
+      if (behind !== background) item.style.setProperty('visibility', 'hidden', 'important');
+    }
+    if (node.matches('input,textarea,select,[contenteditable],[role=textbox]')) {
+      item.removeAttribute('value');
+      item.style.setProperty('opacity', '0', 'important');
+      return item;
+    }
     if (animated.has(node)) {
       const current = getComputedStyle(node);
       for (const key of [
@@ -174,20 +183,17 @@ function domImage(hasCanvas) {
   return img;
 }
 
-export async function paintRecording(ctx, gl, width, height) {
+export async function paintRecording(ctx, gl, width, height, options = {}) {
   const w = ctx.canvas.width,
     h = ctx.canvas.height;
   ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
-  for (const color of [
-    '#11171b',
-    getComputedStyle(document.documentElement).backgroundColor,
+  const colors = [
     getComputedStyle(document.body).backgroundColor,
-  ]) {
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, width, height);
-  }
+    getComputedStyle(document.documentElement).backgroundColor,
+    '#11171b',
+  ];
   gl.flush();
-  const layers = Array.from(document.querySelectorAll('canvas,video'))
+  const layers = (options.layers || Array.from(document.querySelectorAll('canvas,video')))
     .filter(visible)
     .map((el) => ({ el, style: getComputedStyle(el) }))
     .sort((a, b) => (Number(a.style.zIndex) || 0) - (Number(b.style.zIndex) || 0));
@@ -203,15 +209,38 @@ export async function paintRecording(ctx, gl, width, height) {
     painted++;
   }
   ctx.globalAlpha = 1;
+  if (options.layers && !painted) throw Error('缺少可读的画布');
   try {
-    const overlay = domImage(layers.length > 0);
+    const first = options.composite && layers[0]?.el;
+    const split =
+      first &&
+      [...document.body.querySelectorAll(':not(canvas,script,style)')].some(
+        (el) =>
+          !el.contains(first) &&
+          first.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING &&
+          visible(el),
+      );
+    const overlay = !options.canvasOnly && domImage(layers.length > 0, split && first);
     if (overlay) {
-      await overlay.decode();
+      const back = split && domImage(true, first, true);
+      await Promise.all([overlay.decode(), back && back.decode()]);
+      if (back) {
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.drawImage(back, 0, 0, width, height);
+        ctx.globalCompositeOperation = 'source-over';
+      }
       ctx.drawImage(overlay, 0, 0, width, height);
       return painted ? 'composite' : 'dom';
     }
   } catch {
     if (painted) return 'canvas-only';
+  } finally {
+    ctx.globalCompositeOperation = 'destination-over';
+    for (const color of colors) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.globalCompositeOperation = 'source-over';
   }
   if (!painted) throw Error('无法读取画面');
   return 'canvas';

@@ -83,10 +83,7 @@ export function createKeyframes(select, request) {
     thumbnail.alt = '';
     thumbnail.draggable = false;
     const mini = frame.stateOnly ? element('canvas') : null;
-    if (mini) {
-      button.append(mini);
-      previews.show(mini, frame);
-    }
+    if (mini) button.append(mini);
     const text = element('span'),
       kind = element('b');
     text.setAttribute('aria-hidden', 'true');
@@ -108,7 +105,7 @@ export function createKeyframes(select, request) {
       hide();
       select(frame);
     };
-    return { button, thumbnail, kind };
+    return { button, thumbnail, kind, mini };
   }
 
   function markActive(frame) {
@@ -141,6 +138,7 @@ export function createKeyframes(select, request) {
         card = make(frame);
         cards.set(frame, card);
         strip.insertBefore(card.button, strip.children[index] || null);
+        if (card.mini) previews.show(card.mini, frame);
       }
       const label = reason(frame);
       if (card.kind.textContent !== label) {

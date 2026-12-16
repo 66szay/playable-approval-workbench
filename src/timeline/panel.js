@@ -38,11 +38,10 @@ export function createTimeline({
         stop();
         return false;
       }
-      // Bound retries when a whole scene has been discarded, e.g. a resize.
-      // Try the latest sample once instead of iterating through 4096 misses.
-      const replacement =
-        ++attempts <= 2 ? track.resolve(frame) : attempts === 3 ? track.points.at(-1) : null;
-      if (!replacement || replacement === frame) {
+      // A failed presentation is not permission to jump to the live endpoint.
+      // Only retry a close neighbour, and expose the actual time on the rail.
+      const replacement = ++attempts <= 2 && track.resolve(frame);
+      if (!replacement || replacement === frame || Math.abs(replacement.ms - frame.ms) > 250) {
         stop();
         return false;
       }
@@ -145,7 +144,7 @@ export function createTimeline({
               : !paused
                 ? '正在暂停…'
                 : cursor.replay
-                  ? '重演后从此处续玩，清除后续记录点'
+                  ? '审阅无需重演。续玩会重演并截去后续记录'
                   : '恢复快照，清除后续记录点';
       rewindStatus.textContent = status;
       $('timeline-rewind').title = !cursor.canRestore
@@ -186,9 +185,9 @@ export function createTimeline({
       record.dataset.indexBytes = stats.indexBytes;
       $('timeline-frame').textContent = '状态 #' + frame.serial;
       record.title =
-        '状态回放 · ' +
+        '本地回放 · ' +
         stats.count +
-        ' 个时间点 · 重绘状态约 ' +
+        ' 个时间点 · 画面与状态约 ' +
         size(stateBytes) +
         ' · 索引约 ' +
         size(stats.indexBytes) +
@@ -204,7 +203,9 @@ export function createTimeline({
           webgl: 'WebGL 状态',
           unavailable: '无法重绘',
         };
-        const method = labels[view.method] || '状态 #' + cursor.serial;
+        const method = cursor.picture
+          ? '录制帧 #' + cursor.serial
+          : labels[view.method] || '状态 #' + cursor.serial;
         $('timeline-frame').textContent =
           (snapped ? '就近 · ' : '') + method + (frame.approximate ? ' · 局部简化' : '');
         if (snapped)
@@ -442,6 +443,8 @@ export function createTimeline({
     if (!frame || busy()) return;
     select(frame);
     frame.pin = !frame.pin;
+    if (frame.stateOnly)
+      post('releaseFrames', { protect: frame.serial, keep: !!(frame.pin || frame.stop || frame.note) });
     keys.render(track.points);
     keys.markActive(frame);
     renderMarks();
@@ -620,6 +623,7 @@ export function createTimeline({
   function mark() {
     freeze();
     if (cursor) {
+      if (cursor.stateOnly && !cursor.note) post('releaseFrames', { protect: cursor.serial, keep: true });
       cursor.note = true;
       keys.render(track.points);
       renderMarks();

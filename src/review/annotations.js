@@ -118,7 +118,7 @@ export function createAnnotations({
       ...(recorded ? recordedNote(recorded) : {}),
       ...(drawing ? { drawing } : {}),
     });
-    if (recorded?.stateOnly) {
+    if (recorded?.stateOnly && !recorded.picture) {
       record.screenshotOmitted = 'state-only';
     } else if (recorded) {
       const requestId = record.id;

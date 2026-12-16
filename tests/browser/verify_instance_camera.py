@@ -1,6 +1,7 @@
 """Offline WebGL2 instancing. Verify actual model hits before and after a rewind."""
 
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -371,7 +372,12 @@ def verify(page, game, out, perspective=False):
     target = page.evaluate('samples.at(-1)')
     assert target['replay'] and target.get('method')=='webgl' and not target['image'], target
     card = loc(f'#timeline-keys .tl-key[data-serial="{target["serial"]}"] canvas')
-    expect(card).to_have_attribute('data-kind', '对象示意')
+    # The renderer retains a separate picture for the preview while the
+    # recordedFrame protocol still carries only state. Verify the actual pixels.
+    expect(card).to_have_attribute('data-kind', '录制画面')
+    thumbnail = base64.b64decode(card.evaluate("c => c.toDataURL('image/png').split(',')[1]"))
+    thumb_delta = difference(thumbnail, loc('#game-frame').screenshot())
+    assert thumb_delta < 15, thumb_delta
     preview = card.evaluate('c=>[c.width,c.height]')
     assert 0 < preview[0] <= 192 and 0 < preview[1] <= 232, preview
     wanted = state(page)
@@ -437,7 +443,7 @@ def verify(page, game, out, perspective=False):
         'game': game.name if game else 'cubes.html',
         'gameSha256': digest,
         'target': target,
-        'history': {'localModelLayer':True, 'previewSize':preview, 'imageSamples':0, 'candidateFramesBeforeRewind':0},
+        'history': {'localModelLayer':True, 'previewSize':preview, 'previewVsPausedRGB':round(thumb_delta,3), 'imageSamples':0, 'candidateFramesBeforeRewind':0},
         'restoredState': wanted,
         'subsequentState': future,
         'continuedState': continued,

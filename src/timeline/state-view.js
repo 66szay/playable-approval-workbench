@@ -5,6 +5,10 @@ import { $ } from '../ui/dom.js';
 export function createStateView({ request, post, changed, missed }) {
   const screen = $('timeline-screen'),
     image = $('timeline-image');
+  const canvas = document.createElement('canvas');
+  canvas.id = 'timeline-picture';
+  canvas.hidden = true;
+  if (image.tagName !== 'IMG') image.append(canvas);
   let active,
     ready,
     drawing = false,
@@ -13,6 +17,7 @@ export function createStateView({ request, post, changed, missed }) {
   // Hot inspection data is local to this pause. Never share mutable engine
   // objects, IDs or results with a replacement game after restoring.
   const details = new Map();
+  const decoded = new Map();
   let cachedRows = 0;
   function layout() {
     if (!active) return;
@@ -33,7 +38,12 @@ export function createStateView({ request, post, changed, missed }) {
   new ResizeObserver(layout).observe(screen);
   function reset() {
     revision++;
+    if (ready) delete ready.picture;
+    if (ready?.objectIndex?.temporary) delete ready.objectIndex;
     queued = ready = null;
+    delete screen.dataset.picture;
+    delete screen.dataset.projected;
+    delete screen.dataset.unindexed;
     delete screen.dataset.rendered;
     delete screen.dataset.method;
     delete screen.dataset.wait;
@@ -43,12 +53,17 @@ export function createStateView({ request, post, changed, missed }) {
     if (!active) return;
     reset();
     active = null;
+    canvas.hidden = true;
+    canvas.width = canvas.height = 1;
     details.clear();
+    for (const bitmap of decoded.values()) bitmap.close();
+    decoded.clear();
     cachedRows = 0;
     delete document.body.dataset.stateView;
     post('stateView', { action: 'leave' });
   }
   function unavailable(reason) {
+    canvas.hidden = true;
     screen.dataset.method = 'unavailable';
     screen.dataset.wait = reason || '此时刻没有缓存画面';
     delete document.body.dataset.stateView;
@@ -61,12 +76,47 @@ export function createStateView({ request, post, changed, missed }) {
       token = revision;
     queued = null;
     try {
-      const result = await request('stateView', { action: 'show', serial: frame.serial });
+      const result = await request('stateView', {
+        action: 'show',
+        serial: frame.serial,
+        needIndex: !frame.objectIndex && frame.localState === '2d',
+      });
       if (token !== revision || result.serial !== frame.serial) return;
       if (!result.method) {
         if (!missed(frame)) unavailable('状态已失效，无法在本地重绘');
         return;
       }
+      const shot = result.picture;
+      if (shot?.blob instanceof Blob && shot.blob.type === 'image/jpeg' && shot.blob.size <= 295000) {
+        const bitmap = decoded.get(frame) || (await createImageBitmap(shot.blob));
+        if (token !== revision || bitmap.width > 800 || bitmap.height > 800) {
+          bitmap.close();
+          if (token !== revision) return;
+          throw Error('录制画面过大');
+        }
+        decoded.delete(frame);
+        decoded.set(frame, bitmap);
+        if (decoded.size > 4) {
+          const oldest = decoded.keys().next().value;
+          decoded.get(oldest).close();
+          decoded.delete(oldest);
+        }
+        if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
+        if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
+        canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        frame.picture = {
+          blob: shot.blob,
+          width: bitmap.width,
+          height: bitmap.height,
+          surface: shot.surface,
+        };
+        screen.dataset.picture = 'true';
+        if (result.projected) screen.dataset.projected = 'true';
+      }
+      if (result.unindexed) screen.dataset.unindexed = 'true';
+      if (!frame.objectIndex && typeof result.objectData === 'string' && result.objectData.length <= 16384)
+        frame.objectIndex = { text: result.objectData, temporary: true };
+      canvas.hidden = !frame.picture;
       ready = frame;
       screen.dataset.method = result.method;
       screen.dataset.rendered = String(frame.serial);
@@ -102,7 +152,7 @@ export function createStateView({ request, post, changed, missed }) {
     draw();
   }
   function canPick(frame) {
-    return ready === frame && screen.dataset.method !== '2d';
+    return ready === frame && screen.dataset.method !== '2d' && !screen.dataset.unindexed;
   }
   async function query(frame, data) {
     if (!canPick(frame)) throw Error('请等待当前状态重绘');
@@ -133,7 +183,7 @@ export function createStateView({ request, post, changed, missed }) {
     leave,
     canPick,
     nodes,
-    pick: async (frame, point) => (await query(frame, { action: 'pick', ...point })).node,
+    pick: (frame, point) => query(frame, { action: 'pick', ...point }),
     ready: (frame) => frame === ready,
     get method() {
       return screen.dataset.method;

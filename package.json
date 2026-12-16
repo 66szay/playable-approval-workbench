@@ -24,7 +24,7 @@
     "check": "npm run build && npm test",
     "archive": "npm run check && node scripts/archive.js",
     "archive:runtime": "npm run check && node scripts/archive.js --runtime",
-    "test:collab": "node tests/collaboration/browser.mjs && node tests/collaboration/project.mjs && node tests/collaboration/sync.mjs && node tests/collaboration/codex.mjs && node tests/collaboration/source.mjs --configured"
+    "test:collab": "node tests/collaboration/browser.mjs && node tests/collaboration/project.mjs && node tests/collaboration/history.mjs && node tests/collaboration/sync.mjs && node tests/collaboration/codex.mjs && node tests/collaboration/source.mjs --configured"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

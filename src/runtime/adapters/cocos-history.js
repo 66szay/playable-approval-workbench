@@ -1,3 +1,5 @@
+import { projectedHits } from './cocos-projection.js';
+
 // Presentation state for an already paused Creator 3.x Web scene. No game
 // components are serialized. A sample must never keep a removed scene alive.
 const valid = (node) =>
@@ -166,6 +168,7 @@ export function createCocosHistory() {
       old.active === node._active &&
       old.visible === node._activeInHierarchy &&
       old.ui === ui &&
+      (!label || (old.world && equal3(node.worldPosition, old.world))) &&
       matches(node, old)
     )
       return old;
@@ -178,6 +181,8 @@ export function createCocosHistory() {
       visible: node._activeInHierarchy,
       position: xyz(node._lpos),
       rotation: [...xyz(node._lrot), node._lrot.w],
+      angles: label && xyz(node.eulerAngles),
+      world: label && xyz(node.worldPosition),
       scale: xyz(node._lscale),
       ui,
       camera: ref(camera),
@@ -222,7 +227,7 @@ export function createCocosHistory() {
         const row = read(node, old, label);
         if (row !== old) {
           previous.set(node, row);
-          bytes += 320 + (row.camera ? 160 : 0);
+          bytes += (label ? 464 : 320) + (row.camera ? 160 : 0);
           if (row.name && row.name !== old?.name) bytes += row.name.length * 2;
           if (label && label !== old?.label) bytes += 208 + 2 * label.data.path.length;
           if (row.ui && row.ui !== old?.ui) bytes += 160 + 2 * (row.ui.text?.length || 0);
@@ -235,8 +240,18 @@ export function createCocosHistory() {
       const models = modelList(scene);
       if (models !== previousModels) bytes += 48 + models.length * 10;
       previousModels = models;
+      let hits;
+      try {
+        hits = window.reviewCocos.historyBounds?.(rows, ref);
+        if (hits) {
+          bytes += 1024 + hits.length * 176;
+          for (const hit of hits) if (hit.pose) bytes += 240 + 10 * hit.pose.parts.length;
+        }
+      } catch {
+        /* The pose may still be usable without projected bounds. */
+      }
       return {
-        state: { scene: ref(scene), size: viewport(cc.game.canvas), rows, models },
+        state: { scene: ref(scene), size: viewport(cc.game.canvas), rows, models, hits },
         bytes: bytes + rows.length * 10,
       };
     } catch {
@@ -358,6 +373,19 @@ export function createCocosHistory() {
       )
         throw Error('viewport');
       if (shown === state) return true;
+      // A pooled UI can be inactive even when the original objects survive.
+      // Restoring private visibility flags cannot re-enable a renderer. Reject
+      // incompatible poses before modifying any of the paused scene.
+      for (const row of state.rows) {
+        const n = row.node.deref();
+        if (!valid(n) || row.parent !== ref(n.parent)) throw Error('removed');
+        if (
+          row.ui?.component &&
+          ((row.ui.render && row.label && !row.ui.component.deref()?.enabledInHierarchy) ||
+            row.ui.sprite !== ref(n._uiProps?._uiComp?._spriteFrame))
+        )
+          throw Error('changed UI');
+      }
       live ||= backup(scene);
       if (!restore()) throw Error('restore');
       const visible = new Set();
@@ -426,7 +454,7 @@ export function createCocosHistory() {
   function reader() {
     if (!shown || !window.cc.director.isPaused() || shown.scene.deref() !== window.cc.director.getScene())
       return null;
-    return (picker ||= window.reviewCocos.createHistoryPicker(shown.rows));
+    return (picker ||= window.reviewCocos.createHistoryPicker(shown.rows, shown.hits));
   }
 
   return {
@@ -444,6 +472,58 @@ export function createCocosHistory() {
     },
     inspect(id) {
       return reader()?.inspect(id) ?? null;
+    },
+  };
+}
+
+// Used when a captured image no longer has a matching renderable scene.
+// In particular this must work after *every* weak node reference was cleared.
+export function recordedCocosObjects(state) {
+  const { rows, hits = [] } = state;
+  const labels = rows.map((row) => row.label?.data);
+  const byId = new Map(labels.map((label, i) => [label?.id, i]));
+  const boxes = new Map(hits.map(({ i, bounds }) => [i, bounds]));
+  // Non-rendering prefab roots are still useful selection targets in the
+  // hierarchy. Union their visible children without changing hit-test order.
+  const groups = new Map();
+  for (let i = labels.length - 1; i >= 0; --i) {
+    const parent = byId.get(labels[i]?.parentId);
+    const b = boxes.get(i) || groups.get(i);
+    if (!b || parent == null || boxes.has(parent)) continue;
+    const group = groups.get(parent);
+    if (!group) groups.set(parent, { ...b });
+    else {
+      const x = Math.min(group.x, b.x),
+        y = Math.min(group.y, b.y);
+      group.w = Math.max(group.x + group.w, b.x + b.w) - x;
+      group.h = Math.max(group.y + group.h, b.y + b.h) - y;
+      group.x = x;
+      group.y = y;
+    }
+  }
+  function inspect(id) {
+    const i = byId.get(id),
+      row = rows[i];
+    if (!row || !labels[i]) return null;
+    const key = row.lens?.projection === 0 ? 'orthoHeight' : 'fov';
+    return {
+      ...labels[i],
+      position: row.position,
+      scale: row.scale,
+      rotation: row.angles,
+      worldPosition: row.world,
+      lens: row.lens && { key, value: row.lens[key] },
+      bounds: boxes.get(i) || groups.get(i),
+    };
+  }
+  return {
+    nodes: () => labels,
+    inspect,
+    pickAll(x, y) {
+      return projectedHits(hits, x, y)
+        .slice(0, 32)
+        .map((hit) => inspect(labels[hit.i]?.id))
+        .filter(Boolean);
     },
   };
 }

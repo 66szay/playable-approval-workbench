@@ -1,7 +1,8 @@
 import { createRewind } from './rewind.js';
 import { createState2D } from './full/state-2d.js';
 import { createThreeHistory } from './adapters/three-history.js';
-import { createCocosHistory } from './adapters/cocos-history.js';
+import { createCocosHistory, recordedCocosObjects } from './adapters/cocos-history.js';
+import { createPictureSampler } from './state-picture.js';
 import { sanitizeFrameNode } from './full/frame-index.js';
 import { queryHistory } from './full/history-query.js';
 import { captureProjection, previewProjection } from './adapters/preview-3d.js';
@@ -67,6 +68,7 @@ export function createStateRecorder({
   });
   const three = createThreeHistory(() => getScene?.()?.three);
   const cocos = getScene && createCocosHistory();
+  const pictures = createPictureSampler(() => enabled && !active && !clock.paused && !replay.playing);
   const native = { show: (id) => rewind.preview(id), leave: rewind.leave };
   const dormant = new Map(),
     pauses = new Map();
@@ -79,7 +81,11 @@ export function createStateRecorder({
       pauses.delete(id);
     }
   }
-  function release({ first, ids = [] }) {
+  function release({ first, ids = [], protect, keep }) {
+    if (samples.has(protect)) {
+      if (keep && dormant.delete(protect)) pauses.set(protect, true);
+      if (!keep && pauses.delete(protect)) dormant.set(protect, true);
+    }
     if (first != null) {
       replay.release(first);
       rewind.releaseBefore(first);
@@ -94,10 +100,31 @@ export function createStateRecorder({
       forget(id);
     }
   }
-  function store(info, driver, result, method) {
+  function store(info, driver, result, method, picture) {
     if (!result || !Number.isFinite(result.bytes) || result.bytes < 0 || result.bytes > 8 * MB) return;
     if (samples.has(info.serial)) forget(info.serial);
-    const item = { ...result, driver, method, viewport: info.viewport };
+    const item = { ...result, driver, method, viewport: info.viewport, picture };
+    // The host keeps a smaller, separate hot index. Evicting it must not
+    // leave an otherwise available picture without its original hit regions.
+    if (method === '2d' && info.objectData) {
+      item.objectData = info.objectData;
+      item.bytes += info.objectData.length * 2;
+    }
+    if (picture) {
+      // A late encode may belong to a truncated branch or discarded frame.
+      // Charge the compressed size to the same budget as the object state.
+      picture.then((shot) => {
+        if (samples.get(info.serial) !== item) return;
+        if (!shot && !item.state) {
+          forget(info.serial);
+          send('stateEvicted', { ids: [info.serial] });
+        } else if (shot) {
+          bytes += shot.blob.size;
+          item.bytes += shot.blob.size;
+          trim();
+        }
+      });
+    }
     if (method === 'cocos' || method === 'three') {
       try {
         const projection = captureProjection(method, item.state, getScene?.()?.three);
@@ -119,6 +146,9 @@ export function createStateRecorder({
     info.localState = method;
     if (item.approximate) info.approximate = true;
     bytes += item.bytes;
+    trim();
+  }
+  function trim() {
     const dropped = [];
     while (bytes > 64 * MB || samples.size > 4100) {
       const victims =
@@ -138,14 +168,12 @@ export function createStateRecorder({
     getScene?.()?.resetHistoryPicker();
     resumeCamera?.();
   }
-  function show(id) {
+  function show(id, shot) {
     if (!clock.paused) throw Error('需要先暂停试玩');
     const item = samples.get(id);
     const scene = getScene?.();
-    if (
-      !item ||
-      (item.driver !== flat && (item.viewport.width !== innerWidth || item.viewport.height !== innerHeight))
-    ) {
+    const resized = item && (item.viewport.width !== innerWidth || item.viewport.height !== innerHeight);
+    if (!item || (item.driver !== flat && resized && !shot)) {
       leave();
       return null;
     }
@@ -157,28 +185,42 @@ export function createStateRecorder({
     }
     if (active.id === id) return item.method;
     active.id = id;
+    active.recorded = null;
+    active.imageOnly = false;
     try {
       scene?.resetHistoryPicker();
-      if (item.driver.show(item.state)) return item.method;
+      if (item.state && (!resized || item.driver === flat) && item.driver.show(item.state))
+        return item.method;
     } catch {
-      // Let the host seek another local sample. Browsing never runs the trace.
+      // A replaced sprite, destroyed object or different scene is expected.
+    }
+    if (shot) {
+      item.driver.leave();
+      active.imageOnly = true;
+      if (item.driver === cocos && item.state && inspectFrame)
+        active.recorded = recordedCocosObjects(item.state);
+      return item.method;
     }
     leave();
     return null;
   }
-  // Render a small, independent view from previously captured data. No game
-  // ticks, pause, state swap, framebuffer sampling or live-canvas copy here.
+  // No game ticks, pause, state swap or live-canvas copy on hover.
   async function preview({ requestId, serial }) {
     const item = samples.get(serial);
     let bitmap,
-      diagram = false;
+      diagram = false,
+      picture = false;
     if (item) {
       const { width, height } = item.viewport;
       const scale = Math.min(1, 192 / width, 232 / height);
       const w = Math.max(1, Math.round(width * scale)),
         h = Math.max(1, Math.round(height * scale));
       try {
-        if (item.projection) {
+        const shot = await item.picture;
+        if (shot) {
+          bitmap = await createImageBitmap(shot.blob, { resizeWidth: w, resizeHeight: h });
+          picture = true;
+        } else if (item.projection) {
           diagram = true;
           bitmap = await previewProjection(item.projection, w, h);
         } else if (item.driver.preview) {
@@ -191,7 +233,7 @@ export function createStateRecorder({
     }
     try {
       if (bitmap && samples.get(serial) === item) {
-        send('statePreview', { requestId, serial, bitmap, diagram }, [bitmap]);
+        send('statePreview', { requestId, serial, bitmap, diagram, picture }, [bitmap]);
         return;
       }
     } catch {
@@ -200,20 +242,38 @@ export function createStateRecorder({
     bitmap?.close();
     send('statePreview', { requestId, serial });
   }
-  function command(p) {
+  let viewRevision = 0;
+  async function command(p) {
     const { requestId, serial: id, action } = p;
     if (action === 'leave') {
+      ++viewRevision;
       leave();
       if (requestId) send('stateView', { requestId });
       return;
     }
     if (action === 'show') {
-      const method = show(id);
-      send('stateView', { requestId, serial: id, method });
+      const revision = ++viewRevision;
+      const item = samples.get(id);
+      const picture = await item?.picture;
+      if (revision !== viewRevision || !clock.paused || samples.get(id) !== item) {
+        send('stateView', { requestId, serial: id });
+        return;
+      }
+      const method = show(id, picture);
+      send('stateView', {
+        requestId,
+        serial: id,
+        method,
+        picture: active?.imageOnly || method === 'cocos' ? picture : undefined,
+        projected: !!active?.recorded,
+        unindexed: active?.imageOnly && !active.recorded,
+        objectData: p.needIndex ? item?.objectData : undefined,
+      });
       return;
     }
     if (!clock.paused || !active || !Number.isSafeInteger(id) || active.id !== id)
       throw Error('历史状态已经切换');
+    if (active.imageOnly && !active.recorded) throw Error('该画面没有可查询的历史场景');
     if (action === 'tree' || action === 'inspect') {
       const reader =
         active.driver === flat
@@ -221,13 +281,18 @@ export function createStateRecorder({
           : active.driver === cocos
             ? cocos
             : getScene?.()?.historyReader(active.method);
-      const nodes = queryHistory(reader, p);
+      const nodes = queryHistory(active.recorded || reader, p);
       send('stateView', { requestId, serial: id, nodes });
       return;
     }
     if (action === 'pick') {
       const { x, y } = p;
       if (![x, y].every(Number.isFinite)) throw Error('无效坐标');
+      if (active.recorded) {
+        const hits = active.recorded.pickAll(x, y).map((n) => sanitizeFrameNode(n));
+        send('stateView', { requestId, serial: id, node: hits[0], hits });
+        return;
+      }
       const node =
         active.driver === cocos
           ? cocos.pick(x, y)
@@ -239,13 +304,40 @@ export function createStateRecorder({
     }
     throw Error('历史状态已经切换');
   }
-  function cachePresentation(info) {
+  function cachePresentation(info, direct = false) {
     const scene = getScene?.();
+    function capturePicture(engine) {
+      if (replay.playing) return;
+      try {
+        return pictures.capture(info, engine);
+      } catch {
+        /* Keep the state even if the browser blocks the copy. */
+      }
+    }
     try {
-      if (scene?.kind === 'cocos') store(info, cocos, cocos.capture(), 'cocos');
-      else if (scene?.three) store(info, three, three.capture(), 'three');
-      else if (scene?.webglHistory) store(info, scene.webglHistory, scene.webglHistory.capture(), 'webgl');
-      else if (!window.rv?.__reviewRewind) store(info, flat, flat.capture(), '2d');
+      if (scene?.kind === 'cocos') {
+        const state = cocos.capture();
+        const picture = capturePicture(true);
+        if (picture === null) return;
+        store(info, cocos, state || (picture && { state: null, bytes: 96 }), 'cocos', picture);
+      } else if (scene?.three || scene?.webglHistory) {
+        const driver = scene.three ? three : scene.webglHistory;
+        const state = driver.capture();
+        const picture = capturePicture(true);
+        store(
+          info,
+          driver,
+          state || (picture && { state: null, bytes: 96 }),
+          scene.three ? 'three' : 'webgl',
+          picture,
+        );
+      } else if (!window.rv?.__reviewRewind) {
+        const state = flat.capture();
+        const picture = !state && !direct && !window.cc?.game && capturePicture(false);
+        store(info, flat, state || (picture && { state: null, bytes: 96 }), '2d', picture);
+      }
+      if (direct && !info.localState)
+        store(info, native, { state: info.serial, bytes: 32 }, 'native', capturePicture(false));
     } catch {}
   }
   function capture(stop = false) {
@@ -287,8 +379,7 @@ export function createStateRecorder({
         info.objectData = inspectFrame(info, input);
       } catch {}
     }
-    cachePresentation(info);
-    if (direct && !info.localState) store(info, native, { state: info.serial, bytes: 32 }, 'native');
+    cachePresentation(info, direct);
     if (params && (paramsDirty || stop || input)) {
       try {
         const data = parameterSnapshot(params.list());

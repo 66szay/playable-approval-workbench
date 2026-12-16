@@ -195,7 +195,7 @@ def verify(page, args):
     assert 'screenshot' not in tree_note
     note = next(r for r in reversed(records) if r['kind'] == 'annotation')
     assert note['target']['history']['source'] == 'state-hit' and note['recordedFrame'] == first['serial']
-    assert 'screenshot' not in note
+    assert note['screenshot']['dataUrl'].startswith('data:image/jpeg;base64,')
     timings = page.evaluate("""async ([a,b])=>{
       const series=samples.filter((s,i)=>s.ms>=a.ms&&s.ms<=b.ms&&s.ms!==samples[i-1]?.ms);
       if(series.length<5)throw Error('Insufficient distinct samples');

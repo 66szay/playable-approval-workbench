@@ -55,7 +55,7 @@ export function createStatePreviews(request) {
       if (!count) return;
     }
     const diagram = !bitmap || result.diagram;
-    canvas.dataset.kind = diagram ? '对象示意' : '状态预览';
+    canvas.dataset.kind = result?.picture ? '录制画面' : diagram ? '对象示意' : '状态预览';
     canvas.dataset.serial = frame.serial;
     canvas.setAttribute('aria-label', canvas.dataset.kind + ' #' + frame.serial);
     canvas.hidden = false;

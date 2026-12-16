@@ -2,6 +2,7 @@
 import { replayingDirector } from './cocos-replay.js';
 import { drawPausedScene } from './cocos-history.js';
 import { historyDetails } from '../full/history-query.js';
+import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projection.js';
 
 (() => {
   'use strict';
@@ -184,7 +185,7 @@ import { historyDetails } from '../full/history-query.js';
     return Boolean(node.layer & camera.visibility);
   }
 
-  function nodeBox(node, view) {
+  function nodeBox(node, view, ownOnly = false) {
     const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
     const cc = window.cc;
     function add(n) {
@@ -219,7 +220,7 @@ import { historyDetails } from '../full/history-query.js';
     if (!node.activeInHierarchy) return undefined;
     add(node);
     // Groups and prefab roots can have no geometry of their own.
-    if (!Number.isFinite(box.left)) {
+    if (!ownOnly && !Number.isFinite(box.left)) {
       for (const child of node.children) walk(child, add, true);
     }
     if (!Number.isFinite(box.left)) return undefined;
@@ -228,6 +229,60 @@ import { historyDetails } from '../full/history-query.js';
     const top = Math.max(view.rect.top, box.top),
       bottom = Math.min(view.rect.bottom, box.bottom);
     return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : undefined;
+  }
+
+  // Project while this exact camera, sprite and mesh still exist. Only store
+  // screen extents and draw order, never references to renderers or textures.
+  function historyBounds(rows, ref) {
+    const view = viewInfo(),
+      hits = [],
+      rays = [];
+    if (!view) return hits;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i],
+        n = row.node.deref();
+      const props = n?._uiProps,
+        ui = props?.uiComp;
+      let model;
+      if (ui) {
+        if (
+          !ui.enabledInHierarchy ||
+          props.opacity === 0 ||
+          ui.color?.a === 0 ||
+          ui.string === '' ||
+          ui.spriteFrame === null
+        )
+          continue;
+      } else {
+        model = n && componentsOf(n).find((c) => c.model?.worldBounds && c.enabledInHierarchy)?.model;
+        if (!model) continue;
+      }
+      const layer = view.cameras.findIndex((c) => visibleTo(n, c));
+      if (layer < 0) continue;
+      const bounds = nodeBox(n, view, true);
+      if (!bounds) continue;
+      const hit = { i, layer, ui: !!ui, bounds };
+      try {
+        if (ui) {
+          if (
+            !view.rotated &&
+            Math.abs(n.worldRotation.w) > 0.9999 &&
+            bounds.x > 0 &&
+            bounds.y > 0 &&
+            bounds.x + bounds.w < innerWidth &&
+            bounds.y + bounds.h < innerHeight
+          )
+            hit.mask = spriteMask(ui);
+        } else {
+          hit.pose = meshPose(n, model, ref);
+          if (hit.pose) hit.rays = rays[layer] ||= captureRays(view.cameras[layer], view);
+        }
+      } catch {
+        /* Keep bounds even when a camera or texture is unsupported. */
+      }
+      hits.push(hit);
+    }
+    return hits;
   }
 
   function gizmoProjection(n, view) {
@@ -455,7 +510,14 @@ import { historyDetails } from '../full/history-query.js';
         const ui = node.getComponent('cc.UITransform');
         if (!ui) continue;
         if (rayEnd) consider(node, uiPlaneHit(ui, ray, rayEnd));
-        else if (ui.hitTest(point, camera.camera.systemWindowId)) return node.uuid;
+        else if (ui.hitTest(point, camera.camera.systemWindowId)) {
+          const hit = history?.masks?.get(node.uuid);
+          if (hit) {
+            const b = hit.bounds;
+            if (!containsPixel(hit.mask, (x - b.x) / b.w, (y - b.y) / b.h)) continue;
+          }
+          return node.uuid;
+        }
       }
       for (const model of scene.renderScene?.models || []) {
         const node = model.node;
@@ -468,7 +530,7 @@ import { historyDetails } from '../full/history-query.js';
     return null;
   }
 
-  function createHistoryPicker(rows) {
+  function createHistoryPicker(rows, hits) {
     const scene = currentScene(),
       entries = new Map(),
       labels = new Map();
@@ -488,6 +550,7 @@ import { historyDetails } from '../full/history-query.js';
     const history = {
       view: valid() && viewInfo(),
       active: Array.from(entries.values()).filter((n) => n.activeInHierarchy),
+      masks: hits && new Map(hits.filter((h) => h.mask).map((h) => [rows[h.i].label.data.id, h])),
     };
     function labelFor(node, id) {
       if (!labels.has(id)) {
@@ -583,6 +646,7 @@ import { historyDetails } from '../full/history-query.js';
     pick,
     createHistoryPicker,
     historyLabel,
+    historyBounds,
     drawCalls,
     attach,
     redraw,

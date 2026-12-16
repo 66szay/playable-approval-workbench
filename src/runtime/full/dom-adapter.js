@@ -120,7 +120,10 @@ export function createDomAdapter(layout) {
       const id = weakId(el);
       seen.set(el, { id, counts: new Map(), path, z });
       const visible = visibilityFields(domVisibility(el, cache));
-      const rect = parent && visible.visible ? el.getBoundingClientRect() : null;
+      // The rack is a full-screen pointer-transparent grouping surface.
+      // Keep its hierarchy row without hiding the board and belt underneath.
+      const grouped = window.reviewSandLayers?.describe(el)?.kind === '候桶架';
+      const rect = parent && visible.visible && !grouped ? el.getBoundingClientRect() : null;
       const node = {
         id,
         parentId: parent?.id,

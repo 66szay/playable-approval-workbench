@@ -85,7 +85,7 @@
 }
 .wb-options section {
   border-bottom: 1px solid var(--line);
-  padding: 18px 0;
+  padding: 13px 0;
 }
 .wb-options section > p {
   margin: 5px 0 10px;
@@ -113,6 +113,17 @@
 }
 .wb-options output[data-active='true'] {
   color: var(--success);
+}
+@media (max-height: 720px), (max-width: 440px) {
+  #export-settings {
+    padding: 12px;
+  }
+  #export-settings section {
+    padding: 9px 0;
+  }
+  #export-settings section > p {
+    margin: 3px 0 6px;
+  }
 }
 @media (min-width: 1200px) and (max-width: 1550px) {
   body:not(.lite) .masthead {

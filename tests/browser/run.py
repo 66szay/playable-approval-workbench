@@ -25,6 +25,8 @@ def cases(args, out):
     yield 'param-groups', 'verify_param_groups.py', WORKBENCH, LITE
     yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
     yield 'update', 'verify-update.py', WORKBENCH, LITE
+    yield 'channel-packing', 'verify_channel_packing.py', '--out', out / 'channel-packing'
+    yield 'channel-builds', 'verify_channel_builds.py'
     yield 'export-folders', 'verify_export_folders.py'
     yield 'knowledge', 'verify_library.py'
     if args.knowledge:

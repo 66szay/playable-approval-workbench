@@ -76,11 +76,11 @@ export function createWorkspace({
     if (s.workspace.pending()) throw Error('请先在换皮资产页应用待预览的修改');
     return renderedGame(s);
   }
-  function exportSource(callback) {
+  function exportSource(callback, { readParams = true } = {}) {
     if (!state) return toast('请先导入试玩');
     return queue(async (s) => {
       const html = exportHtml(s);
-      const { value: params } = await request('params', { action: 'list' });
+      const params = readParams ? (await request('params', { action: 'list' })).value : null;
       if (state === s)
         return callback({ html, originalHTML: s.originalHTML, name: s.name, workspace: s.workspace, params });
     });

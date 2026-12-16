@@ -21,6 +21,12 @@ description: 使用离线「试玩工作台」（试玩审阅台）导入 HTML �
 
 在「项目概览」按来源拆分，在「管理」校验、导出或移除本机副本。拒用、仅索引与依赖受限的内容不得直接作为可复用原件。清理浏览器数据前先保留独立副本。私有库、组合原件和带预载素材的工作台按实际授权范围共享。模型、粒子、骨骼与界面动态预览须回到源工程复验。
 
+## 一键出渠道包
+
+完整版和精简版在「包体与审批 → 一键出渠道包」提供联网打包。原网页预设根目录只读，工作台管理本次预设、包名及下载位置。当前 HTML 使用已应用的改动，批量 HTML 对每份输入各建一个多渠道任务。Cocos web-mobile.zip 与 Unity Luna HTML 需单独选取。原始 Cocos ZIP 不会继承工作台对单 HTML 的改动。
+
+打开 #ch-open，选 #ch-mode、#ch-preset，填 #ch-name，核对 #ch-dest 与 #ch-preview。#ch-health 仅检查连接。实际出包会向 lsupload.iepose.cn 提交所列源件、渠道配置与附件，确认来源和用户授权范围。转发密钥由用户在本机输入，不写入项目或记录。#ch-submit 创建任务。已有编号时从任务记录继续查询或补下载，提交结果不明时先核对队列。记录中的“已发起下载”需要核对实际文件。出包完成与正式渠道验收分别记录。
+
 ## 第一次审阅
 
 1. 用桌面浏览器打开工作台。独立发行包的入口是 `distribution/playable-workbench.html`，房车项目的入口是 `dist/试玩审阅台.html`。首次取用可从[工作台发行页](https://github.com/66szay/playable-approval-workbench/releases/latest)下载 `playable-workbench.html`。

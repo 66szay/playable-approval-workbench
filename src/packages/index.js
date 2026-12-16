@@ -1,3 +1,4 @@
+import { mountChannels } from '../channels/dialog.js';
 import { createApprovalDialog } from '../approval/dialog.js';
 import { withParams } from '../source/index.js';
 import { prepareBatch } from './batch.js';
@@ -13,7 +14,8 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     profiles = new Map();
   let active,
     switching,
-    busy = false;
+    busy = false,
+    revision = 0;
 
   function status(msg, error = false) {
     $('status').textContent = msg;
@@ -89,13 +91,16 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     }
   }
 
-  async function snapshot() {
+  async function snapshot(readParams = true) {
     const target = active;
     if (!target) throw Error('请先选择基准包');
     let result;
-    await exportSource((data) => {
-      result = data;
-    });
+    await exportSource(
+      (data) => {
+        result = data;
+      },
+      { readParams },
+    );
     if (!result || active !== target || target.name !== result.name) {
       throw Error('请等待基准包加载完成，确认已应用待修改的素材后重试');
     }
@@ -123,6 +128,7 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     const index = entries.indexOf(item);
     if (index < 0) return;
     entries.splice(index, 1);
+    revision++;
     if (item === active) {
       active = null;
       if (entries.length) open(entries[0]);
@@ -132,6 +138,7 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
 
   function opened(html, name, existing) {
     if (existing?.workspace) return;
+    revision++;
     if (switching && switching.name === name && html === switching.html) {
       active = switching;
     } else {
@@ -169,6 +176,7 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     const { added, errors } = await readPackages(files, entries);
     if (active !== before) throw Error('基准包发生变化，请重新操作');
     entries.push(...added);
+    if (added.length) revision++;
     if (!active && entries.length) open(entries[0]);
     status(['已添加 ' + added.length + ' 个包', ...errors].join('\n'), errors.length > 0);
   }
@@ -178,19 +186,7 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     const name = safeName(stem($('name').value.trim() || base.name));
     const handle = mode === 'save' ? await chooseTarget(name, entries.length > 1) : null;
     if (base !== active) throw Error('基准包发生变化，请重新操作');
-    const { params } = await snapshot();
-    const { values } = parameterProfiles.create(params, '批量', true);
-    const { results, count, note } = await prepareBatch({
-      entries: [...entries],
-      base,
-      descriptors: params.descriptors,
-      values,
-      strict: $('strict').checked,
-      writeParams: withParams,
-      probe: probeStartup,
-      status,
-    });
-    if (base !== active) throw Error('基准包发生变化，请重新操作');
+    const { results, count, note } = await prepare(base, status);
     if (mode !== 'apply') await saveBatch(name, results, handle);
     for (const [item, html] of results) Object.assign(item, { html, note });
     status(
@@ -203,6 +199,49 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
         note,
     );
   }
+
+  async function prepare(base, report) {
+    const { params } = await snapshot();
+    const { values } = parameterProfiles.create(params, '批量', true);
+    const prepared = await prepareBatch({
+      entries: [...entries],
+      base,
+      descriptors: params.descriptors,
+      values,
+      strict: $('strict').checked,
+      writeParams: withParams,
+      probe: probeStartup,
+      status: report,
+    });
+    if (base !== active) throw Error('基准包发生变化，请重新操作');
+    return prepared;
+  }
+
+  mountChannels({
+    source: () => ({
+      revision,
+      active,
+      name: $('name').value.trim(),
+      entries: [...entries],
+    }),
+    // Only lock the package editor while producing an immutable copy.
+    async capture(batch, report) {
+      if (busy || switching || !active) throw Error('请先导入试玩并等待基准包加载完成');
+      busy = true;
+      render();
+      try {
+        if (!batch) {
+          const { html, name } = await snapshot(false);
+          return [{ name, html }];
+        }
+        const { results } = await prepare(active, report);
+        return Array.from(results, ([item, html]) => ({ name: item.name, html }));
+      } finally {
+        busy = false;
+        render();
+      }
+    },
+  });
 
   bindInputs($, run, add, addProfile);
   for (const id of ['all', 'delta']) {
@@ -227,6 +266,7 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
       return entries.length > 1;
     },
     close() {
+      revision++;
       active = switching = null;
       entries.length = 0;
       $('name').value = $('profile-name').value = '';

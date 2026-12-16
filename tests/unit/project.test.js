@@ -28,7 +28,7 @@ test('all source modules are reachable, without circular imports or host code in
     done.add(file);
   }
   for (const file of entryPoints.slice(2)) visit(file);
-  for (const file of done) assert.doesNotMatch(file, /^src\/(host|editor|ui|workspace|approval|packages)\//);
+  for (const file of done) assert.doesNotMatch(file, /^src\/(host|editor|ui|workspace|approval|packages|channels)\//);
   for (const file of entryPoints.slice(0, 2)) visit(file);
   for (const file of readdirSync(join(root, 'src'), { recursive: true })) {
     if (file.endsWith('.js')) assert.ok(done.has('src/' + file.replaceAll('\\', '/')), file);
@@ -47,6 +47,11 @@ test('both shells contain each control once and the same approval dialog', () =>
       'file-input',
       'pkg-check',
       'pkg-approval',
+      'ch-open',
+      'ch-dialog',
+      'ch-preset',
+      'ch-submit',
+      'ch-dest',
       'pkg-reviewer',
       'pkg-param-note',
       'pkg-scene-note',

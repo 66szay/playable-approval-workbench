@@ -71,6 +71,7 @@ function render(edition) {
     'ui/layout',
     ...(!full ? ['ui/lite'] : []),
     'packages/panel',
+    'channels/dialog',
     'approval/dialog',
     'approval/history-edits',
     'models/viewer',

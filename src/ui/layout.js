@@ -75,7 +75,10 @@
     }
     const width = workspace.clientWidth;
     const sideBudget = width - first.offsetWidth - second.offsetWidth - 295;
-    const inspector = bounds('inspector-width', 220, sideBudget - 155, clamp(width * 0.23, 245, 360));
+    const collab = document.body.dataset.workspace === 'codex';
+    const inspector = collab
+      ? bounds('codex-width', 284, sideBudget - 155, clamp(width * 0.29, 330, 490))
+      : bounds('inspector-width', 220, sideBudget - 155, clamp(width * 0.23, 245, 360));
     const tree = bounds('tree-width', 155, sideBudget - inspector.value, clamp(width * 0.18, 180, 282));
     inspector.max = sideBudget - tree.value;
     describe(first, tree, '对象层级宽度', 'hierarchy-panel', 'vertical', 1);
@@ -84,7 +87,12 @@
     const contentHeight =
       main.clientHeight - parseFloat(mainStyle.paddingTop) - parseFloat(mainStyle.paddingBottom);
     const journalMax = Math.max(100, contentHeight - last.offsetHeight - 315);
-    const journal = bounds('journal-height', Math.min(165, journalMax), journalMax, clamp(height * 0.23, 182, 238));
+    const journal = bounds(
+      'journal-height',
+      Math.min(165, journalMax),
+      journalMax,
+      clamp(height * 0.23, 182, 238),
+    );
     describe(last, journal, '审阅记录高度', 'journal-panel', 'horizontal', -1);
   }
 
@@ -161,6 +169,7 @@
     finish();
     render();
   });
+  document.addEventListener('workbench-pane', render);
   new ResizeObserver(render).observe(document.querySelector('.masthead'));
   render();
 })();

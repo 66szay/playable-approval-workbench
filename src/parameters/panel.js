@@ -1,7 +1,7 @@
 import { exportJSON } from '../storage/exports.js';
 import { createReviewParamField } from './fields.js';
 // Host-side controls. Only the current preview frame can report or apply parameters.
-export const createReviewParamPanel = ({ current, visible, request, queue, restart }) => {
+export const createReviewParamPanel = ({ current, visible, request, queue, restart, onEdit }) => {
   const el = (id) => document.getElementById(id);
   const fields = el('params-fields'),
     status = el('params-status'),
@@ -112,6 +112,7 @@ export const createReviewParamPanel = ({ current, visible, request, queue, resta
       }
       if (current() !== s) return;
       target.params[field.path] = value;
+      onEdit?.();
       values[field.path] = value;
       if (reply.value?.reloadRequired && kind !== 'input') {
         status.textContent = '此参数在启动时读取，正在重新载入预览…';
@@ -276,6 +277,7 @@ export const createReviewParamPanel = ({ current, visible, request, queue, resta
     const { value } = await request('params', { action: 'apply', values: changes });
     if (s !== current()) throw Error('已切换试玩，请重新应用。');
     Object.assign(s.params, changes);
+    onEdit?.();
     Object.assign(values, changes);
     if (value.reloadRequired) await restart(s);
     else {

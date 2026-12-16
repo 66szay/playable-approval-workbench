@@ -2,6 +2,17 @@
 
 日常审阅只需要一个 HTML 文件。工作台的源码、模板、第三方库、练习试玩、构建脚本和测试统一在 `playable-approval-workbench` 工程维护。构建时无需打开 Cocos Creator 或下载房车资源。
 
+## v2.0.0 Codex 协同开发
+
+双击 [启动Codex协同工作台.cmd](启动Codex协同工作台.cmd) 可进入积分练习。将自己的工程文件夹拖到启动器上即可绑定项目。服务使用 Node.js 24 或更新版本，验证候选需要 Chrome 或 Edge。智能对话还需要已登录的本机 Codex CLI。带运行依赖的工程 ZIP 可解压后直接启动，源码检出请先执行 `npm ci`。
+
+- [协同使用、工程构建与 MCP 接入](docs/Codex协同开发.md) · [构建配置示例](examples/collaboration-profile.json)
+- 完整版、精简版均有「Codex」面板，包含多轮对话、审批与批注、候选导出。默认只读，首次使用工程写入要核对绑定入口。审批、Codex 授权、导出确认相互独立。
+- 在对应工作台启动后，双击 [连接终端Codex.cmd](连接终端Codex.cmd) 或把同一工程目录拖给它，即可在终端连接相同的工作台工具。连接配置仅对当前进程生效。
+- 单独打开 HTML 仍可离线工作。工作台不会自行连接本地端口，模型不会自动收到整份试玩或知识库。
+
+以下 GitHub 链接指向公开发行页。未发布的开发分支请使用本目录的构建产物。
+
 从 GitHub 下载 [最新版完整版](https://github.com/66szay/playable-approval-workbench/releases/latest/download/playable-workbench.html) 或 [最新版精简版](https://github.com/66szay/playable-approval-workbench/releases/latest/download/playable-workbench-lite.html)。旧版如无法自动检查更新，请先导出审阅记录和试玩修改，再打开新版 HTML。两项技能的下载包和更新说明见[发行页](https://github.com/66szay/playable-approval-workbench/releases/latest)。
 
 | 入口 | 用途 |
@@ -39,7 +50,7 @@
 3. 打开「包体与审批 → 节点与参数审批」，核对原件摘要、节点绑定和参数。认真填写布局与点选实测、玩法参数实测、审阅人。通过会下载 `workbench.approval.json`，退回会下载 `workbench.changes.json`。
 4. 顶部「导出审阅 JSON」保存问题与批注。审批记录只对应导入原件。要审批已调节的版本，请先导出修改后的 HTML，再将它作为新文件导入。
 
-普通 HTML 和 Cocos 试玩仍可预览与审阅。节点与参数审批需要纯 HTML 试玩内置 `playable-workbench` 场景清单和对应运行时上报。缺少清单时无法开始审批，节点或参数对不上时只能退回。所有记录留在本机，工作台没有远端账号、多人流转或自动提交功能。
+普通 HTML 和 Cocos 试玩仍可预览与审阅。节点与参数审批需要纯 HTML 试玩内置 `playable-workbench` 场景清单和对应运行时上报。缺少清单时无法开始审批，节点或参数对不上时只能退回。离线模式的记录留在本机。协同模式会同步到本机项目数据库，用户主动发送的消息、工具返回及所选上下文会交给模型。
 
 ## 在本地开发
 
@@ -59,6 +70,10 @@ npm run check
 | `npm run test:browser -- --smoke` | 4 组离线 Chrome 快速回归 |
 | `npm run test:browser -- --out evidence/browser` | 完整浏览器回归，保存报告、日志和截图 |
 | `npm run archive` | 重新构建并运行 Node 测试，输出 artifacts/试玩审批工作台-独立工程.zip |
+| `npm run collab` | 打开配对的协同模式，`npm start` 只在控制台打印入口 |
+| `npm run codex` | 启动连接本工程 MCP 的 Codex CLI |
+| `npm run test:collab` | 对话、双包导出、批注补传和临时工程构建的端到端测试 |
+| `npm run archive:runtime` | 打包包含锁定运行依赖的 v2.0 工程 ZIP |
 
 浏览器测试另需 Chrome、Python 3.10+ 和 `python -m pip install -r tests/browser/requirements.txt`。浏览器回归可独立运行，归档命令不会自动安装浏览器或运行这些用例。ZIP 包含已构建的离线 HTML，源码构建需要安装锁定的 esbuild。归档排除 node_modules、本地验证记录与个人运行目录。
 

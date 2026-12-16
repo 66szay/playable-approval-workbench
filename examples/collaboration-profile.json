@@ -1,0 +1,13 @@
+{
+  "entry": "dist/index.html",
+  "build": {
+    "executable": "node",
+    "args": ["scripts/build.mjs"],
+    "timeoutMs": 120000
+  },
+  "checks": [
+    { "selector": "#score", "text": "0" },
+    { "click": "#collect" },
+    { "selector": "#score", "text": "7" }
+  ]
+}

@@ -54,6 +54,7 @@ const timeline = createTimeline({
   sync: syncLabels,
 });
 const review = createLiteReview({
+  onRecord: (row, active) => workbench.recordChanged(row, active),
   uid,
   toast,
   request,
@@ -62,6 +63,11 @@ const review = createLiteReview({
 });
 const workbench = createWorkspace({
   reviewFrame: () => timeline.current,
+  loadFile: (file) => importFile(file),
+  jumpTo: (sessionId, row) => {
+    if (sessionId !== session) throw Error('请回到记录批注的原始会话再定位。');
+    timeline.jump(row);
+  },
   request,
   toast,
   reload: (html, name, existing) => open(html, name, existing),

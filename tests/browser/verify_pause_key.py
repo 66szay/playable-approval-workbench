@@ -154,8 +154,12 @@ def verify(browser, path):
     check_clicks(4)
     assert game.evaluate('keys') == [], 'P leaked into gameplay'
 
+    # Editable fields above must never be recorded as game state. Hide them
+    # once the input guards have been checked and collect a redrawable interval.
+    game.evaluate("""() => document.querySelectorAll('input,textarea,[contenteditable]').forEach(el=>el.style.display='none')""")
+    start = float(page.locator('#timeline-seek').get_attribute('max'))
     # Keep a wide time window so the replay cannot reach its end during the key checks.
-    page.wait_for_function("Number(document.getElementById('timeline-seek').max) > 1500")
+    page.wait_for_function("t=>Number(document.getElementById('timeline-seek').max)>t+1750",arg=start)
     play = page.locator('#timeline-play')
     screen = page.locator('#timeline-screen')
     image = page.locator('#timeline-image')

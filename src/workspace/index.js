@@ -1,3 +1,5 @@
+import '../packages/worker.js';
+import { mountCollaboration } from '../collaboration/panel.js';
 import { mountExports, exportFile } from '../storage/exports.js';
 import { mountLibrary } from '../knowledge/panel.js';
 import { $, title } from '../ui/dom.js';
@@ -17,20 +19,26 @@ export function createWorkspace({
   beforeExport,
   createMaterialPanel,
   reviewFrame,
+  selection,
+  loadFile,
+  jumpTo,
 }) {
   const lite = !createMaterialPanel;
   const panes = lite
     ? ['params', 'assets', 'packages']
     : ['review', 'materials', 'params', 'assets', 'packages'];
+  panes.push('codex');
+  let collaboration;
+  const onEdit = () => collaboration?.changed();
   let state = null,
     savedHtml = null,
     pane = panes[0];
   const current = () => state;
   mountExports();
-  mountLibrary(current);
+  const library = mountLibrary(current);
   const commands = createQueue(current, toast);
   const { queue, action } = commands;
-  const common = { current, request, chooseNode, setPane, ...commands };
+  const common = { current, request, chooseNode, setPane, onEdit, ...commands };
   const materials = createMaterialPanel?.({ ...common, visible: () => pane === 'materials' });
   const assets = createAssetPanel({
     ...common,
@@ -41,13 +49,20 @@ export function createWorkspace({
     lite,
   });
   const parameters = createReviewParamPanel({
+    onEdit,
     current,
     visible: () => pane === 'params',
     request,
     queue,
     restart,
   });
-  const packages = createPackages({ profiles: parameters.profiles, exportSource, reviewFrame });
+  const packages = createPackages({
+    profiles: parameters.profiles,
+    exportSource,
+    reviewFrame,
+    onReport: (data) => collaboration?.report(data),
+    changed: onEdit,
+  });
   // Compatibility with local scripts. The panels themselves use explicit dependencies.
   window.reviewParamProfiles = parameters.profiles;
   window.exportPlayableSource = exportSource;
@@ -68,6 +83,8 @@ export function createWorkspace({
     if (p === 'params') parameters.schedule();
     if (p === 'assets') assets.refresh();
     if (p === 'packages') packages.refresh();
+    if (p === 'codex') collaboration?.show();
+    document.dispatchEvent(new Event('workbench-pane'));
   }
   document.querySelectorAll('[data-work]').forEach((b) => (b.onclick = () => setPane(b.dataset.work)));
   setPane(panes[0]);
@@ -102,7 +119,10 @@ export function createWorkspace({
     for (const id of [...sourceInputs, 'asset-bind', 'asset-zip', 'asset-import']) $(id).disabled = true;
   }
   disableSource();
-  return {
+  const api = {
+    recordChanged(row, session) {
+      collaboration?.record(row, session);
+    },
     restart() {
       return queue((s) => {
         beforeExport?.('重玩');
@@ -131,6 +151,7 @@ export function createWorkspace({
     },
     close() {
       state = savedHtml = null;
+      collaboration?.clear();
       packages.close();
       parameters.reset(false);
       disableSource();
@@ -142,6 +163,7 @@ export function createWorkspace({
       if (record.kind === 'undo') state.layoutEdits.delete(record.undoOf);
       else if (adapter === 'custom' || (adapter === 'dom' && record.target.layoutSelector))
         state.layoutEdits.set(record.id, { adapter, record });
+      onEdit();
     },
 
     restoreEdits(frame) {
@@ -149,11 +171,12 @@ export function createWorkspace({
       // Match existing overrides to the new playable branch.
       for (const [id, edit] of state.layoutEdits)
         if (edit.record.elapsedMs > frame.ms) state.layoutEdits.delete(id);
-      const historical = new Map(frame.params.map(p => [p.path,p.value]));
+      const historical = new Map(frame.params.map((p) => [p.path, p.value]));
       for (const key of Object.keys(state.params)) {
-        if(historical.has(key)) state.params[key]=historical.get(key);
+        if (historical.has(key)) state.params[key] = historical.get(key);
       }
       parameters.schedule();
+      onEdit();
     },
     selectNode(node) {
       materials?.selectNode(node);
@@ -174,6 +197,7 @@ export function createWorkspace({
         modelRequest: 0,
       };
       packages.opened(html, name, existing);
+      onEdit();
       parameters.reset(Boolean(existing?.workspace));
       for (const id of sourceInputs) $(id).disabled = false;
       materials?.reset();
@@ -189,6 +213,42 @@ export function createWorkspace({
       materials?.ready();
       assets.ready();
       if (pane === 'params') parameters.schedule();
+      collaboration?.schedule();
     },
   };
+  const capture = {
+    original: packages.original,
+    get busy() {
+      return packages.busy;
+    },
+    async snapshot() {
+      const source = state;
+      if (!source?.ready) throw Error('请等待试玩加载完成');
+      await source.sequence.tail;
+      if (source !== state) throw Error('已切换试玩，请重试');
+      const html = exportHtml(source);
+      const { value: params } = await request('params', { action: 'list' });
+      if (source !== state) throw Error('读取参数时试玩已切换');
+      return {
+        ...packages.capture(html, source.name),
+        params,
+        changes: parameters.profiles.create(params, '协同', true).values,
+      };
+    },
+  };
+  collaboration = mountCollaboration({
+    current,
+    request,
+    reviewFrame,
+    selection,
+    capture,
+    setPane,
+    toast,
+    library,
+    jumpTo,
+    load(file) {
+      if (api.confirmLeave('载入候选')) return loadFile(file);
+    },
+  });
+  return api;
 }

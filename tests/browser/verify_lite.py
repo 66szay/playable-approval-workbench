@@ -45,11 +45,11 @@ def screen(page, out, name):
 def check_ui(page, pane):
     expect(page.locator(f'[data-work={pane}]')).to_have_attribute('aria-pressed', 'true')
     expect(page.locator(f'#{pane}-pane')).to_be_visible()
-    for other in {'params', 'assets', 'packages'} - {pane}:
+    for other in {'params', 'assets', 'packages', 'codex'} - {pane}:
         expect(page.locator(f'#{other}-pane')).to_be_hidden()
     assert page.locator('#assets-pane #params-fields').count() == 0
     visible = page.locator('[data-work]:visible').evaluate_all('items => items.map(el=>el.dataset.work)')
-    assert sorted(visible) == ['assets', 'packages', 'params'], visible
+    assert sorted(visible) == ['assets', 'codex', 'packages', 'params'], visible
     exposed = page.locator(','.join(ADVANCED)).evaluate_all(
         'els=>els.filter(el=>el.getClientRects().length && getComputedStyle(el).visibility!=="hidden")'
         '.map(el=>el.id || el.className || el.outerHTML.slice(0,80))')
@@ -233,7 +233,7 @@ def verify(page, html, tmp, out):
 
     for width in [320, 390, 768, 1024]:
         page.set_viewport_size({'width':width, 'height':844})
-        for pane in ('assets', 'packages', 'params'):
+        for pane in ('assets', 'packages', 'codex', 'params'):
             page.locator(f'[data-work={pane}]').click()
             check_ui(page, pane)
         expect(field).to_have_value('5')
@@ -263,7 +263,7 @@ def verify(page, html, tmp, out):
     assert page.evaluate('key=>localStorage.getItem(key)', REVIEW_KEY) is None
     page.reload()
     assert page.evaluate('key=>localStorage.getItem(key)', REVIEW_KEY) is None
-    return {'visibleTabs':['params','assets','packages'], 'quickStartExample':True,
+    return {'visibleTabs':['params','assets','packages','codex'], 'quickStartExample':True,
             'htmlImport':True, 'zipDrop':True, 'pauseResume':True,
             'liveRewardTotal':7, 'pendingAssetSurvivesTabSwitch':True, 'standaloneReward':5,
             'standaloneReplacementPng':True, 'customResolution':[390,844], 'changedTheme':True,

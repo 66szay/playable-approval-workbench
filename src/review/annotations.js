@@ -196,6 +196,7 @@ export function createAnnotations({
       clearTimeout(review.captureTimers.get(p.requestId));
       review.captureTimers.delete(p.requestId);
     }
+    tools.workbench?.recordChanged(row, session);
     const captured = review.sessions.flatMap((s) => s.records.filter((r) => r.screenshot));
     for (const old of captured.slice(0, Math.max(0, captured.length - limits.screenshots))) {
       delete old.screenshot;

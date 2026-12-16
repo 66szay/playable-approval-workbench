@@ -43,6 +43,7 @@ const bridge = createBridge({
     'pickPreview',
     'visibility',
     'context',
+    'capture',
     'material',
     'params',
     'cameraLens',
@@ -230,6 +231,21 @@ function wire() {
   tools.workbench = createWorkspace({
     createMaterialPanel,
     reviewFrame: () => tools.timeline.current,
+    selection: () =>
+      (tools.timeline.active ? tools.timeline.inspection.nodes : [...scene.inspected.values()]).map(
+        (node) => ({
+          ...objectRef(node),
+          position: node.position,
+          rotation: node.rotation,
+          scale: node.scale,
+          bounds: node.bounds,
+        }),
+      ),
+    loadFile: importFile,
+    jumpTo: (sessionId, row) => {
+      if (sessionId !== review.active?.id) throw Error('这条记录属于其他试玩会话，无法定位到当前时间线。');
+      tools.timeline.jump(row);
+    },
     request,
     toast,
     record: addRecord,
@@ -315,6 +331,9 @@ function wire() {
         for (const row of rows) {
           if (row.elapsedMs > frame.ms && row.supersededBy == null) row.supersededBy = frame.serial;
         }
+      }
+      for (const row of session.records) {
+        if (row.supersededBy === frame.serial) tools.workbench.recordChanged(row, session);
       }
       review.browseId = session.id;
       addRecord('rewind', {

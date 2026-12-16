@@ -6,9 +6,15 @@ import { chooseTarget, downloadJSON, safeName, saveBatch, stem } from './output.
 import { probeStartup } from './probe.js';
 
 // Full and lite share this coordinator. Package state belongs to one workbench.
-export function createPackages({ profiles: parameterProfiles, exportSource, reviewFrame }) {
+export function createPackages({
+  profiles: parameterProfiles,
+  exportSource,
+  reviewFrame,
+  onReport,
+  changed,
+}) {
   const $ = (id) => document.getElementById('pkg-' + id);
-  const showApproval = createApprovalDialog($, downloadJSON, reviewFrame);
+  const showApproval = createApprovalDialog($, downloadJSON, reviewFrame, onReport);
   const entries = [],
     profiles = new Map();
   let active,
@@ -123,6 +129,7 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     const index = entries.indexOf(item);
     if (index < 0) return;
     entries.splice(index, 1);
+    changed?.();
     if (item === active) {
       active = null;
       if (entries.length) open(entries[0]);
@@ -169,6 +176,7 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     const { added, errors } = await readPackages(files, entries);
     if (active !== before) throw Error('基准包发生变化，请重新操作');
     entries.push(...added);
+    if (added.length) changed?.();
     if (!active && entries.length) open(entries[0]);
     status(['已添加 ' + added.length + ' 个包', ...errors].join('\n'), errors.length > 0);
   }
@@ -193,6 +201,7 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     if (base !== active) throw Error('基准包发生变化，请重新操作');
     if (mode !== 'apply') await saveBatch(name, results, handle);
     for (const [item, html] of results) Object.assign(item, { html, note });
+    changed?.();
     status(
       (mode === 'apply' ? '已应用' : '已导出') +
         ' ' +
@@ -220,6 +229,19 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
   return {
     opened,
     refresh: render,
+    original: () => active?.originalHTML,
+    capture(html, name) {
+      if (busy || switching || !active || active.name !== name)
+        throw Error('请等待包体操作完成或重新选择基准包');
+      return {
+        entries: entries.map((item) => ({
+          name: item.name,
+          originalHTML: item.originalHTML,
+          html: item === active ? html : item.html,
+        })),
+        baseIndex: entries.indexOf(active),
+      };
+    },
     get busy() {
       return busy;
     },

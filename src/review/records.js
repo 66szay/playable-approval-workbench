@@ -18,6 +18,7 @@ export function createRecords({ state, journal, drafts }) {
     if (!review.active) return;
     const record = { id: uid(), kind, ...stamp(), ...extra };
     review.active.records.push(record);
+    tools.workbench?.recordChanged(record, review.active);
     if (kind === 'transform' || kind === 'visibility' || kind === 'undo')
       tools.workbench?.layoutEdit(review.active.adapter, record);
     if (review.browseId === review.active.id && review.filter === 'review') renderJournal();

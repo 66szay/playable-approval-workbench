@@ -1,6 +1,6 @@
 // Only package files required for editing, rebuilding, running and testing the workbench.
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from './templates.js';
 const { zipSync } = createRequire(import.meta.url)('../vendor/fflate/fflate-0.8.2.min.js');
@@ -26,11 +26,13 @@ for (const file of [
   'README.md',
   'LICENSE',
   '试玩审批工作台.code-workspace',
+  '启动Codex协同工作台.cmd',
+  '连接终端Codex.cmd',
   'package.json',
   'package-lock.json',
 ])
   add(file);
-for (const folder of ['src', 'vendor', 'scripts', 'examples', 'docs', 'tests']) walk(folder);
+for (const folder of ['src', 'vendor', 'scripts', 'examples', 'docs', 'tests', 'companion']) walk(folder);
 for (const file of [
   'playable-workbench.html',
   'playable-workbench-lite.html',
@@ -40,7 +42,25 @@ for (const file of [
 ])
   add('distribution/' + file);
 mkdirSync(join(root, 'artifacts'), { recursive: true });
-const path = join(root, 'artifacts', '试玩审批工作台-独立工程.zip');
+const runtime = process.argv.includes('--runtime');
+if (runtime) {
+  // Include only exact production packages from the lockfile. Never include
+  // machine-local CLI profiles, builder binaries, cached test data or logs.
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  for (const [path, meta] of Object.entries(lock.packages)) {
+    if (!path || meta.dev || !path.startsWith('node_modules/')) continue;
+    const manifest = join(root, path, 'package.json');
+    if (meta.optional && !existsSync(manifest)) continue;
+    const version = JSON.parse(readFileSync(manifest, 'utf8')).version;
+    if (version !== meta.version) throw Error('依赖版本与锁文件不符 · ' + path);
+    walk(path);
+  }
+}
+const path = join(
+  root,
+  'artifacts',
+  runtime ? '试玩审批工作台-v2.0.0-Codex协同开发版.zip' : '试玩审批工作台-独立工程.zip',
+);
 const data = zipSync(files, { level: 6, mtime: new Date(2000, 0, 1) });
 writeFileSync(path, data);
 console.log(path, Object.keys(files).length, 'files', data.length, 'bytes');

@@ -827,4 +827,26 @@ export function mountLibrary(playable) {
       message('已生成可导入的选型库');
     });
   if (repo.startOpen) open();
+  return {
+    // A caller must explicitly select the items. Exclude raw archives, private
+    // notes, local source paths and entries without permission to be reused.
+    selectedMetadata() {
+      if (!lib || loading) return [];
+      return [...lib.selected].flatMap((id) => {
+        const row = lib.entries.get(id);
+        if (!row || row.state !== 'current' || blocked(row, lib)) return [];
+        return [
+          {
+            id,
+            title: row.title,
+            kind: row.kind,
+            summary: String(row.summary || '').slice(0, 800),
+            tags: (row.tags || []).slice(0, 16),
+            library: lib.doc.id,
+            state: 'current',
+          },
+        ];
+      });
+    },
+  };
 }

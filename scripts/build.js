@@ -77,6 +77,7 @@ function render(edition) {
     'timeline/panel',
     'storage/exports',
     'knowledge/panel',
+    'collaboration/panel',
   ]
     .map((file) => read('src/' + file + '.css'))
     .join('\n');

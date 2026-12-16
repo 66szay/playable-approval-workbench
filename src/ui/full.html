@@ -24,6 +24,7 @@
         <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="false">游戏参数</button>
         <button type="button" data-work="assets" aria-pressed="false">换皮资产</button>
         <button type="button" data-work="packages" aria-controls="packages-pane" aria-pressed="false">包体与审批</button>
+        {{include:collaboration/tab}}
       </nav>
       <div class="header-actions">
         {{include:storage/buttons}}
@@ -50,6 +51,7 @@
           {{include:parameters/panel}}
           {{include:assets/panel}}
           {{include:packages/panel}}
+          {{include:collaboration/panel}}
         </aside>
       </section>
       <div class="splitter" data-split="journal" role="separator" tabindex="0"></div>
@@ -59,6 +61,7 @@
     {{include:ui/guide}}
     {{include:ui/dialogs}}
     {{include:storage/exports}}
+    {{include:collaboration/dialog}}
     <div id="saved-file" hidden role="status"></div>
     {{include:knowledge/panel}}
     <!-- WORKBENCH_KNOWLEDGE -->

@@ -2,7 +2,7 @@ import { exportJSON } from '../storage/exports.js';
 import { reviewBrush } from './brush.js';
 import { recordedCapture, recordedNote } from '../timeline/history.js';
 // Keep only author-created annotations for the current file, in memory.
-export const createLiteReview = ({ uid, toast, request, pause, timeline }) => {
+export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecord }) => {
   const $ = (id) => document.getElementById(id);
   const note = $('note-text'),
     download = $('export-button'),
@@ -52,7 +52,7 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline }) => {
   }
   async function attach(row, session, recorded) {
     if (recorded?.stateOnly) {
-      row.screenshotOmitted='state-only';
+      row.screenshotOmitted = 'state-only';
       return;
     }
     const p = recorded ? await recordedCapture(recorded) : await request('capture');
@@ -93,9 +93,14 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline }) => {
       ...(drawing ? { drawing } : {}),
     };
     active.records.push(row);
+    const session = active;
+    onRecord?.(row, session);
     const shot = attach(row, active, recorded)
       .catch(() => {})
-      .finally(() => captures.delete(shot));
+      .finally(() => {
+        captures.delete(shot);
+        if (row.screenshot && active === session) onRecord?.(row, session);
+      });
     captures.add(shot);
     note.value = '';
     brush.clear();

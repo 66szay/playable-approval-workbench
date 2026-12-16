@@ -1,6 +1,7 @@
 import { exportJSON } from '../storage/exports.js';
 import { $, say, title } from '../ui/dom.js';
 export function createMaterialPanel({
+  onEdit,
   current,
   visible,
   request,
@@ -220,6 +221,7 @@ export function createMaterialPanel({
         }
         if (current() !== s) return;
         s.config = await call('config');
+        onEdit?.();
         if (current() === s) say('material-status', '已应用 · ' + f.label);
       }, 'material-status');
     }
@@ -358,6 +360,7 @@ export function createMaterialPanel({
       queue(async (s) => {
         await call('reset', { group });
         s.config = await call('config');
+        onEdit?.();
         if (s === current()) {
           await refresh();
           say('material-status', '已恢复材质');
@@ -368,6 +371,7 @@ export function createMaterialPanel({
   async function importConfig(s, config) {
     await call('import', { config });
     s.config = await call('config');
+    onEdit?.();
     if (s === current()) {
       await refresh();
       say('material-status', '已载入材质配置');

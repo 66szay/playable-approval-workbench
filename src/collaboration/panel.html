@@ -1,0 +1,79 @@
+<section id="codex-pane" hidden aria-label="Codex 协同开发">
+  <div class="co-head">
+    <div class="co-headline">
+      <strong>Codex 协同</strong>
+      <span class="co-status" id="co-connection" role="status">离线</span>
+      <button class="co-plain" id="co-sessions" title="会话与工程设置" aria-label="会话与工程设置" hidden>
+        <svg viewBox="0 0 24 24"><path d="M4 6h8m5 0h3M4 12h3m5 0h8M4 18h10m5 0h1"/><circle cx="14.5" cy="6" r="2.5"/><circle cx="9.5" cy="12" r="2.5"/><circle cx="16.5" cy="18" r="2.5"/></svg>
+      </button>
+      <button id="co-new" class="co-plain" title="新建只读会话" aria-label="新建只读会话" hidden>
+        <svg viewBox="0 0 24 24"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M18 3l3 3-10 10-4 1 1-4Z"/></svg>
+      </button>
+    </div>
+    <div id="co-project" class="co-row" hidden>
+      <button id="co-root" class="co-plain"></button><span id="co-mode"></span>
+      <button id="co-sync" class="co-link" title="将当前工作副本同步至本机服务">同步</button>
+    </div>
+  </div>
+  <div class="co-notice" id="co-notice" role="status" hidden></div>
+  <div id="co-offline">
+    <div class="co-intro">
+      <svg viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="22" rx="5"/><path d="m9 12 4 4-4 4m8 0h6"/></svg>
+      <h3>在工作台里和 Codex 协作</h3>
+      <p>一起读退回意见，引用选中的对象和时间点，生成可逐包复验的候选版本。</p>
+      <div class="co-card">
+        <strong>启动本机协同服务</strong>
+        <p>从 v2.0 工程包运行「启动Codex协同工作台.cmd」。把项目文件夹拖到启动器上，可以绑定自己的试玩工程。</p>
+        <code>npm run collab</code>
+        <p>使用启动器打开的配对页面。需要 Node.js 24，智能对话还需在本机登录 Codex CLI。</p>
+      </div>
+      <p>当前 HTML 仍可离线审阅、调参和导出，不会自动连接本地服务。</p>
+    </div>
+  </div>
+  <div id="co-online" hidden>
+    <nav class="co-tabs" aria-label="协同工具">
+      <button data-co-view="chat" aria-pressed="true">对话</button>
+      <button data-co-view="reviews" aria-pressed="false">审批与批注<span id="co-record-count"></span></button>
+      <button data-co-view="jobs" aria-pressed="false">候选导出<span id="co-job-count"></span></button>
+    </nav>
+    <div id="co-chat" class="co-view">
+      <div id="co-stream" class="co-scroll">
+        <div id="co-welcome" class="co-intro">
+          <div class="co-symbol">&gt;_</div>
+          <h3>这次想调整什么？</h3>
+          <p id="co-help">选择一条退回意见，或附上当前画面与参数。发送后将使用本机的 Codex 账号。</p>
+          <div class="co-actions">
+            <button id="co-connect" class="accent">连接 Codex</button>
+            <button id="co-entry">打开工程入口</button>
+          </div>
+          <div class="co-prompts">
+            <button id="co-analyze">分析最近的退回意见 <span>↗</span></button>
+            <button id="co-suggest">检查当前包的参数差异 <span>↗</span></button>
+            <button id="co-offer">设置多包与参数变体 <span>→</span></button>
+          </div>
+        </div>
+        <div id="co-messages" role="log" aria-live="polite"></div>
+        <div id="co-progress" hidden>Codex 正在处理…</div>
+      </div>
+      <div id="co-attention" hidden></div>
+      <div id="co-input">
+        <div id="co-refs"></div>
+        <textarea rows="3" maxlength="12000" id="co-text" aria-label="给 Codex 发消息" placeholder="描述修改要求，Enter 发送…"></textarea>
+        <div class="co-row">
+          <button id="co-add" class="co-plain" title="添加上下文">＋ 引用</button>
+          <select id="co-model" aria-label="Codex 模型" class="co-ellipsis" disabled></select>
+          <button id="co-stop" hidden>停止</button>
+          <button id="co-send" class="accent">发送 ↑</button>
+        </div>
+      </div>
+    </div>
+    <section id="co-reviews" class="co-view" hidden>
+      <div class="co-row co-sub"><strong>审批与批注</strong><button class="co-link" id="co-reload">刷新</button></div>
+      <div class="co-scroll" id="co-records"></div>
+    </section>
+    <section id="co-jobs" class="co-view" hidden>
+      <div class="co-row co-sub"><button class="accent" id="co-plan">＋ 批量导出</button><button id="co-build" hidden>构建工程</button></div>
+      <div id="co-task-list" class="co-scroll"></div>
+    </section>
+  </div>
+</section>

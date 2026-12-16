@@ -112,9 +112,13 @@ def save(page, out, name):
         page.screenshot(path=out / (name + '.png'))
 
 
-def click_at(page, u, v, ctrl=False):
+def coordinates(page, u, v):
     target = page.locator('#game-frame').bounding_box()
-    x, y = target['x'] + target['width'] * u, target['y'] + target['height'] * v
+    return target['x'] + target['width'] * u, target['y'] + target['height'] * v
+
+
+def click_at(page, u, v, ctrl=False):
+    x, y = coordinates(page, u, v)
     if ctrl:
         page.keyboard.down('Control')
     try:
@@ -164,16 +168,28 @@ def visible_pair(image, brick, original):
 def pick_models(page, points, button=False):
     loc = page.locator
     selection = loc('.tree-item[aria-pressed=true]')
+    preview = loc('#viewport-preview > .pick-preview')
     if button:
         loc('#pick-multiple').click()
         expect(loc('#pick-multiple')).to_have_attribute('aria-pressed', 'true')
+    page.mouse.move(1, 1)
+    expect(preview).to_be_hidden()
     ids = []
     for i, (u, v) in enumerate(points):
+        page.mouse.move(*coordinates(page, u, v))
+        expect(preview.locator('.pick-preview-box')).to_be_visible()
+        if ids:
+            expect(preview).not_to_have_attribute('data-node-id', ids[-1])
+        predicted = preview.get_attribute('data-node-id')
+        name = preview.locator('.pick-preview-label').inner_text()
+        expect(selection).to_have_count(i)
         x, y = click_at(page, u, v, ctrl=bool(i and not button))
         expect(selection).to_have_count(i + 1)
         expect(loc('#selection-box')).to_be_visible()
         primary = loc('.tree-row.primary-selection .tree-item')
         selected = primary.get_attribute('data-node-id')
+        assert selected == predicted, (selected, predicted)
+        expect(loc('#selection-label')).to_have_text(name)
         assert re.fullmatch(r'instance:\d+', selected or ''), (selected, primary.inner_text())
         assert selected not in ids
         ids.append(selected)
@@ -221,6 +237,7 @@ def check_camera(page, brick, out, label):
         page.mouse.move(x, y)
         page.mouse.down(button=button)
         page.mouse.move(x + dx, y + dy, steps=4)
+        expect(loc('#viewport-preview > .pick-preview')).to_be_hidden()
         page.mouse.up(button=button)
 
     def changed(prev):
@@ -346,6 +363,16 @@ def verify(page, game, out, perspective=False):
     loc('#timeline-seek').evaluate("(s,t)=>{s.value=t;s.dispatchEvent(new Event('input'))}", target['ms'])
     expect(loc('#timeline-image')).to_have_attribute('data-serial', str(target['serial']))
     expect(loc('#timeline-restore')).to_be_enabled()
+    if not brick:
+        image = loc('#timeline-image')
+        expect(image).to_have_attribute('data-ready','true',timeout=30000)
+        box = image.bounding_box()
+        for i, (u,v) in enumerate(visible_pair(image.screenshot(), False, True), 1):
+            page.mouse.click(box['x']+box['width']*u, box['y']+box['height']*v)
+            expect(loc('.history-box')).to_have_attribute('data-node-id', f'instance:{i}', timeout=15000)
+            expect(loc('#history-fields')).to_contain_text('实例')
+        assert state(page)['steps'] == future['steps'] and not old.is_detached()
+        save(page, out, 'history-instances')
     loc('#timeline-restore').click()
     page.wait_for_function(
         """() => !document.body.hasAttribute('data-replay') ||

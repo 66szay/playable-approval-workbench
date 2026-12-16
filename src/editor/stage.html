@@ -5,11 +5,11 @@
       编辑器相机
     </button>
     <div class="transform-tools" role="toolbar" aria-label="对象变换工具">
-      <button type="button" data-tool="hand" aria-pressed="false" title="选择或浏览 · Q">
+      <button id="pick-button" type="button" data-tool="hand" aria-keyshortcuts="Q" aria-pressed="false" title="选择对象 · Q · 单击选中，Ctrl / ⌘ 增减，Shift 追加" disabled>
         选择
         <kbd>Q</kbd>
       </button>
-      <button type="button" data-tool="move" aria-pressed="true" title="沿轴移动 · W">
+      <button type="button" data-tool="move" aria-pressed="false" title="沿轴移动 · W">
         移动
         <kbd>W</kbd>
       </button>
@@ -70,10 +70,6 @@
         <span class="control-icon" aria-hidden="true">Ⅱ</span>
         <span id="pause-label">暂停</span>
         <kbd>P</kbd>
-      </button>
-      <button id="pick-button" type="button" title="连续点选对象 · Ctrl 或 ⌘ 增减选区，Shift 追加" aria-pressed="false" disabled="">
-        <span class="control-icon" aria-hidden="true">⌖</span>
-        点选对象
       </button>
       <button id="pick-multiple" type="button" title="连续点击画面中的对象，加入或移出选区" aria-pressed="false" disabled="">多选</button>
     </div>

@@ -8,7 +8,7 @@ import time
 
 from playwright.sync_api import expect, sync_playwright
 
-from review_test_support import WORKBENCH, live_frame
+from review_test_support import WORKBENCH, live_frame, read_export
 from verify_world_camera import difference, drag
 
 
@@ -76,6 +76,70 @@ def place(page, touch):
     }""", arg=s['placements'])
 
 
+def contacts_at(frame):
+    # Avoid borderline rays near tiny moving labels and projected mesh edges.
+    points = frame.evaluate("""() => {
+      const points=[];
+      for (const u of [.42,.5,.6,.3,.72,.15,.85]) for (const v of [.5,.6,.35,.75,.22,.13,.93]) {
+        const x = Math.round(u*innerWidth), y = Math.round(v*innerHeight);
+        const id = reviewCocos.pick(x,y);
+        if (!id || points.some(p=>p.id===id)) continue;
+        const node = reviewCocos.inspect(id);
+        if (!node?.bounds || ![[-2,-2],[-2,2],[2,2],[2,-2]].every(([dx,dy])=>
+            reviewCocos.pick(x+dx,y+dy) === id)) continue;
+        points.push({id, name:node.name, path:node.path, x:x/innerWidth, y:y/innerHeight});
+        if(points.length===2)return points;
+      }
+      return points;
+    }""")
+    assert len(points) == 2, points
+    return points
+
+
+def inspect_history(page, original, state, sample, contacts, out, label):
+    loc = page.locator
+    picture = loc('#timeline-image')
+    original.wait_for_function('cc.director.isPaused()', polling=50)
+    before = original.evaluate(state)
+    timing = '() => [performance.now(), innerWidth, innerHeight, cc.director.isPaused()]'
+    frozen = original.evaluate(timing)
+    ids = []
+    probe = None
+    for contact in contacts:
+        rect = picture.bounding_box()
+        picture.click(position={'x': rect['width'] * contact['x'], 'y': rect['height'] * contact['y']})
+        page.wait_for_function("""() => !document.querySelector('#history-save').hidden ||
+            /失败|没有识别/.test(document.querySelector('#history-status').textContent)""", timeout=65000)
+        expect(loc('#history-status')).to_contain_text('已核对重演画面')
+        expect(loc('#history-name')).to_have_text(contact['name'])
+        expect(loc('#history-path')).to_have_text(contact['path'])
+        expect(loc('#history-fields')).to_contain_text('世界位置')
+        expect(loc('.history-box')).to_be_visible()
+        node_id = loc('.history-box').get_attribute('data-node-id')
+        assert node_id and node_id not in ids, (node_id, ids)
+        ids.append(node_id)
+        if probe is None:
+            probe = loc('#replay-candidate').element_handle().content_frame()
+            assert probe.evaluate('cc.director.isPaused()')
+        else:
+            assert loc('#replay-candidate').element_handle().content_frame() == probe
+        expect(picture).to_have_attribute('data-serial', str(sample['serial']))
+        assert live_frame(page) == original and original.evaluate(state) == before
+        assert original.evaluate(timing) == frozen
+    if out:
+        page.screenshot(path=out / (label + '-history.png'))
+    loc('#history-save').click()
+    records = read_export(page)['sessions'][0]['records']
+    note = next(r for r in reversed(records) if r['kind'] == 'annotation')
+    target = note['target']
+    assert note['recordedFrame'] == sample['serial'] and note['frame'] == sample['frame']
+    assert target['history']['source'] == 'replayed-hit' and target['id'] == ids[-1]
+    assert len(target['worldPosition']) == 3 and len(target['transform']['position']) == 3
+    assert original.evaluate(state) == before and original.evaluate(timing) == frozen
+    return {'names': [c['name'] for c in contacts], 'ids': ids, 'saved': target,
+            'reusedProbe': True, 'unchangedLiveGame': True}
+
+
 def check(page, game, rv, args):
     out = args.out
     state = RV if rv else CAKE
@@ -118,6 +182,7 @@ def check(page, game, rv, args):
     sample = page.evaluate('samples.at(-1)')
     expected = original.evaluate(state)
     size = original.evaluate('[innerWidth,innerHeight]')
+    prior_contacts = contacts_at(original)
     if rv:
         walk(page, -1, args.touch)
         if args.edits:
@@ -134,12 +199,15 @@ def check(page, game, rv, args):
     picture.evaluate('e=>e.decode()')
     recorded = picture.screenshot()
     expect(page.locator('#timeline-restore')).to_be_enabled()
+    history = inspect_history(page, original, state, sample, prior_contacts, out, 'rv' if rv else 'cake')
+    expect(page.locator('#timeline-restore')).to_be_enabled()
     start = time.monotonic()
     page.locator('#timeline-restore').click()
     page.wait_for_function("!document.body.hasAttribute('data-replay') || window.fail || document.querySelector('#toast').textContent.includes('回溯失败')",timeout=65000)
     elapsed = time.monotonic() - start
     assert not page.evaluate("document.body.hasAttribute('data-replay')"), page.evaluate("window.fail||document.querySelector('#toast').textContent")
     assert original.is_detached()
+    expect(page.locator('#replay-candidate')).to_have_count(0)
     current = live_frame(page)
     assert current.evaluate('cc.director.isPaused()')
     assert current.evaluate('[innerWidth,innerHeight]') == size
@@ -152,23 +220,7 @@ def check(page, game, rv, args):
     if out:
         page.screenshot(path=out/('rv.png' if rv else 'cake.png'))
     frozen = current.evaluate('performance.now()')
-    # Avoid borderline rays. Use actual browser clicks and independently
-    # confirm both selected IDs in the tree and both viewport outlines.
-    contacts = current.evaluate("""() => {
-      const points=[];
-      for (const u of [.42,.5,.6,.3,.72,.15,.85]) for (const v of [.5,.6,.35,.75,.22,.13,.93]) {
-        const x = Math.round(u*innerWidth), y = Math.round(v*innerHeight);
-        const id = reviewCocos.pick(x,y);
-        if (!id || points.some(p=>p.id===id)) continue;
-        const node = reviewCocos.inspect(id);
-        if (!node?.bounds || ![[-1,-1],[-1,1],[1,1],[1,-1]].every(([dx,dy])=>
-            reviewCocos.pick(x+dx,y+dy) === id)) continue;
-        points.push({id, name:node.name, x:x/innerWidth, y:y/innerHeight});
-        if(points.length===2)return points;
-      }
-      return points;
-    }""")
-    assert len(contacts) == 2, contacts
+    contacts = contacts_at(current)
     box = page.locator('#game-frame').bounding_box()
     multi = page.locator('#pick-multiple')
     multi.click()
@@ -207,6 +259,7 @@ def check(page, game, rv, args):
     return {'sample':sample, 'engine':current.evaluate('cc.ENGINE_VERSION'), 'game':game.name,
             'reloadAndReplaySeconds':round(elapsed,2), 'recordedVsLiveRGB':round(delta,3),
             'restoredState':expected, 'viewport':size,'picked':picked,'cameraAndResume':True,
+            'historyInspection':history,
             'input':'touch' if args.touch else 'mouse', 'editedLensAndResized':rv and args.edits}
 
 
@@ -237,7 +290,8 @@ if __name__ == '__main__':
             page = browser.new_page(offline=True,viewport={'width':1500,'height':980},has_touch=args.touch)
             errors = []
             page.on('pageerror', lambda error:errors.append(str(error)))
-            page.goto(args.html.resolve().as_uri())
+            # Legacy image mode verifies saved pixels and the isolated replay picker.
+            page.goto(args.html.resolve().as_uri() + '#image-replay')
             results[name] = check(page, fixture, name=='rv', args)
             assert not errors, errors
             print(json.dumps(results[name],ensure_ascii=False),flush=True)

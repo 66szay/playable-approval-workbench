@@ -20,7 +20,25 @@ export function createHierarchy({
   const { addRecord } = records;
   const { exitBrush } = annotations;
   const { syncControls } = controls;
-  function indexTree(list) {
+  let historical = null,
+    savedView;
+  function displayHistory(model) {
+    if (historical === model) return;
+    if (!historical && model) {
+      savedView = { query: $('tree-search').value, top: $('tree-list').scrollTop };
+      $('tree-search').value = '';
+    }
+    historical = model;
+    $('tree-heading').textContent = model ? '对象层级 · 历史' : '对象层级';
+    if (!model && savedView) {
+      $('tree-search').value = savedView.query;
+      renderTree();
+      $('tree-list').scrollTop = savedView.top;
+      savedView = null;
+    }
+  }
+  function indexTree(list, scene = state.scene) {
+    if (displayed === scene) displayed = null;
     const first = !scene.nodeList.length;
     scene.nodeList = list.filter((node) => node && node.id != null);
     scene.nodeIndex = new Map(scene.nodeList.map((n) => [n.id, n]));
@@ -35,13 +53,14 @@ export function createHierarchy({
         scene.expanded.add(root.id);
         for (const child of scene.children.get(root.id) || []) scene.expanded.add(child.id);
       }
+    if (scene === historical) return renderTree();
     if ([...scene.selectedIds].some((id) => !scene.nodeIndex.has(id))) {
       applySelection([...scene.selectedIds].filter((id) => scene.nodeIndex.has(id)));
       return;
     }
-    renderTree();
+    if (!historical) renderTree();
   }
-  function expandAncestors(id) {
+  function expandAncestors(id, scene = state.scene) {
     const seen = new Set();
     for (
       let n = scene.nodeIndex.get(id);
@@ -52,11 +71,13 @@ export function createHierarchy({
       scene.expanded.add(n.parentId);
     }
   }
+  const buttons = new Map();
+  let displayed, displayedQuery;
   const visibleTreeRows = new Set(),
     eyeButtons = new Map();
   let treeObserver;
   function refreshVisibleRows() {
-    if (!player.ready || !player.iframe || document.hidden) return;
+    if (historical || !player.ready || !player.iframe || document.hidden) return;
     const ids = new Set(scene.selectedIds);
     for (const id of visibleTreeRows) {
       if (ids.size >= 256) break;
@@ -65,18 +86,33 @@ export function createHierarchy({
     if (ids.size) post('visibilityState', { ids: [...ids] });
   }
   function paintEye(button, node) {
-    const local = node.localVisible !== false,
+    const suggestion = historical?.visibility?.get(node.id);
+    const local = suggestion ?? node.localVisible !== false,
       inherited = node.hiddenByParent === true,
       supported =
-        player.capabilities.visibility === true && !['canvas-draw', 'webgl-draw'].includes(node.kind);
-    const state = inherited ? '父级隐藏' : local ? '显示' : '隐藏';
+        (historical || player.capabilities.visibility === true) &&
+        node.kind !== 'canvas-draw' &&
+        (node.kind !== 'webgl-draw' || (historical && node.components?.includes('Three.js')));
+    const state =
+      suggestion != null
+        ? local
+          ? '建议显示'
+          : '建议隐藏'
+        : inherited
+          ? '父级隐藏'
+          : local
+            ? '显示'
+            : '隐藏';
     button.disabled = !supported;
     button.setAttribute('aria-pressed', String(local));
     button.setAttribute('aria-label', (local ? '隐藏 ' : '显示 ') + node.name + '，当前' + state);
-    button.title = supported ? (local ? '隐藏' : '显示') + '此对象 · ' + state : '此对象未提供显隐接口';
+    button.title = supported
+      ? (historical ? '记录历史显隐批注 · ' : '') + (local ? '隐藏' : '显示') + '此对象 · ' + state
+      : '此对象未提供显隐接口';
     button.dataset.visibility = inherited && local ? 'inherited' : local ? 'shown' : 'hidden';
     button.parentElement?.classList.toggle('tree-object-hidden', node.visible === false);
-    button.querySelector('.visibility-origin').textContent = inherited ? '父隐' : '';
+    button.querySelector('.visibility-origin').textContent =
+      suggestion != null ? '批注' : inherited ? '父隐' : '';
   }
   function applyVisibilityState(rows) {
     let selectionChanged = false;
@@ -91,10 +127,11 @@ export function createHierarchy({
         continue;
       Object.assign(node, value);
       const button = eyeButtons.get(node.id);
-      if (button) paintEye(button, node);
+      if (!historical && button) paintEye(button, node);
       if (scene.selectedIds.has(node.id)) selectionChanged = true;
     }
-    if (selectionChanged) post('inspect', { id: scene.selectedId, ids: [...scene.selectedIds] });
+    if (!historical && selectionChanged)
+      post('inspect', { id: scene.selectedId, ids: [...scene.selectedIds] });
   }
   function visibilityLabel(state) {
     return (
@@ -104,6 +141,7 @@ export function createHierarchy({
     );
   }
   async function editVisibility(id, undoRecord = null) {
+    if (historical) return state.tools.timeline.inspection.visibility(id);
     if (!review.active || editing.busy || !player.capabilities.visibility) return;
     exitBrush();
     const token = player.epoch;
@@ -142,11 +180,42 @@ export function createHierarchy({
       }
     }
   }
+  function renderCount(scene, query, count) {
+    $('node-count').textContent =
+      (query ? count + ' / ' : '') +
+      scene.nodeList.length +
+      ' 个对象' +
+      (scene.selectedIds.size ? ' · 已选 ' + scene.selectedIds.size : '');
+  }
+  function renderSelection(scene) {
+    if (scene !== (historical || state.scene)) return;
+    const query = $('tree-search').value.trim().toLowerCase();
+    if (
+      scene !== displayed ||
+      query !== displayedQuery ||
+      (!query && scene.selectedId != null && !buttons.has(scene.selectedId))
+    )
+      return renderTree();
+    // Keep keyboard focus and scroll position when just the selection changes.
+    for (const [id, button] of buttons) {
+      const selected = scene.selectedIds.has(id);
+      const row = button.parentElement;
+      if (!selected && !row.classList.contains('selected')) continue;
+      button.setAttribute('aria-pressed', String(selected));
+      row.classList.toggle('selected', selected);
+      row.classList.toggle('primary-selection', id === scene.selectedId);
+    }
+    renderCount(scene, query, buttons.size);
+  }
   function renderTree() {
+    const scene = historical || state.scene;
     const container = $('tree-list'),
       query = $('tree-search').value.trim().toLowerCase(),
       fragment = document.createDocumentFragment();
     visibleTreeRows.clear();
+    buttons.clear();
+    displayed = scene;
+    displayedQuery = query;
     eyeButtons.clear();
     treeObserver?.disconnect();
     treeObserver ||= new IntersectionObserver(
@@ -170,11 +239,7 @@ export function createHierarchy({
           ),
         )
       : null;
-    $('node-count').textContent =
-      (matches ? matches.length + ' / ' : '') +
-      scene.nodeList.length +
-      ' 个对象' +
-      (scene.selectedIds.size ? ' · 已选 ' + scene.selectedIds.size : '');
+    renderCount(scene, query, matches?.length);
     scene.treeOrder = [];
     function add(node, depth) {
       scene.treeOrder.push(node.id);
@@ -201,6 +266,7 @@ export function createHierarchy({
         element('span', '', node.name || '(未命名)'),
       );
       item.addEventListener('click', (e) => selectObject(node.id, e, true));
+      buttons.set(node.id, item);
       row.append(item);
       const eye = element('button', 'tree-visibility');
       eye.type = 'button';
@@ -211,7 +277,7 @@ export function createHierarchy({
       row.append(eye);
       paintEye(eye, node);
       eyeButtons.set(node.id, eye);
-      treeObserver.observe(eye);
+      if (!historical) treeObserver.observe(eye);
       eye.addEventListener('click', () => editVisibility(node.id));
       fragment.append(row);
     }
@@ -237,11 +303,26 @@ export function createHierarchy({
         element(
           'p',
           'void',
-          query ? '没有匹配的对象' : player.ready ? '暂无可检查的对象' : '正在等待试玩对象…',
+          query
+            ? '没有匹配的对象'
+            : historical
+              ? historical.emptyLabel || '该时间点没有可用的对象层级'
+              : player.ready
+                ? '暂无可检查的对象'
+                : '正在等待试玩对象…',
         ),
       );
     container.replaceChildren(fragment);
   }
 
-  return { indexTree, expandAncestors, renderTree, refreshVisibleRows, applyVisibilityState, editVisibility };
+  return {
+    displayHistory,
+    indexTree,
+    expandAncestors,
+    renderTree,
+    renderSelection,
+    refreshVisibleRows,
+    applyVisibilityState,
+    editVisibility,
+  };
 }

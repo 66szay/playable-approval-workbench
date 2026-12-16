@@ -1,15 +1,38 @@
 // Keep the most recently painted back buffer, including on frames where only
 // a 2D HUD changes. Do not request preserveDrawingBuffer on the game's behalf.
 export function trackWebGL(isRecording) {
-  const copies = new WeakMap();
+  const surfaces = new WeakMap();
   const pending = new Set();
   const proto = HTMLCanvasElement.prototype;
   const getContext = proto.getContext;
   proto.getContext = function (kind, ...args) {
     const context = Reflect.apply(getContext, this, [kind, ...args]);
-    if (context && /^(experimental-)?webgl2?$/i.test(kind) && !copies.has(this)) {
-      const canvas = this;
-      copies.set(canvas, null);
+    if (context && /^(experimental-)?webgl2?$/i.test(kind) && !surfaces.has(this))
+      observe(this, context);
+    return context;
+  };
+
+  function observe(canvas, context) {
+    const surface = { context, image: null, wrapped: false };
+    surfaces.set(canvas, surface);
+    function reset() {
+      pending.delete(canvas);
+      surface.image = null;
+    }
+    function configure() {
+      reset();
+      // Check the actual context, not the options passed to getContext. A
+      // preserved buffer is already readable at sample time, even when idle.
+      try {
+        if (context.getContextAttributes?.()?.preserveDrawingBuffer === true) {
+          surface.image = canvas;
+          return;
+        }
+      } catch {
+        // Unknown attributes require the same protection as a discarded buffer.
+      }
+      if (surface.wrapped) return;
+      surface.wrapped = true;
       for (const method of [
         'clear',
         'drawArrays',
@@ -23,7 +46,7 @@ export function trackWebGL(isRecording) {
         const original = context[method];
         if (typeof original !== 'function') continue;
         context[method] = function (...params) {
-          if (isRecording() && !pending.has(canvas)) {
+          if (!pending.has(canvas) && surface.image !== canvas && isRecording()) {
             if (!pending.size) queueMicrotask(flush);
             pending.add(canvas);
           }
@@ -31,14 +54,18 @@ export function trackWebGL(isRecording) {
         };
       }
     }
-    return context;
-  };
+    canvas.addEventListener('webglcontextlost', reset);
+    canvas.addEventListener('webglcontextrestored', configure);
+    configure();
+  }
 
   function flush() {
     for (const source of pending) {
       if (!source.isConnected || !source.width || !source.height) continue;
+      const surface = surfaces.get(source);
+      if (surface.context.isContextLost?.()) continue;
       try {
-        const copy = copies.get(source) || document.createElement('canvas');
+        const copy = surface.image || document.createElement('canvas');
         const scale = Math.min(1, 640 / Math.max(source.width, source.height));
         const w = Math.max(1, Math.round(source.width * scale));
         const h = Math.max(1, Math.round(source.height * scale));
@@ -49,16 +76,20 @@ export function trackWebGL(isRecording) {
         const ctx = copy.getContext('2d');
         ctx.globalCompositeOperation = 'copy';
         ctx.drawImage(source, 0, 0, w, h);
-        copies.set(source, copy);
+        surface.image = copy;
       } catch {
-        copies.set(source, null);
+        surface.image = null;
       }
     }
     pending.clear();
   }
   return {
     flush,
-    image: (canvas) => (copies.has(canvas) ? copies.get(canvas) : canvas),
+    image(canvas) {
+      const surface = surfaces.get(canvas);
+      if (!surface) return canvas;
+      return surface.context.isContextLost?.() ? null : surface.image;
+    },
   };
 }
 

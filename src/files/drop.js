@@ -35,7 +35,7 @@ export const mountReviewFileDrop = function (importFile, toast) {
   window.addEventListener(
     'drop',
     (event) => {
-      if (!fileDrag(event) || event.target.closest?.('#pkg-drop')) return;
+      if (!fileDrag(event) || event.target.closest?.('#pkg-drop,#knowledge')) return;
       const files = event.dataTransfer.files;
       highlight(false);
       // Media dropped on a resource card belongs to that card's replacement handler.

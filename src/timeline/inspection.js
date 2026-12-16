@@ -1,0 +1,473 @@
+import { $, element } from '../ui/dom.js';
+import { createPickPreview } from '../editor/pick-preview.js';
+import { sanitizeFrameNode } from '../runtime/full/frame-index.js';
+import { timecode } from './history.js';
+import { createHistoryTree } from './object-tree.js';
+import { createHistoryTransforms } from './transform.js';
+
+export function pointInFrame(rect, viewport, clientX, clientY) {
+  const x = ((clientX - rect.left) / rect.width) * viewport.width;
+  const y = ((clientY - rect.top) / rect.height) * viewport.height;
+  if (x >= 0 && y >= 0 && x < viewport.width && y < viewport.height) return { x, y };
+}
+
+export function hitsAt(index, { x, y }) {
+  if (!index) return [];
+  return index.nodes
+    .filter(
+      ({ bounds: b, visible }) =>
+        visible !== false && b && x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h,
+    )
+    .reverse();
+}
+
+function decode(block) {
+  if (!block) return;
+  try {
+    const data = JSON.parse(block.text);
+    if (Array.isArray(data.nodes)) {
+      const nodes = data.nodes
+        .slice(0, 64)
+        .map((n) => sanitizeFrameNode(n))
+        .filter(Boolean);
+      if (nodes.length) return { nodes, partial: !!data.partial };
+    }
+  } catch {
+    // Unreadable metadata does not invalidate a recorded image.
+  }
+}
+
+const rounded = (v) => String(Number(v.toFixed(3)));
+const tuple = (items) => items.map(rounded).join('  ');
+
+function renderNode(node, hasForm) {
+  $('history-values').hidden = !node;
+  if (!node) return;
+  $('history-name').textContent = node.name;
+  $('history-path').textContent = node.path;
+  $('history-components').replaceChildren(...node.components.map((c) => element('span', '', c)));
+  const fields = $('history-fields');
+  fields.replaceChildren();
+  function field(label, value) {
+    fields.append(element('dt', '', label), element('dd', '', String(value)));
+  }
+  field('对象 ID', node.id);
+  if (node.scripts?.length) field('脚本', node.scripts.join(' · '));
+  if (node.bounds) {
+    const { x, y, w, h } = node.bounds;
+    field('左上角', tuple([x, y]) + ' px');
+    field('宽 × 高', rounded(w) + ' × ' + rounded(h) + ' px');
+  }
+  for (const [key, label] of Object.entries({
+    position: '局部位置',
+    rotation: '旋转 °',
+    scale: '缩放',
+    worldPosition: '世界位置',
+  }))
+    if (node[key] && (!hasForm || key === 'worldPosition')) field(label, tuple(node[key]));
+  if (node.instance)
+    field('实例', node.instance.batch + ' 组 · ' + node.instance.index + '/' + node.instance.total);
+  if (node.lens) field(node.lens.key, rounded(node.lens.value));
+  field('可见性', node.visible ? '可见' : '隐藏');
+  for (const [key, value] of Object.entries(node.reviewState || {})) field(key, value);
+}
+
+// Selection belongs exclusively to one recorded frame. Never issue a live
+// inspect request, even if a node with the same ID exists in the current game.
+export function createFrameInspector({
+  inspectFrame,
+  sync,
+  save,
+  beforeMove,
+  view,
+  propose,
+  hierarchy,
+  freeze,
+  toast,
+  chooseHand,
+  recordEdit,
+}) {
+  const screen = $('timeline-screen'),
+    image = $('timeline-image');
+  const panel = $('history-inspection'),
+    status = $('history-status');
+  const overlay = element('div');
+  overlay.id = 'history-highlights';
+  screen.insertBefore(overlay, image.nextSibling);
+  const preview = createPickPreview(screen);
+  const edits = createHistoryTransforms({
+    screen,
+    recordEdit,
+    toast,
+    visibility: () => tree.model.visibility,
+    renderTree: hierarchy.renderTree,
+  });
+  let frame,
+    waitingPick,
+    ready = false,
+    index,
+    point,
+    probe,
+    operation,
+    busy = false;
+  let nodes = [],
+    hits = [],
+    layer = 0,
+    multi = false,
+    lastMessage = '';
+  const tree = createHistoryTree({
+    hierarchy,
+    freeze,
+    toast,
+    read: (action, ids) =>
+      frame.stateOnly ? view.nodes(frame, action, ids) : probe?.active ? probe.nodes(action, ids) : [],
+    selected(items) {
+      if (nodes.length) beforeMove();
+      abortPending();
+      nodes = items;
+      point = null;
+      hits = [];
+      tree.publish(nodes, true);
+      render(nodes.length ? '已从历史层级选中 · 操作写入历史批注' : '');
+      sync();
+    },
+  });
+  function abortPending() {
+    if (!busy) return;
+    abort();
+  }
+  const canQuery = () =>
+    frame?.stateOnly ? view.canPick(frame) : !!(frame?.canRestore && frame.replay && !frame.invalidated);
+  function abort() {
+    operation?.abort();
+    operation = probe = null;
+    busy = false;
+  }
+  function hint() {
+    if (!ready) return view.method === 'unavailable' ? '此时刻没有可读取的对象。' : '正在读取该时间点的对象…';
+    if (frame.objectIndex) return '点击画面或左侧历史层级选择对象。按 Ctrl / ⌘ 多选，换帧会清空选区。';
+    if (canQuery())
+      return frame.stateOnly
+        ? '点击画面或左侧历史层级选择对象，按 Ctrl / ⌘ 多选。'
+        : '点击画面，按需重演这一帧并读取对象。现场进度不变。';
+    return (frame.indexEvicted ? '本帧对象缓存已释放。' : '本帧没有可读取的对象。') + '仍可画圈或批注。';
+  }
+  function render(message = '') {
+    preview.clear();
+    lastMessage = message;
+    panel.hidden = !frame;
+    const node = nodes.at(-1);
+    edits.display(frame, nodes);
+    overlay.replaceChildren();
+    screen.toggleAttribute('data-picking', !!(frame && ready && (frame.objectIndex || canQuery())));
+    if (!frame) {
+      renderNode(null);
+      return;
+    }
+    $('history-stamp').textContent = timecode(frame.ms) + ' · #' + frame.serial + ' · 历史批注';
+    status.textContent = message || hint();
+    $('history-abort').hidden = !busy;
+    $('history-save').hidden = !node || busy;
+    $('history-propose').hidden = !ready || busy || (!node && !frame.params?.length);
+    $('history-next').hidden = busy || hits.length < 2;
+    $('history-query').hidden = busy || !point || !canQuery() || node?.history.source !== 'recorded-bounds';
+    renderNode(node, edits.editable);
+    const { width, height } = frame.viewport;
+    for (const item of nodes) {
+      const b = item.bounds;
+      if (!b || item.visible === false) continue;
+      const box = element('div', item === node ? 'history-box primary-box' : 'history-box selection-peer');
+      box.dataset.nodeId = item.id;
+      box.dataset.kind = item.kind;
+      Object.assign(box.style, {
+        left: (100 * b.x) / width + '%',
+        top: (100 * b.y) / height + '%',
+        width: (100 * b.w) / width + '%',
+        height: (100 * b.h) / height + '%',
+      });
+      if (item === node) {
+        const label = element('span', '', item.name);
+        label.style.top = (b.y * screen.clientHeight) / height >= 19 ? '-18px' : '0';
+        box.append(label);
+      }
+      overlay.append(box);
+    }
+  }
+
+  function reset() {
+    abort();
+    nodes = [];
+    hits = [];
+    point = index = null;
+    layer = 0;
+  }
+  function display(next, enabled) {
+    if (next && frame === next && !enabled && view.method === 'unavailable') {
+      tree.unavailable();
+      waitingPick = null;
+      status.textContent = hint();
+    }
+    if (frame === next && ready === enabled) return;
+    const wasSelected = nodes.length || multi || busy;
+    const moved = frame !== next;
+    if (moved) waitingPick = null;
+    reset();
+    frame = next;
+    ready = enabled;
+    if (!frame) multi = false;
+    if (moved || !enabled) tree.reset(next);
+    if (ready) {
+      index = decode(frame.objectIndex);
+      tree.load(index);
+    }
+    render();
+    if (wasSelected) sync();
+    if (ready && waitingPick) {
+      const event = waitingPick;
+      waitingPick = null;
+      pick(event);
+    }
+  }
+
+  function choose(node, source, append = false, toggle = false) {
+    if (!node) {
+      if (!append) nodes = [];
+      tree.publish(nodes, false);
+      render('该位置没有识别到对象，可换个位置或用画笔标记。');
+      sync();
+      return;
+    }
+    const existing = nodes.find((n) => n.id === node.id);
+    if (append && !existing && nodes.length >= 32) {
+      render('最多同时记录 32 个对象，请先取消部分选中。');
+      sync();
+      return;
+    }
+    const others = append ? nodes.filter((n) => n.id !== node.id) : [];
+    const selected = {
+      ...node,
+      history: {
+        source,
+        point: { ...point },
+        recordedFrame: frame.serial,
+        generation: frame.generation,
+        partial: source === 'recorded-bounds' && !!index?.partial,
+      },
+    };
+    nodes = existing && toggle ? others : [...others, selected];
+    tree.publish(nodes, false);
+    const method =
+      source === 'recorded-bounds'
+        ? '录制时的屏幕范围 · 近似命中' + (index.partial ? ' · 部分对象' : '')
+        : source === 'state-hit'
+          ? '历史状态重绘 · 按场景点选'
+          : frame.stateOnly
+            ? '兼容重演 · 按场景点选'
+            : '已核对重演画面 · 按场景点选';
+    const scope =
+      node.kind === 'canvas-draw'
+        ? ' · 绘制项'
+        : node.kind === 'dom' && node.components.includes('canvas')
+          ? ' · 仅画布'
+          : '';
+    render(
+      !nodes.length
+        ? ''
+        : method + scope + (hits.length > 1 ? ' · 第 ' + (layer + 1) + '/' + hits.length + ' 层' : ''),
+    );
+    sync();
+  }
+
+  async function query(append = false, toggle = false) {
+    if (!canQuery() || !ready || busy || !point) return;
+    if (frame.stateOnly) {
+      const current = frame;
+      operation = new AbortController();
+      const { signal } = operation;
+      busy = true;
+      try {
+        const node = sanitizeFrameNode(await view.pick(frame, point));
+        if (signal.aborted || current !== frame) return;
+        busy = false;
+        if (node) hits = [];
+        choose(node, view.method === 'replay' ? 'replayed-hit' : 'state-hit', append, toggle);
+      } catch (e) {
+        if (signal.aborted) return;
+        busy = false;
+        render(e.message);
+        sync();
+      }
+      return;
+    }
+    if (!probe?.active) {
+      abort();
+      operation = new AbortController();
+    }
+    const { signal } = operation;
+    busy = true;
+    render(probe ? '正在读取对象…' : '正在独立重演此帧，保留原现场…');
+    sync();
+    try {
+      if (!probe) {
+        const result = await inspectFrame(
+          frame,
+          ({ done, total }) => {
+            if (!signal.aborted && total)
+              status.textContent = '只读重演中 · ' + Math.floor((100 * done) / total) + '%';
+          },
+          signal,
+        );
+        if (signal.aborted) return;
+        probe = result;
+        if (!index) tree.load();
+      }
+      const node = sanitizeFrameNode(await probe.pick(point));
+      if (signal.aborted) return;
+      busy = false;
+      if (node) hits = [];
+      choose(node, 'replayed-hit', append, toggle);
+    } catch (error) {
+      if (signal.aborted) return;
+      abort();
+      render('读取失败，原现场未切换。' + error.message + (nodes.length ? ' 保留此前选区。' : ''));
+      sync();
+    }
+  }
+  function clear() {
+    if (nodes.length) beforeMove();
+    reset();
+    tree.publish([], true);
+    render();
+    sync();
+  }
+  function targetAt(event) {
+    if (!ready || busy || !frame || !$('brush-layer').hidden) return;
+    const location = pointInFrame(
+      image.getBoundingClientRect(),
+      frame.viewport,
+      event.clientX,
+      event.clientY,
+    );
+    if (!location) return;
+    index ||= decode(frame.objectIndex);
+    const layers = hitsAt(index, location);
+    const candidate = layers[0];
+    const replay =
+      canQuery() &&
+      (!index ||
+        (!candidate && index.partial) ||
+        (candidate?.kind === 'dom' && candidate.components.includes('canvas')));
+    return { location, layers, replay };
+  }
+
+  function hover(event) {
+    if (event.pointerType !== 'mouse' || event.buttons) return preview.clear();
+    const target = targetAt(event);
+    if (!target) return preview.clear();
+    const { viewport } = frame;
+    if (!target.replay) return preview.show(target.layers[0], viewport);
+    if (frame.stateOnly)
+      return preview.query(async () => ({
+        node: sanitizeFrameNode(await view.pick(frame, target.location)),
+        viewport,
+      }));
+    // Never start a replay on hover. Reuse only a previously verified frame.
+    if (!probe?.active) return preview.clear();
+    preview.query(async () => ({ node: sanitizeFrameNode(await probe.pick(target.location)), viewport }));
+  }
+  image.addEventListener('pointermove', hover);
+  image.addEventListener('pointerdown', freeze);
+  for (const type of ['pointerdown', 'pointerleave', 'pointercancel'])
+    image.addEventListener(type, preview.clear);
+
+  function pick(event) {
+    // A pointer press can freeze playback between a seek and its draw
+    // acknowledgement. Resolve once, and only against the same frame.
+    if (frame && !ready && view.method !== 'unavailable' && $('brush-layer').hidden) {
+      const { clientX, clientY, ctrlKey, metaKey, shiftKey } = event;
+      waitingPick = { clientX, clientY, ctrlKey, metaKey, shiftKey };
+      return;
+    }
+    const target = targetAt(event);
+    if (!target) return;
+    tree.cancelSelection();
+    if (document.body.dataset.workspace !== 'review') document.querySelector('[data-work="review"]').click();
+    if (nodes.length) beforeMove();
+    const toggle = multi || event.ctrlKey || event.metaKey;
+    const append = toggle || event.shiftKey;
+    point = target.location;
+    hits = target.layers;
+    layer = 0;
+    if (target.replay) return query(append, toggle);
+    if (hits[0] || index) choose(hits[0], 'recorded-bounds', append, toggle);
+    else render();
+  }
+  $('history-next').onclick = () => {
+    if (busy || !hits.length) return;
+    beforeMove();
+    layer = (layer + 1) % hits.length;
+    choose(hits[layer], 'recorded-bounds');
+  };
+  $('history-query').onclick = () => {
+    beforeMove();
+    query();
+  };
+  $('history-abort').onclick = () => {
+    abort();
+    render('已取消读取，现场进度不变。');
+    sync();
+  };
+  $('history-save').onclick = () => {
+    if (nodes.length && !busy) save(nodes.at(-1));
+  };
+  $('history-propose').onclick = () => {
+    if (ready && !busy) {
+      freeze();
+      propose(frame, nodes, edits.proposals);
+    }
+  };
+  return {
+    edits,
+    selectTree(id, event) {
+      if (!frame) return;
+      waitingPick = null;
+      abortPending();
+      if (!$('brush-layer').hidden) chooseHand();
+      return tree.select(id, event);
+    },
+    visibility(id) {
+      if (!ready) return;
+      if (!$('brush-layer').hidden) chooseHand();
+      return tree.select(id, null, (node) => {
+        if (node) edits.visibility(node);
+      });
+    },
+    refresh() {
+      freeze();
+      if (ready) tree.load((index ||= decode(frame.objectIndex)));
+    },
+    display,
+    pick,
+    clear,
+    get nodes() {
+      return nodes;
+    },
+    get multi() {
+      return multi;
+    },
+    get busy() {
+      return busy;
+    },
+    toggleMulti() {
+      multi = !multi;
+      if (tree.model) tree.model.multiSelect = multi;
+      sync();
+    },
+    invalidate() {
+      if (!frame) return;
+      abort();
+      render(nodes.length ? lastMessage : '');
+      sync();
+    },
+  };
+}

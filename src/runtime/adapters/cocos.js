@@ -1,5 +1,6 @@
 // Cocos Creator 3.x. Inject before the game starts and attach after its first scene is live.
 import { replayingDirector } from './cocos-replay.js';
+import { drawPausedScene } from './cocos-history.js';
 
 (() => {
   'use strict';
@@ -251,8 +252,16 @@ import { replayingDirector } from './cocos-replay.js';
 
   function inspect(id) {
     const n = lookup(id);
-    if (!n) return null;
-    const view = viewInfo();
+    return n ? inspectNode(n, viewInfo()) : null;
+  }
+
+  function preview(id) {
+    const n = lookup(id),
+      view = viewInfo();
+    return n && view ? { name: n.name, bounds: nodeBox(n, view) } : null;
+  }
+
+  function inspectNode(n, view) {
     const camera = n.getComponent('cc.Camera');
     const key = camera?.projection === 0 ? 'orthoHeight' : 'fov';
     return {
@@ -295,8 +304,11 @@ import { replayingDirector } from './cocos-replay.js';
     }
     if (p.action === 'open') {
       if (!world.open(p.optional)) return;
-    } else if (p.action === 'close') world.close();
-    else world.navigate(p.action, p.dx || 0, p.dy || 0, p.id && lookup(p.id));
+    } else if (p.action === 'close') {
+      if (!world.observer) return;
+      world.close();
+      return drawPausedScene(window.cc.director);
+    } else world.navigate(p.action, p.dx || 0, p.dy || 0, p.id && lookup(p.id));
     try {
       redraw(p.action === 'open');
     } catch (error) {
@@ -367,9 +379,9 @@ import { replayingDirector } from './cocos-replay.js';
     return x >= 0 && x <= ui.width && y >= 0 && y <= ui.height ? d : 0;
   }
 
-  function pick(x, y) {
+  function pick(x, y, history = null) {
     if (!ready() || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-    const view = viewInfo();
+    const view = history?.view || viewInfo();
     if (!view) return null;
     const { rect, rotated } = view;
     const dx = (x - rect.left) / rect.width,
@@ -378,8 +390,8 @@ import { replayingDirector } from './cocos-replay.js';
     const u = rotated ? dy : dx,
       v = rotated ? dx : 1 - dy;
     const scene = currentScene();
-    const active = [];
-    walk(scene, (node) => active.push(node), true);
+    const active = history?.active || [];
+    if (!history?.active) walk(scene, (node) => active.push(node), true);
     for (const camera of view.cameras) {
       const r = camera.rect;
       if (u < r.x || u > r.x + r.width || v < r.y || v > r.y + r.height) continue;
@@ -427,6 +439,48 @@ import { replayingDirector } from './cocos-replay.js';
       if (best) return best.uuid;
     }
     return null;
+  }
+
+  function createHistoryPicker(rows) {
+    const scene = currentScene(),
+      entries = new Map(),
+      names = new Map();
+    const valid = () => paused && !world?.observer && scene === currentScene() && ready();
+    if (valid()) {
+      // A local presentation only knows sampled nodes. In particular, newly
+      // spawned live objects must not become selectable from an earlier frame.
+      if (rows) {
+        for (const row of rows) {
+          const node = row.node.deref();
+          if (!node?.isValid || !node.activeInHierarchy) continue;
+          entries.set(node.uuid, node);
+          names.set(node, row.name);
+        }
+      } else walk(scene, (node) => entries.set(node.uuid, node));
+    }
+    const history = {
+      view: valid() && viewInfo(),
+      active: Array.from(entries.values()).filter((n) => n.activeInHierarchy),
+    };
+    function labels(node, item) {
+      if (node === scene) item.kind = 'scene';
+      if (rows) {
+        const path = [];
+        for (let n = node; n; n = n.parent) path.push(names.get(n) ?? n.name);
+        item.name = path[0];
+        item.path = path.reverse().join('/');
+      }
+      return item;
+    }
+    function inspect(id) {
+      const node = entries.get(id);
+      if (!valid() || !node?.isValid) return null;
+      return labels(node, { ...inspectNode(node, history.view), worldPosition: vec(node.worldPosition) });
+    }
+    const query = (x, y) => (valid() && history.view ? inspect(pick(x, y, history)) : null);
+    query.inspect = inspect;
+    query.nodes = () => (valid() ? Array.from(entries.values(), (n) => labels(n, describe(n))) : []);
+    return query;
   }
 
   function drawCalls() {
@@ -491,13 +545,23 @@ import { replayingDirector } from './cocos-replay.js';
     pause,
     nodes,
     inspect,
+    preview,
     transform,
     pick,
+    createHistoryPicker,
     drawCalls,
     attach,
     redraw,
     readVisibility,
     setVisible,
+    suspendCamera() {
+      const resume = world?.suspend();
+      if (!resume) return;
+      drawPausedScene(window.cc.director);
+      return () => {
+        if (paused && resume()) redraw();
+      };
+    },
     worldCommand,
     setLens,
   };

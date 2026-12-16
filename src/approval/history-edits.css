@@ -1,0 +1,134 @@
+#history-edit-dialog {
+  width: min(590px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#history-edit-dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+#history-edit-dialog form,
+#history-edit-dialog section,
+#history-edit-transforms,
+#history-edit-params,
+#pkg-history-proposals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+#history-edit-dialog header,
+#history-edit-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#history-edit-dialog footer button {
+  flex: none;
+}
+#history-edit-dialog section {
+  border-top: 1px solid var(--line);
+  padding: 12px 0 4px;
+}
+#history-edit-dialog h3 {
+  font-size: 13px;
+}
+#history-edit-dialog p,
+#history-edit-dialog small {
+  color: var(--muted);
+  line-height: 1.55;
+}
+#history-edit-dialog #history-edit-stamp,
+#pkg-history-count {
+  color: var(--accent);
+}
+#history-edit-status {
+  color: var(--danger);
+}
+#history-edit-dialog input:not([type='checkbox']),
+#history-edit-dialog textarea,
+#history-edit-dialog select {
+  color: var(--text);
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  border-radius: 5px;
+}
+#history-edit-dialog textarea {
+  resize: vertical;
+}
+#history-edit-transforms details,
+#pkg-history-list pre {
+  padding: 10px;
+  background: var(--field);
+  border-radius: 6px;
+}
+#history-edit-transforms summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.history-vector {
+  display: grid;
+  grid-template-columns: 50px repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+.history-vector label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--muted);
+}
+#history-edit-params > label,
+#history-edit-params > .param-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 42%);
+  align-items: center;
+  gap: 8px;
+}
+#history-edit-params .param-error {
+  grid-column: 1 / -1;
+  color: var(--danger);
+}
+#history-edit-params .param-component {
+  flex: 1 1 72px;
+}
+#history-edit-params .param-label small {
+  font-weight: 400;
+}
+#history-edit-params small {
+  display: block;
+}
+#history-edit-params input[type='checkbox'] {
+  justify-self: start;
+}
+#pkg-history-list {
+  max-height: 25vh;
+  overflow: auto;
+}
+#pkg-history-list pre {
+  white-space: pre-wrap;
+  line-height: 1.55;
+  margin: 0 0 6px;
+  font: inherit;
+}
+@media (max-width: 460px) {
+  .history-vector {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .history-vector > span {
+    grid-column: 1 / -1;
+  }
+  .history-vector label {
+    display: grid;
+  }
+}

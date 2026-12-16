@@ -1,4 +1,4 @@
-import { frameMessage, postToFrame } from './bridge.js';
+import { createBridge, frameMessage, postToFrame } from './bridge.js';
 import { navigateFrame } from './frame.js';
 import { withReplayPlan } from '../source/preview.js';
 
@@ -38,16 +38,67 @@ export function createReplay({ bridge, drop, adopt, receive }) {
     cancel?.(Error('试玩会话已切换'));
   }
 
-  async function restore(frame, onProgress, signal) {
+  // Inspection has its own bridge and never enters commit/adopt. The original
+  // viewport, selection, journal and input port remain exactly where they were.
+  function createProbe(candidate, session, result, signal) {
+    const probe = createBridge({
+      frame: () => candidate,
+      session: () => session,
+      replies: ['historyPick'],
+      timeoutMs: 8000,
+    });
+    const receivePick = (event) => {
+      if (event.isTrusted) probe.receive(event);
+    };
+    let idle;
+    function close() {
+      clearTimeout(idle);
+      window.removeEventListener('message', receivePick);
+      signal.removeEventListener('abort', close);
+      if (cancel === close) cancel = null;
+      probe.reset();
+      candidate?.remove();
+      candidate = null;
+    }
+    cancel = close;
+    window.addEventListener('message', receivePick);
+    signal.addEventListener('abort', close, { once: true });
+    return {
+      get active() {
+        return !!candidate?.isConnected && !signal.aborted && cancel === close;
+      },
+      async read(payload) {
+        if (!this.active) throw Error('历史场景已释放，请重新点选');
+        clearTimeout(idle);
+        if (!result.display) idle = setTimeout(close, 30000);
+        const { serial, generation } = result;
+        const reply = await probe.request('historyPick', { serial, generation, ...payload }, signal);
+        if (reply.serial !== serial || reply.generation !== generation) throw Error('历史帧已切换');
+        return reply;
+      },
+      async pick({ x, y }) {
+        return (await this.read({ x, y })).node;
+      },
+      async nodes(action, ids) {
+        return (await this.read({ action, ids })).nodes;
+      },
+    };
+  }
+
+  async function stage(frame, onProgress, signal, inspectOnly) {
     reset();
     const ticket = epoch;
     const { iframe: source, session } = bridge;
     const current = () => ticket === epoch && source === bridge.iframe && session === bridge.session;
     if (!source?.isConnected || !session) throw Error('请先载入试玩');
-    const { plan } = await bridge.request('replayPlan', { serial: frame.serial }, signal);
+    const { plan } = await bridge.request('replayPlan', { serial: frame.serial, inspectOnly }, signal);
     if (signal?.aborted) throw new DOMException('已取消重演', 'AbortError');
     if (!current()) throw Error('试玩会话已切换');
-    if (plan?.serial !== frame.serial || !Number.isSafeInteger(plan.generation))
+    if (
+      plan?.serial !== frame.serial ||
+      plan.inspectOnly !== inspectOnly ||
+      !Number.isSafeInteger(plan.generation)
+    )
       throw Error('重演记录与录制帧不匹配');
     const { candidate, doc } = prepareCandidate(source, session, plan);
     return new Promise((resolve, reject) => {
@@ -76,7 +127,7 @@ export function createReplay({ bridge, drop, adopt, receive }) {
         timer = setTimeout(() => fail(Error('重演超过 60 秒没有进展，已保留原现场')), 60000);
       }
       function checkSize() {
-        for (const el of [source, candidate]) {
+        for (const el of inspectOnly ? [candidate] : [source, candidate]) {
           if (el.clientWidth !== frame.viewport.width || el.clientHeight !== frame.viewport.height)
             throw Error('重演期间视口尺寸发生变化，请重试');
         }
@@ -97,7 +148,7 @@ export function createReplay({ bridge, drop, adopt, receive }) {
         } catch (error) {
           bridge.reset();
           adopt(source);
-          postToFrame(source, session, 'mode', { paused: true, picking: false });
+          postToFrame(source, session, 'mode', { paused: true, picking: full });
           if (full) postToFrame(source, session, 'tree');
           throw error;
         }
@@ -123,13 +174,16 @@ export function createReplay({ bridge, drop, adopt, receive }) {
             if (port) event.ports[0]?.close();
             else port = event.ports[0];
           } else if (type === 'replayTraceRequest') {
-            if (p?.serial !== plan.serial || p?.generation !== plan.generation) return;
+            if (!plan.rows || p?.serial !== plan.serial || p?.generation !== plan.generation) return;
             postToFrame(candidate, session, 'replayTrace', {
               serial: plan.serial,
               generation: plan.generation,
               rows: plan.rows,
               frames: plan.frames,
             });
+            // postMessage has cloned the trace. Keep only the header while
+            // waiting for game startup, validation, and optional adoption.
+            plan.rows = plan.frames = null;
           } else if (type === 'rewindFailed') {
             throw Error(p?.message || '重演未能恢复所选帧');
           } else if (result) {
@@ -155,6 +209,13 @@ export function createReplay({ bridge, drop, adopt, receive }) {
               throw Error('重演结果与所选录制帧不一致');
             checkSize();
             result = { serial: p.serial, generation: p.generation, metrics: p.metrics };
+            if (inspectOnly) {
+              result.display = !!frame.stateOnly;
+              cleanup();
+              port?.close();
+              resolve(createProbe(candidate, session, result, signal));
+              return;
+            }
             watch();
             postToFrame(candidate, session, 'replayCommit', { serial: p.serial, generation: p.generation });
           }
@@ -174,5 +235,9 @@ export function createReplay({ bridge, drop, adopt, receive }) {
       }
     });
   }
-  return { reset, restore };
+  return {
+    reset,
+    restore: (frame, progress, signal) => stage(frame, progress, signal, false),
+    inspect: (frame, progress, signal) => stage(frame, progress, signal, true),
+  };
 }

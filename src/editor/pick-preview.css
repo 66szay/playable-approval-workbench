@@ -1,0 +1,36 @@
+.pick-preview {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 3;
+  --pick-color: #83f6ff;
+}
+.pick-preview-box {
+  position: absolute;
+  border: 2px dashed var(--pick-color);
+  filter: drop-shadow(0 0 1px #051425) drop-shadow(0 1px 1px #051425);
+}
+/* A selected name can obscure the next target in a dense scene. Keep its
+   outline in place and restore the name as soon as the pointer moves off. */
+#viewport-preview:has(> .pick-preview:not([hidden])) #selection-label,
+#timeline-screen:has(> .pick-preview:not([hidden])) .history-box span {
+  visibility: hidden;
+}
+.pick-preview-label {
+  position: absolute;
+  width: max-content;
+  max-width: min(260px, 100%);
+  padding: 2px 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--pick-color);
+  background: #0c1b2bf5;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px #0005;
+}

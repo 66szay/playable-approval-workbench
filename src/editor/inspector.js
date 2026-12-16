@@ -2,11 +2,45 @@ import { $, element } from '../ui/dom.js';
 import { finite } from '../host/values.js';
 import { fields, axes } from './vectors.js';
 
+// Shared semantics for viewport picks and hierarchical range selection.
+export function selectionFor(scene, id, event = null, fromTree = false) {
+  const additive = !!event && (event.ctrlKey || event.metaKey || scene.multiSelect);
+  if (id == null) {
+    return additive || event?.shiftKey ? null : [];
+  }
+  const ids = new Set(additive || (!fromTree && event?.shiftKey) ? scene.selectedIds : []);
+  const anchorIndex = scene.treeOrder.indexOf(scene.rangeAnchor),
+    index = scene.treeOrder.indexOf(id);
+  if (fromTree && event?.shiftKey && anchorIndex >= 0 && index >= 0) {
+    for (const member of scene.treeOrder.slice(
+      Math.min(anchorIndex, index),
+      Math.max(anchorIndex, index) + 1,
+    ))
+      ids.add(member);
+    ids.delete(id);
+    ids.add(id);
+  } else {
+    if (!additive || !ids.delete(id)) ids.add(id);
+    scene.rangeAnchor = id;
+  }
+  return [...ids];
+}
+
+export function revealSelection() {
+  const tree = $('tree-list'),
+    row = tree.querySelector('.primary-selection');
+  if (!row) return;
+  const item = row.getBoundingClientRect(),
+    panel = tree.getBoundingClientRect();
+  if (item.top < panel.top || item.bottom > panel.bottom)
+    tree.scrollTop += item.top - panel.top - (panel.height - item.height) / 2;
+}
+
 export function createInspector({ state, bridge, canTransformSelection, controls, hierarchy }) {
   const { review, player, scene, editing, tools } = state;
   const { post } = bridge;
   const { syncControls } = controls;
-  const { expandAncestors, renderTree } = hierarchy;
+  const { expandAncestors, renderSelection } = hierarchy;
   const frame = $('frame-wrap'),
     box = $('selection-box'),
     peers = [];
@@ -82,7 +116,7 @@ export function createInspector({ state, bridge, canTransformSelection, controls
       const draws = [...scene.inspected.values()].some((n) => n.kind === 'canvas-draw');
       const webgl = [...scene.inspected.values()].some((n) => n.kind === 'webgl-draw');
       $('canvas-scope').hidden = !draws && !webgl && (multiple || !canvas);
-      $('transform-form').hidden = !!node.instance;
+      if (!tools.timeline?.active) $('transform-form').hidden = !!node.instance;
       if (node.instance) {
         const { batch, index, total } = node.instance;
         $('canvas-scope').textContent =
@@ -102,7 +136,7 @@ export function createInspector({ state, bridge, canTransformSelection, controls
         $('canvas-scope').textContent = node.hasCanvasLayers
           ? '已选中整张画布。可在层级中选择沙画区域、输送机或候桶架中的沙桶。'
           : '已选中整张画布。内部对象需由试玩提供 playableReviewScene 接口才能单独编辑。';
-      if (force || previous?.id !== node.id || !editing.dirtyInputs) {
+      if (!tools.timeline?.active && (force || previous?.id !== node.id || !editing.dirtyInputs)) {
         editing.dirtyInputs = false;
         for (const key of Object.keys(fields))
           axes.forEach((axis, i) => {
@@ -146,7 +180,7 @@ export function createInspector({ state, bridge, canTransformSelection, controls
     scene.selectedId = ids.at(-1) ?? null;
     editing.dirtyInputs = false;
     if (scene.selectedId != null) expandAncestors(scene.selectedId);
-    renderTree();
+    renderSelection(scene);
     if (response) {
       inspectResponse(response, true);
       return;
@@ -160,39 +194,12 @@ export function createInspector({ state, bridge, canTransformSelection, controls
   }
   function selectObject(id, event = null, fromTree = false) {
     if (!player.ready || editing.busy) return;
-    const additive = !!event && (event.ctrlKey || event.metaKey || scene.multiSelect);
-    if (id == null) {
-      if (!additive && !event?.shiftKey) applySelection([]);
-      return;
-    }
-    const ids = new Set(additive || (!fromTree && event?.shiftKey) ? scene.selectedIds : []);
-    const anchorIndex = scene.treeOrder.indexOf(scene.rangeAnchor),
-      index = scene.treeOrder.indexOf(id);
-    if (fromTree && event?.shiftKey && anchorIndex >= 0 && index >= 0) {
-      for (const member of scene.treeOrder.slice(
-        Math.min(anchorIndex, index),
-        Math.max(anchorIndex, index) + 1,
-      ))
-        ids.add(member);
-      ids.delete(id);
-      ids.add(id);
-    } else {
-      if (!additive || !ids.delete(id)) ids.add(id);
-      scene.rangeAnchor = id;
-    }
-    applySelection([...ids]);
-    if (!fromTree && scene.selectedId === id && scene.nodeIndex.get(id)?.kind === 'webgl-draw') {
-      // Instanced scenes can contain hundreds of siblings. Reveal the primary
-      // pick without scrolling the page or taking focus away from the camera.
-      const tree = $('tree-list'),
-        row = tree.querySelector('.primary-selection');
-      if (row) {
-        const item = row.getBoundingClientRect(),
-          panel = tree.getBoundingClientRect();
-        if (item.top < panel.top || item.bottom > panel.bottom)
-          tree.scrollTop += item.top - panel.top - (panel.height - item.height) / 2;
-      }
-    }
+    if (tools.timeline?.active) return tools.timeline.inspection.selectTree(id, event);
+    const ids = selectionFor(scene, id, event, fromTree);
+    if (!ids) return;
+    if (!fromTree && id != null && !scene.treeOrder.includes(id)) $('tree-search').value = '';
+    applySelection(ids);
+    if (!fromTree && scene.selectedId === id) revealSelection();
   }
 
   return { showBounds, showInspection, inspectResponse, applySelection, selectObject };

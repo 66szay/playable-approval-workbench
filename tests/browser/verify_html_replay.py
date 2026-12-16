@@ -125,10 +125,14 @@ def point(page, selector, u, ctrl=False):
 def checkpoint(page, expected):
     live_frame(page).wait_for_function(
         'n => JSON.parse(document.querySelector("canvas").dataset.state).score === n', arg=expected)
+    prior = page.evaluate('samples.findLast(s=>s.stop)?.serial || 0')
     page.locator('#pause-button').click()
     expect(page.locator('#pause-label')).to_have_text('继续')
-    page.wait_for_function('samples.at(-1)?.stop')
-    snapshot = page.evaluate('samples.at(-1)')
+    # Encoders can finish out of order. Wait for this pause, not any prior
+    # pause or an older ordinary image delivered after the pause image.
+    page.wait_for_function('id=>samples.some(s=>s.stop && s.serial>id)', arg=prior)
+    snapshot = page.evaluate('id=>samples.find(s=>s.stop && s.serial>id)',prior)
+    expect(page.locator('#timeline-seek')).to_have_attribute('max',str(snapshot['ms']))
     assert snapshot['replay'] and snapshot['canRestore'], snapshot
     snapshot['state'] = state(page)
     assert snapshot['state']['score'] == expected

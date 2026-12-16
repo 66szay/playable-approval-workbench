@@ -147,10 +147,16 @@ def check(html, game=None):
         coords = [int(n) for n in frame.locator('body').get_attribute('data-hit').split(',')]
         assert abs(coords[0]-1920*hit[0]) < 4 and abs(coords[1]-1080*hit[1]) < 4, coords
         page.locator('#pick-button').click()
+        page.mouse.move(screen['x']+screen['width']*hit[0],screen['y']+screen['height']*hit[1])
+        preview = page.locator('#viewport-preview > .pick-preview')
+        expect(preview.locator('.pick-preview-label')).to_have_text('button#target')
+        predicted = preview.locator('.pick-preview-box').bounding_box()
         page.mouse.click(screen['x']+screen['width']*hit[0],screen['y']+screen['height']*hit[1])
         expect(page.locator('#object-path')).to_contain_text('#target')
         box = page.locator('#selection-box')
         expect(box).to_be_visible()
+        confirmed = box.bounding_box()
+        assert all(abs(confirmed[k]-predicted[k])<2 for k in confirmed), (confirmed,predicted)
         for w,h in [(1920,1080),(1333,911)]:
             set_size(w,h)
             target = frame.locator('#target').evaluate('e=>e.getBoundingClientRect().toJSON()')

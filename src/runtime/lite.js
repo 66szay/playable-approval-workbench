@@ -15,11 +15,15 @@ import { installReviewParams } from '../parameters/runtime.js';
   const channel = 'playable-review-v1';
   const send = (type, payload = {}) => parent.postMessage({ channel, session, type, payload }, '*');
   bindPauseKey(() => send('pauseShortcut'));
-  const params = installReviewParams({}, () => send('paramsChanged'));
+  const params = installReviewParams({}, () => {
+    recorder.paramsChanged?.();
+    send('paramsChanged');
+  });
   const modelReader = createReviewModelReader();
   let heldDirector = null,
     resumeDirector = false;
   const repeat = window.setInterval.bind(window);
+  const now = performance.now.bind(performance);
   const replay = createReplayRuntime(send, performance.now.bind(performance), session);
   let frame = 0;
   const clock = installPlayableClock({
@@ -57,6 +61,8 @@ import { installReviewParams } from '../parameters/runtime.js';
   replay.connect(clock);
   const started = replay.start;
   const recorder = createRecorder({
+    now,
+    params,
     clock,
     replay,
     send,
@@ -78,7 +84,8 @@ import { installReviewParams } from '../parameters/runtime.js';
       event.stopImmediatePropagation();
       const p = m.payload || {};
       try {
-        if (m.type === 'recording') recorder.set(p);
+        if (m.type === 'stateView') recorder.command(p);
+        else if (m.type === 'recording') recorder.set(p);
         else if (m.type === 'replayPlan') recorder.replayPlan(p);
         else if (m.type === 'replayCommit') {
           replay.commit(p);
@@ -121,6 +128,7 @@ import { installReviewParams } from '../parameters/runtime.js';
   document.addEventListener('DOMContentLoaded', () => send('ready'), { once: true });
   replay.startReplay({
     discover() {},
+    rebuild: recorder.rebuild,
     render: recorder.render,
     pause(snapshot) {
       clock.setPaused(true);

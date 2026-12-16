@@ -580,7 +580,7 @@ main {
   border: 1px solid var(--line);
   background: repeating-conic-gradient(var(--raised) 0 25%, var(--surface) 0 50%) 0 0/14px 14px;
 }
-#selection-box,
+#selection-box, .history-box.primary-box,
 .selection-peer {
   position: absolute;
   z-index: 2;
@@ -592,7 +592,7 @@ main {
   outline: var(--selection-unit, 1px) dashed var(--accent);
 }
 /* Small overlapping models need contrast against both bright and dark faces. */
-#selection-box[data-kind='webgl-draw'],
+#selection-box[data-kind='webgl-draw'], .history-box.primary-box[data-kind='webgl-draw'],
 .selection-peer[data-kind='webgl-draw'] {
   outline-width: calc(2 * var(--selection-unit, 1px));
   outline-offset: var(--selection-unit, 1px);
@@ -602,7 +602,7 @@ main {
 .selection-peer[data-kind='webgl-draw'] {
   outline-color: #ffcf63;
 }
-#selection-label {
+#selection-label, .history-box span {
   position: absolute;
   left: 0;
   font: calc(10 * var(--selection-unit, 1px)) / 1.8 var(--mono);

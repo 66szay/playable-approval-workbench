@@ -29,6 +29,7 @@ const kindLabel = {
   pause: '暂停',
   resume: '继续',
   rewind: '回溯',
+  historyProposal: '待确认',
   error: '错误',
   load: '载入',
 };
@@ -96,7 +97,8 @@ function makeSummary(s) {
   ];
   if (s.source.sha256) lines.push('源文件 SHA-256 · ' + s.source.sha256);
   for (const r of s.records) {
-    if (!['annotation', 'transform', 'lens', 'visibility', 'undo'].includes(r.kind)) continue;
+    if (!['annotation', 'historyProposal', 'transform', 'lens', 'visibility', 'undo'].includes(r.kind))
+      continue;
     const context = [
       fmtTime(r.elapsedMs),
       r.recordedFrame ? '录制帧 ' + r.recordedFrame : '',
@@ -111,6 +113,25 @@ function makeSummary(s) {
       for (const change of r.changes)
         lines.push((change.target.path || change.target.name) + ' · ' + formatEdit(change));
     if (r.target?.transform) lines.push('局部变换 ' + JSON.stringify(r.target.transform));
+    if (r.target?.history) {
+      for (const t of r.targets || [r.target]) {
+        lines.push(
+          '历史对象 ' +
+            t.name +
+            ' · ' +
+            (t.history.source === 'hierarchy'
+              ? '历史层级'
+              : t.history.source === 'state-hit'
+                ? '状态重绘'
+                : t.history.source === 'replayed-hit'
+                  ? '场景重演'
+                  : '记录范围近似命中'),
+        );
+        if (t.bounds) lines.push('屏幕范围 ' + JSON.stringify(t.bounds));
+        if (t.worldPosition) lines.push('世界位置 ' + JSON.stringify(t.worldPosition));
+        if (t.reviewState) lines.push('公开状态 ' + JSON.stringify(t.reviewState));
+      }
+    }
     if (r.screenshot) lines.push('附画布截图，见导出 JSON 中 ID 为 ' + r.id + ' 的批注');
   }
   const last = s.performance.at(-1);
@@ -147,4 +168,4 @@ function makeSummary(s) {
   return lines.join('\n');
 }
 
-export { fmtTime, shortTime, kindLabel, describe, eventDetail, exportBundle, makeSummary };
+export { fmtTime, shortTime, kindLabel, describe, eventDetail, exportBundle, makeSummary, formatEdit };

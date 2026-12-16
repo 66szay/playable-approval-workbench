@@ -15,6 +15,7 @@
         <h1>试玩审批工作台</h1><span class="edition">精简版</span>
       </div>
       <div class="header-actions">
+        {{include:storage/buttons}}
         <button id="import-button" type="button">导入试玩</button>
         <input id="file-input" type="file" accept=".html,.htm,.zip,text/html,application/zip" hidden>
         <button id="export-game" type="button" class="accent" aria-label="导出当前试玩 HTML" disabled>导出试玩 HTML</button>
@@ -109,9 +110,14 @@
         <p>「导出审阅 JSON」保存本次试玩的批注、笔迹和可用截图，也会收录当前未记录的内容。「导出试玩 HTML」保存调参与换皮结果。切换试玩或关闭页面前请先导出。</p>
       </section>
       {{include:timeline/guide}}
+      {{include:knowledge/guide}}
       {{include:approval/guide}}
     </dialog>
     {{include:ui/dialogs}}
+    {{include:storage/exports}}
+    <div id="saved-file" hidden role="status"></div>
+    {{include:knowledge/panel}}
+    <!-- WORKBENCH_KNOWLEDGE -->
     <!-- REVIEW_SCRIPTS -->
   </body>
 </html>

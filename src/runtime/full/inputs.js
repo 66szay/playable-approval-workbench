@@ -1,6 +1,6 @@
 // Release held input before entering inspection mode. Gameplay must not see
 // the corresponding pointer-up/click when a pick switches modes mid-gesture.
-export function installInputs({ clock, send, emit, choose }) {
+export function installInputs({ clock, send, emit, choose, hover, nextFrame, cancelFrame }) {
   let picking = false;
   const inputEvents = [
     'pointerdown',
@@ -121,6 +121,30 @@ export function installInputs({ clock, send, emit, choose }) {
     }
   }
   window.addEventListener('blur', releaseInputs);
+
+  // Use the native clock: the game's own animation frames are frozen while
+  // selecting. Coalesce high-frequency moves and cancel before a real pick.
+  let hoverFrame = null,
+    pointer,
+    previewing = false;
+  function clearHover() {
+    if (hoverFrame !== null) cancelFrame(hoverFrame);
+    hoverFrame = pointer = null;
+    if (previewing) send('pickPreview', { node: null });
+    previewing = false;
+  }
+  function movePointer(event) {
+    if (event.buttons || (event.pointerType && event.pointerType !== 'mouse')) return clearHover();
+    pointer = { x: event.clientX, y: event.clientY, stamp: performance.timeOrigin + event.timeStamp };
+    if (hoverFrame !== null) return;
+    hoverFrame = nextFrame(() => {
+      hoverFrame = null;
+      previewing = true;
+      hover(pointer);
+    });
+  }
+  window.addEventListener('blur', clearHover);
+  window.addEventListener('resize', clearHover);
   function intercept(event) {
     const { paused } = clock;
     if (
@@ -149,9 +173,18 @@ export function installInputs({ clock, send, emit, choose }) {
       event.stopImmediatePropagation();
       if (event.cancelable) event.preventDefault();
       if (picking && event.isTrusted) {
+        if (event.type === 'pointermove' || (!window.PointerEvent && event.type === 'mousemove'))
+          movePointer(event);
+        if (
+          event.type === 'pointerdown' ||
+          event.type === 'pointercancel' ||
+          ((event.type === 'pointerout' || event.type === 'mouseout') && !event.relatedTarget)
+        )
+          clearHover();
         if (event.type === 'pointerdown' && event.isPrimary && event.button === 0)
           choose(event.clientX, event.clientY, event);
         else if (!window.PointerEvent && (event.type === 'mousedown' || event.type === 'touchstart')) {
+          clearHover();
           const point = event.changedTouches?.[0] || event;
           choose(point.clientX, point.clientY, event);
         }
@@ -175,6 +208,7 @@ export function installInputs({ clock, send, emit, choose }) {
   for (const type of inputEvents) window.addEventListener(type, intercept, { capture: true, passive: false });
 
   function setMode(request) {
+    clearHover();
     if (!clock.paused && !picking && (request.paused === true || request.picking === true)) releaseInputs();
     if (typeof request.picking === 'boolean') picking = request.picking;
     if (typeof request.paused === 'boolean') clock.setPaused(request.paused);

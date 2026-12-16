@@ -1,0 +1,33 @@
+<dialog id="export-settings" class="wb-options" aria-labelledby="location-heading">
+  <header>
+    <h2 id="location-heading">导出位置</h2>
+    <button type="button" id="location-close">完成</button>
+  </header>
+  <p>两个目录可以分别设置。未设置时沿用浏览器的下载方式。</p>
+  <section data-destination="json">
+    <h3>JSON 文件</h3>
+    <p>审阅记录、审批结果、参数、材质和知识选型清单</p>
+    <div>
+      <output id="folder-json"></output><button type="button" id="pick-folder-json">选择文件夹</button
+      ><button type="button" id="clear-folder-json">恢复默认</button>
+    </div>
+  </section>
+  <section data-destination="package">
+    <h3>试玩包体</h3>
+    <p>当前试玩 HTML、批量导出的单文件和 ZIP。「另存为」仍可单独指定位置。</p>
+    <div>
+      <output id="folder-package"></output><button type="button" id="pick-folder-package">选择文件夹</button
+      ><button type="button" id="clear-folder-package">恢复默认</button>
+    </div>
+  </section>
+  <div id="location-state" role="status"></div>
+  <p>同名文件自动编号，原件保留。浏览器仅允许显示文件夹名称。设置仅保存在本机浏览器。</p>
+</dialog>
+<dialog id="export-issue" class="wb-options" aria-labelledby="export-issue-title">
+  <h2 id="export-issue-title">无法写入指定位置</h2>
+  <p id="export-reason"></p>
+  <form method="dialog">
+    <button value="cancel">取消</button><button value="default">本次用浏览器下载</button
+    ><button type="button" class="accent" id="grant-folder">重新授权</button>
+  </form>
+</dialog>

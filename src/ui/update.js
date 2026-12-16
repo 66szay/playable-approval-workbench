@@ -20,7 +20,8 @@
   const localFilename =
     location.protocol === 'file:' ? decodeURIComponent(location.pathname.split('/').pop()) : '';
   const canReplace =
-    localFilename && window.isSecureContext && typeof window.showOpenFilePicker === 'function';
+    localFilename && !document.getElementById('kb-seed') &&
+    window.isSecureContext && typeof window.showOpenFilePicker === 'function';
 
   const button = document.createElement('button');
   button.id = 'update-button';

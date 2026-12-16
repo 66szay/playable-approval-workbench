@@ -75,18 +75,35 @@ export function assessBindings(spec, { runtimeNodes = [], descriptors = [] }) {
   };
 }
 
-export async function prepareReview({ originalHTML, params }) {
-  const review = assessBindings(readManifest(originalHTML), params);
+export async function prepareReview({ originalHTML, params }, proposals = []) {
+  const manifest = readManifest(originalHTML);
+  const review =
+    !manifest && proposals.length
+      ? {
+          valid: false,
+          proposalsOnly: true,
+          summary: '该原件未附场景清单，仅可导出待确认建议。',
+          evidence: {},
+        }
+      : assessBindings(manifest, params);
   // Hash the exact imported HTML, including a possible UTF-8 BOM and CRLF.
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(originalHTML));
   review.evidence.html_sha256 = Array.from(new Uint8Array(digest), (b) =>
     b.toString(16).padStart(2, '0'),
   ).join('');
+  if (proposals.length) review.evidence.history_proposals = structuredClone(proposals);
   return review;
+}
+
+export function proposalReport(review, time = new Date().toISOString()) {
+  const { html_sha256, history_proposals } = review.evidence;
+  if (!html_sha256 || !history_proposals?.length) throw Error('当前原件没有待确认建议。');
+  return { format: 'playable-workbench-history-proposals', version: 1, html_sha256, history_proposals, time };
 }
 
 // A disabled button is UI feedback. The report writer also enforces the decision rules.
 export function makeReport(review, action, notes, time = new Date().toISOString()) {
+  if (review.proposalsOnly) throw Error('该原件仅可导出待确认建议。');
   if (action !== 'approve' && action !== 'changes') throw Error('审批操作无效');
   if (action === 'approve' && !review.valid) throw Error('有节点或参数未正确接入，只能退回修改。');
   const reviewer = notes.reviewer.trim();

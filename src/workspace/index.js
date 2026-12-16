@@ -1,4 +1,6 @@
-import { $, download, title } from '../ui/dom.js';
+import { mountExports, exportFile } from '../storage/exports.js';
+import { mountLibrary } from '../knowledge/panel.js';
+import { $, title } from '../ui/dom.js';
 import { reviewAssets } from '../assets/workspace.js';
 import { createAssetPanel } from '../assets/panel.js';
 import { createReviewParamPanel } from '../parameters/panel.js';
@@ -24,6 +26,8 @@ export function createWorkspace({
     savedHtml = null,
     pane = panes[0];
   const current = () => state;
+  mountExports();
+  mountLibrary(current);
   const commands = createQueue(current, toast);
   const { queue, action } = commands;
   const common = { current, request, chooseNode, setPane, ...commands };
@@ -83,8 +87,8 @@ export function createWorkspace({
   }
   action('export-game', async (s) => {
     const html = exportHtml(s);
-    download(title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
-    savedHtml = html;
+    await exportFile('package', title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
+    if (state === s) savedHtml = html;
   });
   const sourceInputs = [
     'export-game',
@@ -140,6 +144,17 @@ export function createWorkspace({
         state.layoutEdits.set(record.id, { adapter, record });
     },
 
+    restoreEdits(frame) {
+      if (!state || !frame.stateOnly) return;
+      // Match existing overrides to the new playable branch.
+      for (const [id, edit] of state.layoutEdits)
+        if (edit.record.elapsedMs > frame.ms) state.layoutEdits.delete(id);
+      const historical = new Map(frame.params.map(p => [p.path,p.value]));
+      for (const key of Object.keys(state.params)) {
+        if(historical.has(key)) state.params[key]=historical.get(key);
+      }
+      parameters.schedule();
+    },
     selectNode(node) {
       materials?.selectNode(node);
     },

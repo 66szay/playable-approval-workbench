@@ -58,6 +58,23 @@ window.createReviewWorldCamera = function (publish, projectPoint) {
     node.destroy();
     publish({ active: false });
   }
+  function suspend() {
+    if (!observer) return;
+    const camera = main,
+      center = pivot,
+      radius = distance,
+      position = observer.node.worldPosition.clone(),
+      rotation = observer.node.worldRotation.clone();
+    close();
+    return () => {
+      if (observer || projectCamera() !== camera || !open(true)) return false;
+      pivot = center;
+      distance = radius;
+      observer.node.setWorldPosition(position);
+      observer.node.setWorldRotation(rotation);
+      return true;
+    };
+  }
   function open(optional = false) {
     if (observer) return true;
     main = projectCamera();
@@ -180,6 +197,7 @@ window.createReviewWorldCamera = function (publish, projectPoint) {
       return observer;
     },
     open,
+    suspend,
     close,
     navigate,
     render,

@@ -31,15 +31,18 @@ export function createKeyframes(select) {
     if (frame !== preview) {
       hide();
       preview = frame;
-      url = URL.createObjectURL(frame.blob);
-      img.src = url;
-      const scale = Math.min(
-        320 / frame.width,
-        (innerWidth - 30) / frame.width,
-        Math.min(410, innerHeight * 0.48, Math.max(70, top - 58)) / frame.height,
-      );
-      img.style.width = Math.round(scale * frame.width) + 'px';
-      img.style.height = Math.round(scale * frame.height) + 'px';
+      img.hidden = !frame.blob;
+      if (frame.blob) {
+        url = URL.createObjectURL(frame.blob);
+        img.src = url;
+        const scale = Math.min(
+          320 / frame.width,
+          (innerWidth - 30) / frame.width,
+          Math.min(410, innerHeight * 0.48, Math.max(70, top - 58)) / frame.height,
+        );
+        img.style.width = Math.round(scale * frame.width) + 'px';
+        img.style.height = Math.round(scale * frame.height) + 'px';
+      }
       popup.dataset.serial = frame.serial;
       popup.hidden = false;
     }
@@ -58,7 +61,12 @@ export function createKeyframes(select) {
     button.type = 'button';
     button.dataset.serial = frame.serial;
     const thumbnail = element('img');
-    thumbnail.src = URL.createObjectURL(frame.blob);
+    if (frame.blob) thumbnail.src = URL.createObjectURL(frame.blob);
+    else {
+      thumbnail.hidden = true;
+      button.classList.add('state-key');
+      strip.classList.add('state-keys');
+    }
     thumbnail.alt = '';
     thumbnail.draggable = false;
     const text = element('span'),
@@ -104,7 +112,7 @@ export function createKeyframes(select) {
     for (const [frame, card] of cards) {
       if (visible.includes(frame)) continue;
       if (frame === preview) hide();
-      URL.revokeObjectURL(card.thumbnail.src);
+      if (card.thumbnail.src) URL.revokeObjectURL(card.thumbnail.src);
       card.button.remove();
       cards.delete(frame);
     }

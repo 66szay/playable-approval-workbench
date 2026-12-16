@@ -461,14 +461,61 @@ body[data-replay] #viewport-preview {
   pointer-events: none;
   opacity: 0;
 }
-body[data-replay] #review-pane::before {
-  content: '当前为录制画面，可画圈或批注。回溯到支持的帧后可点选对象、调整相机，按 P 继续运行。';
-  padding: 12px;
-  color: var(--accent);
-  font-size: 12px;
-  line-height: 1.6;
-  display: block;
+body[data-state-view] #viewport-preview {
+  opacity: 1;
+  width: var(--history-width) !important;
+  height: var(--history-height) !important;
+  overflow: hidden;
 }
+body[data-state-view] #frame-wrap {
+  transform: scale(var(--history-scale-x),var(--history-scale-y)) !important;
+  overflow: visible;
+}
+body[data-state-view] #frame-wrap > :not(iframe),
+body[data-state-view="remote"] #game-frame,
+body[data-state-view] #viewport-handles, body[data-state-view] .pick-preview:not(#timeline-screen *) {
+  visibility: hidden;
+}
+body[data-state-view] #frame-wrap iframe[inert],
+body[data-state-view="remote"] #replay-candidate {
+  opacity: 1 !important;
+}
+#timeline-screen[data-wait]:not([data-wait=""])::after {
+  content: attr(data-wait);
+  position: absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:max-content; max-width:90%; padding:10px 14px; background:var(--raised);
+  color:var(--text); border-radius:7px; font-size:12px; pointer-events:none;
+}
+#timeline-keys.state-keys {padding-right:0;}
+#timeline button.state-key {width:82px;max-height:54px;border-left:3px solid var(--mark);}
+#timeline .state-key span {position:static; transform:none; display:grid; text-align:center;}
+#timeline .state-key time {font-size:10px;}
+@container timeline (max-width: 445px) {
+  #timeline button.state-key {width:49px;}
+  #timeline .state-key time {font-size:9px;}
+}
+body[data-replay] #timeline-image { cursor: pointer; }
+#timeline-screen[data-picking] #timeline-image { cursor: crosshair; }
+#history-highlights {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#history-inspection { font-size: 12px; overflow-wrap: anywhere; }
+#history-status { color: var(--muted); line-height: 1.65; margin: 0 0 10px; }
+#history-name { font-size: 15px; }
+#history-fields {
+  display: grid;
+  grid-template-columns: minmax(58px, max-content) minmax(0, 1fr);
+  gap: 6px 10px;
+  line-height: 1.55;
+}
+#history-fields dt { color: var(--muted); max-width: 88px; }
+#history-fields dd { margin: 0; font-family: var(--mono); }
+.history-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.history-actions button { font-size: 12px; min-height: 28px; }
+.history-record { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--mono); }
 body[data-replay] [inert]:not(#viewport-preview) {
   opacity: 0.5;
 }

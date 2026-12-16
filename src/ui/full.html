@@ -26,6 +26,7 @@
         <button type="button" data-work="packages" aria-controls="packages-pane" aria-pressed="false">包体与审批</button>
       </nav>
       <div class="header-actions">
+        {{include:storage/buttons}}
         <button id="theme-button" type="button" aria-haspopup="true" aria-controls="theme-menu" aria-expanded="false" title="工作台配色" aria-label="切换工作台配色"><span>配色</span></button>
         <button id="import-button" type="button" title="打开本机的单文件试玩或含单文件试玩的 ZIP">导入<span class="file-types"> HTML / ZIP</span></button>
         <input id="file-input" type="file" accept=".html,.htm,.zip,text/html,application/zip" hidden="" />
@@ -57,6 +58,10 @@
     <div id="toast" role="status" hidden=""></div>
     {{include:ui/guide}}
     {{include:ui/dialogs}}
+    {{include:storage/exports}}
+    <div id="saved-file" hidden role="status"></div>
+    {{include:knowledge/panel}}
+    <!-- WORKBENCH_KNOWLEDGE -->
     <!-- REVIEW_SCRIPTS -->
   </body>
 </html>

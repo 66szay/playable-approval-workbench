@@ -1,0 +1,308 @@
+import { createRewind } from './rewind.js';
+import { createState2D } from './full/state-2d.js';
+import { createThreeHistory } from './adapters/three-history.js';
+import { createCocosHistory } from './adapters/cocos-history.js';
+import { sanitizeFrameNode } from './full/frame-index.js';
+import { queryHistory } from './full/history-query.js';
+
+const MB = 1024 * 1024;
+
+// Descriptors change when the game reports or a parameter is applied. A frame
+// only transmits a new immutable set when its encoded content changes.
+export function parameterSnapshot(report) {
+  const fields = [];
+  let chars = 0;
+  for (const d of report.descriptors || []) {
+    if (!d?.path || d.hidden || !Object.hasOwn(report.values || {}, d.path)) continue;
+    const value = report.values[d.path];
+    if (value === undefined || /password|token|secret|credential|密码|令牌/i.test(d.path)) continue;
+    const entry = { path: d.path, label: d.label || d.name || d.path, type: d.type || typeof value, value };
+    for (const k of ['options', 'readonly', 'group', 'target', 'node', 'mode'])
+      if (d[k] != null) entry[k] = d[k];
+    const encoded = JSON.stringify(entry);
+    if (encoded.length > 4096 || chars + encoded.length > 65536) continue;
+    chars += encoded.length;
+    fields.push(entry);
+    if (fields.length === 512) break;
+  }
+  return JSON.stringify(fields);
+}
+
+export function createStateRecorder({
+  clock,
+  send,
+  read,
+  repeat,
+  replay,
+  inspectFrame,
+  getScene,
+  params,
+  now,
+}) {
+  const rewind = createRewind({ clock, send, replay, stateMode: true });
+  const samples = new Map();
+  let serial = replay.plan?.highSerial || 0,
+    last = -Infinity,
+    enabled = true,
+    input = false,
+    cost = 0,
+    nextInterval = 80,
+    bytes = 0,
+    active,
+    parameterData,
+    paramsDirty = true,
+    lastViewport;
+  const flat = createState2D({
+    enabled: () =>
+      enabled &&
+      !active &&
+      !replay.plan?.inspectOnly &&
+      !window.rv?.__reviewRewind &&
+      getScene?.()?.kind !== 'cocos' &&
+      !getScene?.()?.three &&
+      !getScene?.()?.webglHistory,
+  });
+  const three = createThreeHistory(() => getScene?.()?.three);
+  const cocos = getScene && createCocosHistory();
+  const native = { show: (id) => rewind.preview(id), leave: rewind.leave };
+  const dormant = new Map(),
+    pauses = new Map();
+  function forget(id) {
+    const sample = samples.get(id);
+    if (sample) {
+      bytes -= sample.bytes;
+      samples.delete(id);
+      dormant.delete(id);
+      pauses.delete(id);
+    }
+  }
+  function release({ first, ids = [] }) {
+    if (first != null) {
+      replay.release(first);
+      rewind.releaseBefore(first);
+      for (const id of samples.keys()) {
+        if (id >= first) break;
+        forget(id);
+      }
+    }
+    for (const id of ids) {
+      replay.discard(id);
+      rewind.discard(id);
+      forget(id);
+    }
+  }
+  function store(info, driver, result, method) {
+    if (!result || !Number.isFinite(result.bytes) || result.bytes < 0 || result.bytes > 8 * MB) return;
+    const item = { ...result, driver, method, viewport: info.viewport };
+    samples.set(info.serial, item);
+    (info.stop ? pauses : dormant).set(info.serial, true);
+    info.localState = method;
+    bytes += item.bytes;
+    const dropped = [];
+    while (bytes > 64 * MB || samples.size > 4100) {
+      const first = (dormant.size ? dormant : pauses).keys().next().value;
+      forget(first);
+      dropped.push(first);
+    }
+    if (dropped.length) send('stateEvicted', { ids: dropped });
+  }
+  function leave() {
+    if (!active) return;
+    if (active.driver.leave() === false) throw Error('无法还原暂停现场，请重新载入试玩');
+    const resumeCamera = active.resumeCamera;
+    active = null;
+    getScene?.()?.resetHistoryPicker();
+    resumeCamera?.();
+  }
+  function show(id) {
+    if (!clock.paused) throw Error('需要先暂停试玩');
+    const item = samples.get(id);
+    const scene = getScene?.();
+    if (
+      !item ||
+      (item.driver !== flat && (item.viewport.width !== innerWidth || item.viewport.height !== innerHeight))
+    ) {
+      leave();
+      return null;
+    }
+    if (active?.driver !== item.driver) {
+      leave();
+      // The live picker must use the exact same observer after a read-only
+      // timeline visit. Retain its pose across seeks within this driver.
+      active = { driver: item.driver, method: item.method, resumeCamera: scene?.suspendCamera() };
+    }
+    if (active.id === id) return item.method;
+    active.id = id;
+    try {
+      scene?.resetHistoryPicker();
+      if (item.driver.show(item.state)) return item.method;
+    } catch {
+      // Destroyed nodes and changed renderer topology require input replay.
+    }
+    leave();
+    return null;
+  }
+  function command(p) {
+    const { requestId, serial: id, action } = p;
+    if (action === 'leave') {
+      leave();
+      if (requestId) send('stateView', { requestId });
+      return;
+    }
+    if (action === 'show') {
+      const method = show(id);
+      send('stateView', { requestId, serial: id, method });
+      return;
+    }
+    if (!clock.paused || !active || !Number.isSafeInteger(id) || active.id !== id)
+      throw Error('历史状态已经切换');
+    if (action === 'tree' || action === 'inspect') {
+      const reader =
+        active.driver === flat
+          ? null
+          : active.driver === cocos
+            ? cocos
+            : getScene?.()?.historyReader(active.method);
+      const nodes = queryHistory(reader, p);
+      send('stateView', { requestId, serial: id, nodes });
+      return;
+    }
+    if (action === 'pick') {
+      const { x, y } = p;
+      if (![x, y].every(Number.isFinite)) throw Error('无效坐标');
+      const node =
+        active.driver === cocos
+          ? cocos.pick(x, y)
+          : active.driver !== flat
+            ? getScene?.()?.pickHistory(x, y, active.method)
+            : null;
+      send('stateView', { requestId, serial: id, node: node && sanitizeFrameNode(node) });
+      return;
+    }
+    throw Error('历史状态已经切换');
+  }
+  function cachePresentation(info) {
+    const scene = getScene?.();
+    try {
+      if (scene?.kind === 'cocos') store(info, cocos, cocos.capture(), 'cocos');
+      else if (scene?.three) store(info, three, three.capture(), 'three');
+      else if (scene?.webglHistory) store(info, scene.webglHistory, scene.webglHistory.capture(), 'webgl');
+      else if (!window.rv?.__reviewRewind) store(info, flat, flat.capture(), '2d');
+    } catch {}
+  }
+  function capture(stop = false) {
+    if (
+      !enabled ||
+      active ||
+      replay.playing ||
+      !document.body ||
+      !innerWidth ||
+      !innerHeight ||
+      (!stop && (clock.paused || document.readyState === 'loading'))
+    )
+      return;
+    const t = clock.gameTime();
+    if (!stop && t - last < (input ? 32 : nextInterval)) return;
+    last = t;
+    const started = now();
+    const viewport = { width: innerWidth, height: innerHeight };
+    const info = {
+      stateOnly: true,
+      serial: ++serial,
+      metrics: read(),
+      stop,
+      viewport,
+      surface: 'state',
+      highlight:
+        lastViewport && (lastViewport.width !== innerWidth || lastViewport.height !== innerHeight)
+          ? 'resize'
+          : input
+            ? 'input'
+            : null,
+    };
+    lastViewport = viewport;
+    rewind.capture(info);
+    const direct = !!info.canRestore;
+    replay.capture(info, direct);
+    if (inspectFrame) {
+      try {
+        info.objectData = inspectFrame(info, input);
+      } catch {}
+    }
+    cachePresentation(info);
+    if (direct && !info.localState) store(info, native, { state: info.serial, bytes: 32 }, 'native');
+    if (params && (paramsDirty || stop || input)) {
+      try {
+        const data = parameterSnapshot(params.list());
+        if (data !== parameterData) info.parameterData = parameterData = data;
+        paramsDirty = false;
+      } catch {
+        info.parameterData = parameterData = '[]';
+      }
+    }
+    if (info.localState !== capture.lastMethod && !info.highlight) info.highlight = 'change';
+    capture.lastMethod = info.localState;
+    input = false;
+    cost = cost * 0.75 + (now() - started) * 0.25;
+    nextInterval = Math.max(80, Math.min(500, Math.ceil(cost * 20)));
+    info.stateBytes = bytes;
+    info.sampleCost = cost;
+    if (!info.localState && !info.trace && !info.canRestore && !info.unavailable) return;
+    send('recordedFrame', info);
+  }
+  function note(e) {
+    if (enabled && !clock.paused && e.isTrusted && !e.repeat) input = true;
+  }
+  for (const type of ['pointerdown', 'keydown', 'click']) window.addEventListener(type, note, true);
+  repeat(() => {
+    if (clock.gameTime() - last >= 115) capture();
+  }, 60);
+  document.addEventListener('DOMContentLoaded', () => capture(), { once: true });
+  return {
+    command,
+    leave,
+    release,
+    rebuild: cachePresentation,
+    paramsChanged() {
+      paramsDirty = true;
+    },
+    sample: () => capture(),
+    pause() {
+      replay.pause();
+      capture(true);
+    },
+    resume() {
+      leave();
+      rewind.resume();
+      replay.resume();
+      last = -Infinity;
+    },
+    invalidate() {
+      leave();
+      paramsDirty = true;
+      rewind.invalidate();
+    },
+    set({ active: value }) {
+      enabled = !!value;
+      last = -Infinity;
+      input = false;
+    },
+    replayPlan({ serial: target, requestId, inspectOnly }) {
+      leave();
+      send('replayPlan', {
+        requestId,
+        plan: replay.makePlan(target, rewind.generation + 1, serial, !!inspectOnly),
+      });
+    },
+    restore(payload, closeCamera) {
+      leave();
+      const result = rewind.restore(payload, closeCamera);
+      replay.truncate(payload.serial);
+      for (const id of samples.keys()) if (id > payload.serial) forget(id);
+      last = -Infinity;
+      paramsDirty = true;
+      parameterData = undefined;
+      return result;
+    },
+  };
+}

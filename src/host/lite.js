@@ -18,7 +18,7 @@ const bridge = createBridge({
   frame: () => iframe,
   session: () => session,
   timeoutMs: 5000,
-  replies: ['params', 'material', 'capture', 'rewind', 'replayPlan'],
+  replies: ['params', 'material', 'capture', 'rewind', 'replayPlan', 'stateView'],
 });
 const { post, request } = bridge;
 let iframe,
@@ -45,6 +45,8 @@ const timeline = createTimeline({
   post,
   request,
   replay: replay.restore,
+  inspectFrame: replay.inspect,
+  onRestore: (frame) => workbench.restoreEdits(frame),
   toast,
   matchViewport: viewport.match,
   pause: () => post('mode', { paused: true }),

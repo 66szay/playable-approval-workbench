@@ -1,5 +1,6 @@
 """Check undo routing between the drawing, editor history, sandbox and text inputs."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -78,6 +79,15 @@ def verify(page, html):
     expect(page.locator('#undo-transform')).to_be_enabled()
     page.locator('#brush-button').click()
     expect(layer).to_be_hidden()
+    # Closing the brush returns to selection. Switching tools must neither
+    # discard the selected group nor consume its two undo records.
+    select=page.locator('#pick-button')
+    expect(select).to_have_attribute('aria-pressed','true')
+    for key,tool in [('w','move'),('e','rotate'),('r','scale'),('q','hand'),('q','hand')]:
+        page.keyboard.press(key)
+        expect(page.locator('.transform-tools [aria-pressed=true]')).to_have_attribute('data-tool',tool)
+        expect(page.locator('.tree-item[aria-pressed=true]')).to_have_count(2)
+        positions(19,5)
 
     # A native text undo must leave both editor edits on the history stack.
     note=page.locator('#note-text')
@@ -104,7 +114,8 @@ def verify(page, html):
     edits=[r['id'] for r in records if r['kind']=='transform']
     assert [r['undoOf'] for r in records if r['kind']=='undo']==list(reversed(edits)) and len(edits)==2
     return {'repeatedBrushUndo':True,'metaBrushUndo':True,'shapeSelectKeptFocus':True,
-            'emptyDrawingIsolated':True,'nativeTextUndo':True,'iframeGroupUndo':True,'hostSingleUndo':True}
+            'emptyDrawingIsolated':True,'nativeTextUndo':True,'iframeGroupUndo':True,'hostSingleUndo':True,
+            'brushReturnsToQ':True,'groupToolShortcuts':True}
 
 
 if __name__=='__main__':
@@ -118,5 +129,6 @@ if __name__=='__main__':
         page.on('pageerror',lambda err:errors.append(str(err)))
         report=verify(page,args.html)
         assert not errors,errors
-        print(json.dumps({**report,'offline':True,'browser':browser.version}))
+        print(json.dumps({**report,'offline':True,'browser':browser.version,
+                          'sha256':hashlib.sha256(args.html.read_bytes()).hexdigest()}))
         browser.close()

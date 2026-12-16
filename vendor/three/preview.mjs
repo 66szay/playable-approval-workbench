@@ -1,8 +1,28 @@
 export {
-  WebGLRenderer, Scene, Group, PerspectiveCamera, HemisphereLight, DirectionalLight,
-  Vector3, Box3, MathUtils, Mesh, Points, PointsMaterial, BufferGeometry, BufferAttribute, DoubleSide,
-  MeshStandardMaterial, MeshBasicMaterial, SRGBColorSpace, TextureLoader, RepeatWrapping,
-  AnimationMixer, LoadingManager,
+  WebGLRenderer,
+  Scene,
+  Group,
+  PerspectiveCamera,
+  HemisphereLight,
+  DirectionalLight,
+  Vector3,
+  Box3,
+  MathUtils,
+  Mesh,
+  Points,
+  PointsMaterial,
+  BufferGeometry,
+  BufferAttribute,
+  DoubleSide,
+  MeshStandardMaterial,
+  MeshBasicMaterial,
+  SRGBColorSpace,
+  TextureLoader,
+  RepeatWrapping,
+  AnimationMixer,
+  LoadingManager,
 } from 'three';
 export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+export { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+export { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 export { OrbitControls } from 'three/addons/controls/OrbitControls.js';

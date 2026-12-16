@@ -10,12 +10,24 @@ npm run test:browser -- --out evidence/browser
 ```
 
 - 快速检查运行 4 组，覆盖两版包体审批、完整版布局导出和精简版交互。
-- 默认运行 30 组。包含实例捕获的六条画面输出路径，以及正交和透视两种离屏模型的深度点选、相机控制、回溯和继续运行。新增无需接口的 Canvas、Three.js 和原生 WebGL 重演，双版本切换与失败保护，以及时钟和输入回归。包含真实状态恢复、分支续玩、定时器还原、重玩和换包、暂停快捷键、2D 连续点选和多选、纯 HTML 相机、关键帧预览、回溯批注与审批附图，并检查参数、技能指南、画笔、动态 DOM、文件拖入、布局、材质、多选、主题、视口和双版本 3D 预览。更新检查全程使用本地模拟响应，只写入隔离的临时工作台副本。Windows 上请将工程解压到普通可写目录，Chrome 限制在系统临时目录内测试原生文件替换。
+- 默认运行 38 组。包含实例捕获的六条画面输出路径，以及正交和透视两种离屏模型的深度点选、相机控制、回溯和继续运行。新增无需接口的 Canvas、Three.js 和原生 WebGL 重演，双版本切换与失败保护，以及时钟和输入回归。包含真实状态恢复、分支续玩、定时器还原、重玩和换包、暂停快捷键、2D 连续点选和多选、纯 HTML 相机、关键帧预览、回溯批注与审批附图，并检查参数、技能指南、画笔、动态 DOM、文件拖入、布局、材质、多选、主题、视口和双版本 3D 预览。更新检查全程使用本地模拟响应，只写入隔离的临时工作台副本。Windows 上请将工程解压到普通可写目录，Chrome 限制在系统临时目录内测试原生文件替换。
 - 通过与退回都使用 [积分示例](../../examples/approval-demo.html) 测试，覆盖缺少必填项、未绑定节点、实际加分、批量导出重开、切换基准后保留原件哈希。测试的通过记录仅在浏览器临时目录内读取，不会写到项目根目录。
 - [动画三角形](fixtures/triangle.glb) 是测试专用的单网格 GLB，含一条位移动画。验证材质、实体、线框、旋转、动画和窄屏画布。
 - 默认串行执行。机器资源充足时可加 `--jobs 2`。不指定 `--out` 时自动清理测试输出。指定时会写入每组日志、截图、测试导出文件和包含 HTML 哈希与各组退出码的 `report.json`。任意一组失败则命令返回非零退出码。
 
+## 状态回放和历史对象
+
+`verify_history_hierarchy.py` 使用同位置替换的按钮验证历史对象身份、播放中点击暂停、重绘完成前点击、画面与左侧层级互选、Ctrl 与 Shift 多选和 Q 工具。还会实际拖动手柄和滑条、记录显隐、撤销、多选变换，导出并检查历史批注，核对返回现场后的选区、搜索、时钟和表单。Cocos 用例另外检查三维投影手柄、建议预填和历史坐标。
+
+默认状态路径用 `verify_state_2d.py`、`verify_state_renderers.py`、`verify_state_scrub.py` 和 `verify_history_approval.py` 验证。包含多次暂停和分支、2D 与 Three.js 和 WebGL 重绘、时间与像素对照、连续拖动、8 倍速和历史审批。可选 `verify_state_cocos.py --game 本地房车白天.html --out evidence/state-timeline/cocos` 验证实际 Cocos 3.x 场景。对照 PNG 由外部脚本截取。原有 `verify_timeline.py`、`verify_history_objects.py` 和 `verify_cocos_replay.py` 保留图片模式回归。
+
+长测单独运行 `python -B -X utf8 tests/browser/measure_recording_storage.py --seconds 130`。输出在 `evidence/state-timeline/storage.json`。可选 `--images --output evidence/history-objects/storage.json` 对照旧模式。使用临时 Chrome 配置，目录逻辑大小不等于实际磁盘写入量。
+
 ## 选测真实场景
+
+两版知识库和目录导出回归已加入完整测试。单独运行 `python -B -X utf8 tests/browser/verify_library.py` 和 `python -B -X utf8 tests/browser/verify_export_folders.py` 可验证选型组合、重载恢复、工作流、隔离目录写入和失效回退。目录测试只在独立临时浏览器配置中接收临时目录句柄。
+
+可在完整回归中额外传入 `--knowledge 库路径` 和可选的 `--embedded 随附版路径`，验证合成希望资源、不同视口与跨版本导入。真实项目分析可用 `--cake-assets 蛋糕关assets目录`、`--rv-html`、`--brick` 和 `--cake`。只在本机保留真实素材截图与输出，工程归档不包含它们。
 
 默认用例只需要本工程文件。可额外提供自己的本地单文件试玩。房车维修关需要包含 RepairTripFlow，沙画场景需要 R7 版。把下面命令中的路径替换为对应文件即可。
 
@@ -29,4 +41,4 @@ python tests/browser/verify_html_camera.py --game "房车旅行-白天-纯HTML-v
 python tests/browser/verify_model_preview.py distribution/playable-workbench.html evidence/models --creator "本地维修关.html" "模型名关键字"
 ```
 
-`--rv` 增加 Cocos 视口选择、编辑器相机和真实场景尺寸和自动重演四组，`--cake` 增加蛋糕订单的 Cocos 盘面与进度恢复，`--sand` 增加沙桶、输送机及沙画区域的预览与导出检查。`--rv-html` 增加纯 HTML 3D 相机及实际状态回溯两组。后者通过鼠标走位、开包、取件和合成，恢复几个历史帧后核对游戏数据、点选、多选、镜头和新分支结果。`--brick` 使用小炮拼积木房车关原件，在暂停和回溯后从模型像素直接选取实例，比较游戏时钟、镜头变化、前后选区和新分支。五个参数可以分别使用。
+`--rv` 增加 Cocos 视口选择、编辑器相机、真实场景尺寸、自动重演与状态回放五组，`--cake` 增加蛋糕订单的 Cocos 盘面与进度恢复，`--sand` 增加沙桶、输送机及沙画区域的预览与导出检查。`--rv-html` 增加纯 HTML 3D 相机及实际状态回溯两组。后者通过鼠标走位、开包、取件和合成，恢复几个历史帧后核对游戏数据、点选、多选、镜头和新分支结果。`--brick` 使用小炮拼积木房车关原件，在暂停和回溯后从模型像素直接选取实例，比较游戏时钟、镜头变化、前后选区和新分支。五个参数可以分别使用。

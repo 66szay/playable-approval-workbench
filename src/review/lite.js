@@ -1,3 +1,4 @@
+import { exportJSON } from '../storage/exports.js';
 import { reviewBrush } from './brush.js';
 import { recordedCapture, recordedNote } from '../timeline/history.js';
 // Keep only author-created annotations for the current file, in memory.
@@ -50,6 +51,10 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline }) => {
     sync();
   }
   async function attach(row, session, recorded) {
+    if (recorded?.stateOnly) {
+      row.screenshotOmitted='state-only';
+      return;
+    }
     const p = recorded ? await recordedCapture(recorded) : await request('capture');
     if (
       session !== active ||
@@ -119,16 +124,8 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline }) => {
         },
         sessions: [{ ...session, records }],
       };
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(
-        new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' }),
-      );
       const base = session.source.name.replace(/\.html?$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
-      link.download = base + '-审阅记录-' + iso().slice(0, 19).replace(/[:T]/g, '-') + '.json';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(link.href), 15000);
+      await exportJSON(base + '-审阅记录-' + iso().slice(0, 19).replace(/[:T]/g, '-') + '.json', bundle);
       if (session === active) exported = records.length;
       toast('已导出 ' + records.length + ' 条审阅批注');
     } catch (e) {
@@ -176,7 +173,11 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline }) => {
     annotate,
     close,
     beforeLoad(reload, action = '换包') {
-      if (!reload && unsaved() && !confirm('当前试玩有未导出的批注。' + action + '会清除这些批注，是否继续？'))
+      if (
+        !reload &&
+        unsaved() &&
+        !confirm('当前试玩有未导出的批注。' + action + '会清除这些批注，是否继续？')
+      )
         return false;
       if (reload) close();
       return true;

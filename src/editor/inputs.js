@@ -17,6 +17,8 @@ export function createTransformInputs({
   const { syncControls } = controls;
   const { inspectResponse } = inspector;
   const { previewGesture, finishGesture, gestureMembers } = gestures;
+  const history = () => (state.tools.timeline?.active ? state.tools.timeline.inspection : null);
+  const primary = () => (history() ? history().nodes.at(-1) : scene.selected);
   function buildTransformFields() {
     const host = $('transform-fields');
     for (const [key, title] of Object.entries(fields)) {
@@ -34,6 +36,7 @@ export function createTransformInputs({
         input.title = '单击输入，按住数字向左或向右拖动调节';
         input.setAttribute('aria-label', title + ' ' + axis);
         input.addEventListener('input', () => {
+          if (history()) return history().edits.input();
           editing.dirtyInputs = Object.keys(fields).some((k) =>
             axes.some(
               (a, i) =>
@@ -103,7 +106,7 @@ export function createTransformInputs({
         !input.matches('.axis input[type=number]') ||
         input.disabled ||
         input.readOnly ||
-        !editable(scene.selected)
+        !editable(primary())
       )
         return;
       pointer = {
@@ -112,8 +115,9 @@ export function createTransformInputs({
         x: e.clientX,
         y: e.clientY,
         epoch: player.epoch,
-        nodeId: scene.selectedId,
-        draft: editing.dirtyInputs,
+        nodeId: primary().id,
+        frame: state.tools.timeline.current,
+        draft: history()?.edits.dirty ?? editing.dirtyInputs,
         startValue: input.value,
         step: $('transform-step').valueAsNumber,
         offset: 0,
@@ -123,7 +127,11 @@ export function createTransformInputs({
     function move(e) {
       const p = pointer;
       if (!p || p.id !== e.pointerId) return;
-      if (p.epoch !== player.epoch || p.nodeId !== scene.selectedId) {
+      if (
+        p.epoch !== player.epoch ||
+        p.frame !== state.tools.timeline.current ||
+        p.nodeId !== primary()?.id
+      ) {
         finish(true);
         return;
       }
@@ -155,7 +163,13 @@ export function createTransformInputs({
       pointer = null;
       if (p.input.hasPointerCapture(p.id)) p.input.releasePointerCapture(p.id);
       p.input.classList.remove('number-dragging');
-      if (!p.dragging || p.epoch !== player.epoch || p.nodeId !== scene.selectedId) return;
+      if (
+        !p.dragging ||
+        p.epoch !== player.epoch ||
+        p.frame !== state.tools.timeline.current ||
+        p.nodeId !== primary()?.id
+      )
+        return;
       if (!p.draft) endSlide(p.input, cancelled);
       else if (cancelled) {
         p.input.value = p.startValue;
@@ -194,6 +208,7 @@ export function createTransformInputs({
     return { [s.key]: values };
   }
   async function slideInput(control, key, axis, offset = control.valueAsNumber) {
+    if (history()) return history().edits.slide(control, key, axis, offset);
     if (editing.slide?.control === control) {
       if (editing.slide.ending) return;
       editing.slide.offset = offset;
@@ -248,6 +263,7 @@ export function createTransformInputs({
     }
   }
   function endSlide(control, cancelled) {
+    if (history()) return history().edits.end(control, cancelled);
     const s = editing.slide;
     if (!s || s.control !== control || s.ending) return;
     s.ending = true;

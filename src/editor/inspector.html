@@ -3,10 +3,30 @@
     <h2>对象检查器</h2>
     <button id="clear-selection" class="text-button" type="button" disabled="">取消选中</button>
   </div>
+  <section id="history-inspection" class="inspection-body" aria-label="历史对象检查器" hidden>
+    <div class="section-title">
+      <h3>历史对象</h3>
+      <span id="history-stamp" class="context-badge"></span>
+    </div>
+    <p id="history-status" role="status"></p>
+    <div id="history-values" hidden>
+      <h3 id="history-name"></h3>
+      <p id="history-path" class="object-path"></p>
+      <div id="history-components" class="components"></div>
+      <dl id="history-fields"></dl>
+    </div>
+    <div class="history-actions">
+      <button type="button" id="history-propose" class="accent" hidden>参数与变换审批</button>
+      <button type="button" id="history-save" class="accent-quiet" hidden>记录对象状态</button>
+      <button type="button" id="history-next" hidden>下一层</button>
+      <button type="button" id="history-query" hidden>用场景核对</button>
+      <button type="button" id="history-abort" hidden>取消读取</button>
+    </div>
+  </section>
   <div id="inspect-empty" class="empty-state">
     <span class="object-symbol" aria-hidden="true"></span>
     <strong>选择对象</strong>
-    <p>在左侧层级或用「点选对象」选择画面中的对象。</p>
+    <p>从左侧层级选择，或按 Q 后直接点击画面。</p>
     <p class="hint-keys"><kbd>Ctrl</kbd> 多选 <kbd>Shift</kbd> 连选</p>
   </div>
   <div id="inspect-content" hidden="">

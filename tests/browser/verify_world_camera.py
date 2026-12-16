@@ -3,6 +3,7 @@ import base64
 import hashlib
 import io
 import json
+import time
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
@@ -143,6 +144,7 @@ def verify(page, game, out):
     page.locator('#pause-button').click()
     expect(page.locator('#pause-label')).to_have_text('继续')
     overlay = page.locator('#world-overlay')
+    expect(page.locator('#pick-button')).to_have_attribute('aria-pressed','true')
     expect(overlay).to_be_visible()
     assert frame.evaluate(cams + ".length") == count + 1
     main = frame.evaluate(cams + ".find(c=>c.node.name==='Overhead Camera').node.uuid")
@@ -159,17 +161,27 @@ def verify(page, game, out):
     assert comparison < 8, ('小窗与原游戏帧不匹配', comparison)
     observer = cams + ".find(c=>c.node.name==='审阅台编辑器相机').node"
     coords = observer + ".worldPosition.toString()"
+
+    def wait_for_camera(previous):
+        # The editor sends navigation on the host's next frame. Both RAF and
+        # timers inside the paused game are frozen, so poll from the test.
+        deadline = time.monotonic() + 15
+        while frame.evaluate(coords) == previous:
+            if time.monotonic() > deadline:
+                raise AssertionError(f'Editor camera stayed at {previous}')
+            time.sleep(.05)
+
     eye = frame.evaluate(coords)
     drag(page, overlay, 54, 23)
-    frame.wait_for_function("prev=>" + coords + "!==prev", arg=eye)
+    wait_for_camera(eye)
     page.locator('[data-nav=pan]').click()
     eye = frame.evaluate(coords)
     drag(page, overlay, -35, 10)
-    frame.wait_for_function("prev=>" + coords + "!==prev", arg=eye)
+    wait_for_camera(eye)
     eye = frame.evaluate(coords)
     overlay.hover()
     page.mouse.wheel(0, -110)
-    frame.wait_for_function("prev=>" + coords + "!==prev", arg=eye)
+    wait_for_camera(eye)
     assert preview(page) == original
     world_image = page.locator('#game-frame').screenshot()
     visual_delta = difference(world_image, original)
@@ -181,25 +193,32 @@ def verify(page, game, out):
     before_reset=frame.evaluate(coords)
     page.locator('#world-reset').click()
     # Find points using the drawn meshes and observer projection, independently of the picking code.
-    frame.wait_for_function("prev=>" + coords + "!==prev",arg=before_reset)
+    wait_for_camera(before_reset)
     targets = frame.evaluate("""() => {
       const scene=cc.director.getScene(), canvas=cc.game.canvas, r=canvas.getBoundingClientRect();
       const cam=scene.getComponentsInChildren('cc.Camera').find(c=>c.node.name==='审阅台编辑器相机');
       let rotated=false;
       for(let el=canvas;el;el=el.parentElement) if(el.style.transform.includes('rotate(90deg)')) rotated=true;
-      return ['Young trail pine','Meadow sapling'].map(name=>{
+      const names = scene.name === 'DesertRVRepairDay'
+        ? ['Replacement wheel', 'SharedCoachwork']
+        : ['Young trail pine', 'Meadow sapling'];
+      return names.map(name=>{
         const m=scene.renderScene.models.find(m=>m.node?.name===name && m.enabled);
         const p=cam.worldToScreen(m.worldBounds.center), u=p.x/cam.camera.width, v=p.y/cam.camera.height;
         return {name,x:(r.x+r.width*(rotated?v:u))/innerWidth,y:(r.y+r.height*(rotated?u:1-v))/innerHeight};
       });
     }""")
     target,second=targets
-    expect(page.locator('#pick-button')).to_have_attribute('aria-pressed','false')
+    expect(page.locator('#pick-button')).to_have_attribute('aria-pressed','true')
     expect(page.locator('#clear-selection')).to_be_disabled()
     box = page.locator('#game-frame').bounding_box()
     x,y = box['x'] + box['width']*target['x'], box['y'] + box['height']*target['y']
     eye = frame.evaluate(coords)
     page.mouse.move(x-1,y-1)
+    hover = page.locator('#viewport-preview > .pick-preview')
+    expect(hover.locator('.pick-preview-label')).to_have_text(target['name'])
+    expect(hover.locator('.pick-preview-box')).to_be_visible()
+    expect(page.locator('#clear-selection')).to_be_disabled()
     page.mouse.down()
     page.mouse.move(x,y)
     page.mouse.up()
@@ -208,6 +227,10 @@ def verify(page, game, out):
     page.keyboard.down('Control')
     try:
         other_x,other_y=box['x']+box['width']*second['x'],box['y']+box['height']*second['y']
+        page.mouse.move(other_x,other_y)
+        expect(hover.locator('.pick-preview-label')).to_have_text(second['name'])
+        expect(hover.locator('.pick-preview-box')).to_be_visible()
+        expect(page.locator('#object-name')).to_have_text(target['name'])
         page.mouse.click(other_x,other_y)
         expect(page.locator('#object-name')).to_have_text('已选 2 个对象')
         page.mouse.click(x,y)
@@ -215,7 +238,7 @@ def verify(page, game, out):
     finally:
         page.keyboard.up('Control')
     drag(page,overlay,-20,-12)
-    frame.wait_for_function("prev=>" + coords + "!==prev", arg=eye)
+    wait_for_camera(eye)
     expect(page.locator('#object-name')).to_have_text(second['name'])
     page.locator('#edit-main-camera').click()
     expect(page.locator('#object-name')).to_have_text(initial['name'])
@@ -223,6 +246,8 @@ def verify(page, game, out):
     origin=frame.evaluate("id=>reviewCocos.inspect(id).gizmo.origin",main)
     assert abs(origin[0]-box['width']/2)<3 and abs(origin[1]-box['height']/2)<3, origin
     page.locator('#world-reset').click()
+    page.locator('button[data-tool=move]').click()
+    expect(page.locator('button[data-tool=move]')).to_have_attribute('aria-pressed','true')
     drag_axis(page,'move','x',19,0)
     expect(page.locator('#undo-transform')).to_be_enabled()
     assert abs(frame.evaluate("id=>reviewCocos.inspect(id).position[0]",main)-initial['position'][0])>.05

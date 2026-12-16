@@ -25,11 +25,27 @@ def cases(args, out):
     yield 'param-groups', 'verify_param_groups.py', WORKBENCH, LITE
     yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
     yield 'update', 'verify-update.py', WORKBENCH, LITE
+    yield 'export-folders', 'verify_export_folders.py'
+    yield 'knowledge', 'verify_library.py'
+    if args.knowledge:
+        case=['hope-library','verify_hope_library.py','--out',out/'hope-library','--library',args.knowledge.resolve()]
+        if args.embedded:case.extend(['--embedded',args.embedded.resolve()])
+        yield case
+        yield 'library-storage','verify_library_storage.py','--library',args.knowledge.resolve(),'--out',out/'library-storage'
+    if args.rv_html or args.brick or args.cake or args.cake_assets:
+        check=['project-analysis','verify_project_analysis.py','--out',out/'project-analysis']
+        for key in ['rv_html','brick','cake','cake_assets']:
+            if path:=getattr(args,key):
+                check.extend(['--'+key.replace('_','-'),path.resolve()])
+        yield check
     for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'shortcuts',
                  'themes', 'viewport', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key', 'rewind',
-                 'html_replay', 'replay_swap', 'replay_clock', 'instance_capture'):
+                 'html_replay', 'history_objects', 'replay_swap', 'replay_clock', 'instance_capture', 'history_approval', 'state_scrub'):
         yield name, f'verify_{name}.py'
     yield 'instance-camera', 'verify_instance_camera.py', '--out', out / 'instance-camera'
+    yield 'history-hierarchy', 'verify_history_hierarchy.py', '--out', out / 'history-hierarchy'
+    for test in ['state_2d','state_renderers']:
+        yield test, 'verify_'+test+'.py', '--out', out / test
     if args.brick:
         yield 'brick-camera', 'verify_instance_camera.py', '--game', args.brick.resolve(), '--out', out / 'brick-camera'
     for label, html in [('full', WORKBENCH), ('lite', LITE)]:
@@ -38,6 +54,7 @@ def cases(args, out):
         for name in ('viewport_selection', 'world_camera', 'viewport'):
             yield f'rv-{name}', f'verify_{name}.py', '--game', args.rv.resolve()
         yield 'replay-cocos', 'verify_cocos_replay.py', '--game', args.rv.resolve(), '--out', out / 'replay-cocos'
+        yield 'state-cocos', 'verify_state_cocos.py', '--game', args.rv.resolve(), '--out', out / 'state-cocos'
     if args.cake:
         yield 'replay-cake', 'verify_cocos_replay.py', '--cake', args.cake.resolve(), '--out', out / 'replay-cake'
     if args.sand:
@@ -80,8 +97,12 @@ if __name__ == '__main__':
     parser.add_argument('--brick', type=Path, help='Brick RV HTML for offscreen instancing, picking and rewind')
     parser.add_argument('--sand', type=Path, help='Optional R7 sand HTML for custom-scene regressions')
     parser.add_argument('--rv-html', type=Path, help='Standalone daytime RV HTML v1.1 for rewind and camera tests')
+    parser.add_argument('--knowledge', type=Path, help='Optional private Hope library ZIP for offline verification')
+    parser.add_argument('--embedded', type=Path, help='Optional HTML with preloaded Hope library')
+    parser.add_argument('--cake-assets', type=Path, help='Optional Cocos bakery assets directory for source analysis')
     opts = parser.parse_args()
-    if opts.smoke and (opts.rv or opts.sand or opts.rv_html or opts.cake or opts.brick):
+    if opts.embedded and not opts.knowledge:parser.error('--embedded requires --knowledge')
+    if opts.smoke and (opts.rv or opts.sand or opts.rv_html or opts.cake or opts.brick or opts.knowledge or opts.cake_assets):
         parser.error('External game checks require the complete suite')
     if not WORKBENCH.is_file() or not LITE.is_file():
         parser.error('Run npm run build first')

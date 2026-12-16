@@ -10,6 +10,7 @@ import { reviewBrush } from '../review/brush.js';
 import { reviewGizmo } from '../editor/gizmo.js';
 import { reviewHierarchyIcons } from '../editor/icons.js';
 import { createReviewWorldControls } from '../editor/world-controls.js';
+import { createPickPreview } from '../editor/pick-preview.js';
 import { createWorkspace } from '../workspace/index.js';
 import { createMaterialPanel } from '../materials/panel.js';
 import { clone } from './values.js';
@@ -29,13 +30,26 @@ import { createEvents } from './events.js';
 import { createPreview } from './preview.js';
 import { bindGameActions } from './frame.js';
 import { createTimeline } from '../timeline/panel.js';
+import { createFrameInspector } from '../timeline/inspection.js';
+import { createHistoryEdits } from '../approval/history-edits.js';
 
 const state = createState();
 const { review, player, scene, editing, tools } = state;
 const bridge = createBridge({
   frame: () => player.iframe,
   session: () => review.active?.id,
-  replies: ['inspection', 'visibility', 'context', 'material', 'params', 'cameraLens', 'rewind', 'replayPlan'],
+  replies: [
+    'inspection',
+    'pickPreview',
+    'visibility',
+    'context',
+    'material',
+    'params',
+    'cameraLens',
+    'rewind',
+    'replayPlan',
+    'stateView',
+  ],
 });
 const { post, request } = bridge;
 let toastTimer = 0;
@@ -70,7 +84,7 @@ function changeMode(nextPause, nextPick, openWorld = false) {
 }
 async function pauseForEdit() {
   if (player.paused || player.capabilities.pause === false) return;
-  post('mode', { paused: true, picking: false });
+  post('mode', { paused: true, picking: editing.transformTool === 'hand' });
   for (let i = 0; i < 60; i++) {
     await new Promise((r) => setTimeout(r, 25));
     if (player.paused) return;
@@ -189,17 +203,19 @@ const { loadSource, sizeFrame } = preview;
 const importFile = createPlayableImporter(loadSource, toast);
 function wire() {
   tools.fileDrop = mountReviewFileDrop(importFile, toast);
+  tools.pickPreview = createPickPreview($('viewport-preview'));
   tools.worldControls = createReviewWorldControls({
     post,
+    request,
+    pickPreview: tools.pickPreview,
     select: selectObject,
     selectedId: () => scene.selectedId,
     selectedKind: () => scene.nodeIndex.get(scene.selectedId)?.kind,
     toggle: (action) => {
       if (editing.busy || !player.ready || !player.capabilities.worldCamera) return;
       exitBrush();
-      const pick = action === 'close' && review.active.adapter !== 'cocos';
-      if (pick) editing.transformTool = 'hand';
-      changeMode(true, pick);
+      editing.transformTool = 'hand';
+      changeMode(true, true);
       post('worldCamera', { action });
     },
   });
@@ -246,18 +262,51 @@ function wire() {
       target?.closest?.('textarea, input:not([type=checkbox],[type=range],[type=color])')
     )
       return;
-    if (!undo && target?.closest?.('input,select')) return;
+    if (!undo && target?.id !== 'timeline-seek' && target?.closest?.('input,select')) return;
     if (shortcut(undo ? 'Undo' : event.code) || (undo && player.ready)) {
       event.preventDefault();
       event.stopPropagation();
     }
   });
+  const beforeMove = () => {
+    if (tools.brush?.hasInk || $('note-text').value.trim()) annotate();
+  };
+  const proposals = createHistoryEdits({
+    toast,
+    record: (kind, data) => {
+      review.browseId = review.active.id;
+      review.filter = 'review';
+      tools.timeline.mark();
+      addRecord(kind, data);
+      renderSessions();
+      renderJournal();
+      saveNow();
+    },
+  });
   tools.timeline = createTimeline({
+    inspectFrame: preview.inspectFrame,
+    onReset: proposals.reset,
     post,
     request,
     replay: preview.replay,
+    createInspector: (view) =>
+      createFrameInspector({
+        inspectFrame: preview.inspectFrame,
+        hierarchy,
+        toast,
+        freeze: () => tools.timeline.freeze(),
+        chooseHand: () => chooseTool('hand'),
+        recordEdit: annotations.historyEdit,
+        view,
+        propose: proposals.open,
+        sync: syncControls,
+        beforeMove,
+        save: (node) => annotations.recordState(node),
+      }),
     matchViewport: preview.matchViewport,
     onRestore(frame) {
+      editing.undoStack.length = 0;
+      tools.workbench.restoreEdits(frame);
       scene.multiSelect = false;
       editing.transformTool = 'hand';
       applySelection([]);
@@ -279,16 +328,14 @@ function wire() {
     },
     toast,
     pause() {
-      if (player.capabilities.worldCamera) changeMode(true, false);
-      else chooseTool('hand');
+      editing.transformTool = 'hand';
+      changeMode(true, true);
     },
     closeBrush: exitBrush,
     sync: syncControls,
     busy: () => !player.ready || editing.busy,
     canRestore: () => !editing.dirtyInputs,
-    beforeMove: () => {
-      if (tools.brush?.hasInk || $('note-text').value.trim()) annotate();
-    },
+    beforeMove,
   });
   tools.brush = reviewBrush.create({
     enter: () => (tools.timeline.active ? tools.timeline.freeze() : changeMode(true, false)),
@@ -308,18 +355,20 @@ function wire() {
   $('pause-button').addEventListener('click', () => {
     const pause = !player.paused;
     const camera = pause && player.capabilities.worldCamera;
-    if (pause && !camera) chooseTool('hand');
-    else changeMode(pause, false, camera);
+    if (pause) editing.transformTool = 'hand';
+    changeMode(pause, pause, camera);
   });
-  $('pick-button').addEventListener('click', () => {
-    if (!player.picking) chooseTool('hand');
-    else {
-      if (editing.transformTool === 'hand') editing.transformTool = 'move';
-      changeMode(true, false);
-    }
+  $('refresh-tree').addEventListener('click', () => {
+    if (tools.timeline.active) return tools.timeline.inspection.refresh();
+    post('tree');
   });
-  $('refresh-tree').addEventListener('click', () => post('tree'));
   function toggleMulti(event) {
+    if (tools.timeline.active) {
+      tools.timeline.freeze();
+      exitBrush();
+      tools.timeline.inspection.toggleMulti();
+      return;
+    }
     scene.multiSelect = !scene.multiSelect;
     // Tree selection is also useful while playing. The viewport toggle always
     // enters inspection so touch users can add/remove objects immediately.
@@ -333,6 +382,7 @@ function wire() {
   $('pick-multiple').addEventListener('click', toggleMulti);
   $('tree-search').addEventListener('input', renderTree);
   $('clear-selection').addEventListener('click', () => {
+    if (tools.timeline.active) return tools.timeline.inspection.clear();
     applySelection([]);
   });
   $('attach-object').addEventListener('change', syncControls);

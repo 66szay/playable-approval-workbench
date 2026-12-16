@@ -19,7 +19,7 @@ function customDriver(api) {
   };
 }
 
-export function createRewind({ clock, send, driverForGame = rvRewind, replay }) {
+export function createRewind({ clock, send, driverForGame = rvRewind, replay, stateMode = false }) {
   const saved = new Map();
   let driver,
     generation = replay?.generation || 0;
@@ -48,7 +48,7 @@ export function createRewind({ clock, send, driverForGame = rvRewind, replay }) 
       info.canRestore = true;
       saved.set(info.serial, { state, time, metrics: info.metrics, viewport: info.viewport });
       // Secondary bound for cases where no further messages reach the host.
-      while (saved.size > 1604) discard(saved.keys().next().value);
+      while (saved.size > (stateMode ? 4100 : 1604)) discard(saved.keys().next().value);
     } catch {
       // An unsupported checkpoint should still produce a normal video sample.
     }
@@ -57,8 +57,8 @@ export function createRewind({ clock, send, driverForGame = rvRewind, replay }) 
     if (replay?.playing) return;
     if (!driver && !replay) return;
     releaseBefore(Infinity);
-    replay?.release(Infinity);
-    send('rewindInvalidated', { generation: ++generation });
+    if (!stateMode) replay?.release(Infinity);
+    send('rewindInvalidated', { generation: ++generation, keepTrace: stateMode });
   }
   function restore({ serial }, closeCamera) {
     const sample = saved.get(serial);
@@ -85,7 +85,39 @@ export function createRewind({ clock, send, driverForGame = rvRewind, replay }) 
     driver.truncate?.(sample.state);
     return { metrics: sample.metrics, serial, generation: ++generation };
   }
+  let backup;
+  function preview(serial) {
+    const sample = saved.get(serial);
+    if (
+      !clock.paused ||
+      !sample ||
+      sample.viewport.width !== innerWidth ||
+      sample.viewport.height !== innerHeight
+    )
+      return false;
+    if (!backup) {
+      const state = driver.capture();
+      if (state == null) return false;
+      backup = { state, time: clock.checkpoint() };
+    }
+    try {
+      driver.restore(sample.state);
+      return true;
+    } catch {
+      leave();
+      return false;
+    }
+  }
+  function leave() {
+    if (!backup) return;
+    driver.restore(backup.state);
+    clock.restore(backup.time);
+    driver.release?.(backup.state);
+    backup = null;
+  }
   return {
+    preview,
+    leave,
     capture,
     restore,
     releaseBefore,

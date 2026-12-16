@@ -22,6 +22,23 @@ const vendor = [
       '/* ' + file + '\n' + read('vendor/' + dir + '/LICENSE') + '*/\n' + read('vendor/' + dir + '/' + file),
   )
   .join('\n;\n');
+// Both vendor versions use the same namespace. Give them private scopes, keep
+// the license in the HTML and initialize only the version a preview requires.
+const spine =
+  '/*\n' +
+  read('vendor/spine/LICENSE-4.2') +
+  '\n*/\n' +
+  'window.reviewSpine = Object.freeze({' +
+  ['3.8', '4.2']
+    .map(
+      (version) =>
+        JSON.stringify(version) +
+        ': function(){\n' +
+        read('vendor/spine/spine-webgl-' + version + '.js').replace(/\/\/# sourceMappingURL=.*/g, '') +
+        '\nreturn spine;\n}',
+    )
+    .join(',\n') +
+  '});';
 
 function bundle(entry) {
   // Exported playables serialize a small set of functions with toString().
@@ -46,7 +63,7 @@ function render(edition) {
   const styles = [
     'ui/theme',
     'ui/base',
-    ...(full ? ['editor/gizmo'] : []),
+    ...(full ? ['editor/gizmo', 'editor/pick-preview'] : []),
     'workspace/panels',
     'files/drop',
     'ui/viewport',
@@ -55,18 +72,24 @@ function render(edition) {
     ...(!full ? ['ui/lite'] : []),
     'packages/panel',
     'approval/dialog',
+    'approval/history-edits',
     'models/viewer',
     'timeline/panel',
+    'storage/exports',
+    'knowledge/panel',
   ]
     .map((file) => read('src/' + file + '.css'))
     .join('\n');
   const runtimeBase64 = Buffer.from(bundle('runtime/' + edition)).toString('base64');
   const config =
+    'window.reviewProjectRunner=' +
+    JSON.stringify(read('scripts/kbtools/project_runner.py')).replace(/</g, '\\u003c') +
+    ';\n' +
     'window.reviewPackage = ' +
     JSON.stringify({ edition, release, runtimeBase64 }).replace(/</g, '\\u003c') +
     ';';
   const host = bundle('host/' + edition).replace('{{PRACTICE_HTML}}', practice);
-  const script = ['/*\n' + read('LICENSE') + '*/', vendor, config, host].join('\n;\n');
+  const script = ['/*\n' + read('LICENSE') + '*/', vendor, spine, config, host].join('\n;\n');
   return inject(template('ui/' + edition), {
     '{{APPROVAL_DEMO}}': Buffer.from(read('examples/approval-demo.html')).toString('base64'),
     ...(full

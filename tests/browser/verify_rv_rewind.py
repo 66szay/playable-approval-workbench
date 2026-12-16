@@ -132,6 +132,13 @@ def record_route(page, game):
     assert bag['state']['locked'] and math.dist(camp['state']['player'], bag['state']['player']) > .7
     dispense(page)
     parts = remember(page)
+    # Use the visible historical board to locate the controls. The live
+    # board will have closed by the time the reviewer selects the objects.
+    box = page.locator('#game-frame').bounding_box()
+    parts['controls'] = []
+    for path in ('Board/Dispense', 'Board/Close'):
+        x, y = point(page, path)
+        parts['controls'].append([(x - box['x']) / box['width'], (y - box['y']) / box['height']])
     assert parts['state']['energy'] == 49 and len(parts['state']['pool']) == 9
     merge(page, 11, 13)
     page.mouse.click(*point(page, 'Board/Close'))
@@ -154,10 +161,23 @@ def restore(page, target, out=None):
     expect(image).to_be_visible()
     expect(image).to_have_attribute('data-serial', str(target['serial']))
     expect(page.locator('#status-dot')).to_have_attribute('data-state', 'paused')
-    assert state(page) == before, 'Viewing the recording changed the live game'
-    image.evaluate('img => img.decode()')
+    expect(image).to_have_attribute('data-ready','true',timeout=15000)
+    expect(page.locator('#timeline-screen')).to_have_attribute('data-method','native')
+    assert state(page) == target['state']
     recorded = image.screenshot()
+    if 'controls' in target:
+        box = image.bounding_box()
+        for (u, v), expected_id in zip(target['controls'], ['camp-dispense', 'camp-close']):
+            page.mouse.click(box['x'] + u * box['width'], box['y'] + v * box['height'])
+            expect(page.locator('.history-box')).to_have_attribute('data-node-id', expected_id)
+            assert state(page) == target['state'] and not before['board']
+            expect(page.locator('#replay-candidate')).to_have_count(0)
     shot(page, out, '01-recorded')
+    page.locator('#timeline-live').click()
+    live_frame(page).wait_for_function('() => rv.flow.screen === '+json.dumps(before['screen']), polling=20)
+    assert state(page)==before
+    seek.evaluate("(el,ms)=>{el.value=ms;el.dispatchEvent(new Event('input'))}",target['ms'])
+    expect(image).to_have_attribute('data-ready','true')
     page.locator('#timeline-restore').click()
     expect(page.locator('body[data-replay]')).to_have_count(0, timeout=30000)
     expect(page.locator('#pause-label')).to_have_text('继续')

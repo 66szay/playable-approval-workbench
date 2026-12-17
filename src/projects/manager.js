@@ -366,6 +366,15 @@ export function mountProjects(host, api) {
     get bound() {
       return !!c.bound;
     },
+    async prepareExit(action) {
+      if (!c.bound) return api.beforeExit ? api.beforeExit(action) : true;
+      let saved = false;
+      await run(async () => {
+        await editing.flush(true);
+        saved = true;
+      }, true);
+      return saved || confirm('工程草稿未能保存。继续' + action + '可能丢失最后一次修改，是否仍要继续？');
+    },
     changed: editing.schedule,
     beforeReload: editing.beforeReload,
     tagSession: editing.tagSession,

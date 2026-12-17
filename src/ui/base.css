@@ -1305,7 +1305,8 @@ body[data-resizing] iframe {
       [data-workspace='materials'],
       [data-workspace='assets'],
       [data-workspace='params'],
-      [data-workspace='packages']
+      [data-workspace='packages'],
+      [data-workspace='codex']
     )
     .workspace {
     grid-template-areas: 'stage' 'first' 'inspector';
@@ -1314,7 +1315,8 @@ body[data-resizing] iframe {
       [data-workspace='materials'],
       [data-workspace='assets'],
       [data-workspace='params'],
-      [data-workspace='packages']
+      [data-workspace='packages'],
+      [data-workspace='codex']
     )
     :is(.hierarchy, [data-split='second']) {
     display: none;

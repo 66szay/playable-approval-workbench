@@ -55,7 +55,8 @@ const timeline = createTimeline({
   sync: syncLabels,
 });
 const review = createLiteReview({
-  changed:()=>workbench.projects?.changed(),
+  onRecord: (row, active) => workbench.recordChanged(row, active),
+  changed: () => workbench.projects?.changed(),
   uid,
   toast,
   request,
@@ -64,6 +65,11 @@ const review = createLiteReview({
 });
 const workbench = createWorkspace({
   reviewFrame: () => timeline.current,
+  loadFile: (file) => importFile(file),
+  jumpTo: (sessionId, row) => {
+    if (sessionId !== session) throw Error('请回到记录批注的原始会话再定位。');
+    timeline.jump(row);
+  },
   request,
   toast,
   reload: (html, name, existing) => open(html, name, existing),
@@ -120,17 +126,26 @@ async function open(html, name, existing) {
   viewport.render();
   iframe = mountFrame(name, doc, 'brush-layer');
 }
-const importFile = createPlayableImporter((bytes, name, kind, existing) => {
-  return open(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), name, existing);
-}, toast,file=>workbench.projects?.intercept(file));
-const drop = mountReviewFileDrop(importFile, toast, data=>workbench.projects.drop(data));
+const importFile = createPlayableImporter(
+  (bytes, name, kind, existing) => {
+    return open(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), name, existing);
+  },
+  toast,
+  (file) => workbench.projects?.intercept(file),
+);
+const drop = mountReviewFileDrop(importFile, toast, (data) => workbench.projects.drop(data));
 bindGameActions(importFile, workbench, closeGame);
-mountProjects(workbench,{
-  toast,cancelImport:importFile.cancel,closeGame,
-  load:(bytes,name,info)=>open(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes),name,info),
-  snapshot:review.snapshot,archived:review.archived,
+mountProjects(workbench, {
+  toast,
+  cancelImport: importFile.cancel,
+  closeGame,
+  load: (bytes, name, info) =>
+    open(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), name, info),
+  beforeExit: (action) => review.beforeLoad(false, action),
+  snapshot: review.snapshot,
+  archived: review.archived,
 });
-$('note-text').addEventListener('input',()=>workbench.projects?.changed());
+$('note-text').addEventListener('input', () => workbench.projects?.changed());
 function receive(event) {
   const m = bridge.receive(event);
   if (!m) return;

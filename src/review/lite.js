@@ -2,7 +2,7 @@ import { exportJSON } from '../storage/exports.js';
 import { reviewBrush } from './brush.js';
 import { recordedCapture, recordedNote } from '../timeline/history.js';
 // Keep only author-created annotations for the current file, in memory.
-export const createLiteReview = ({ uid, toast, request, pause, timeline, changed }) => {
+export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecord, changed }) => {
   const $ = (id) => document.getElementById(id);
   const note = $('note-text'),
     download = $('export-button'),
@@ -52,7 +52,7 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, changed
   }
   async function attach(row, session, recorded) {
     if (recorded?.stateOnly && !recorded.picture) {
-      row.screenshotOmitted='state-only';
+      row.screenshotOmitted = 'state-only';
       return;
     }
     const p = recorded ? await recordedCapture(recorded) : await request('capture');
@@ -93,10 +93,15 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, changed
       ...(drawing ? { drawing } : {}),
     };
     active.records.push(row);
+    const session = active;
+    onRecord?.(row, session);
     changed?.();
     const shot = attach(row, active, recorded)
       .catch(() => {})
-      .finally(() => captures.delete(shot));
+      .finally(() => {
+        captures.delete(shot);
+        if (row.screenshot && active === session) onRecord?.(row, session);
+      });
     captures.add(shot);
     note.value = '';
     brush.clear();
@@ -173,13 +178,13 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, changed
   return {
     annotate,
     async snapshot(flush) {
-      if(flush) annotate(true);
-      const entry=active;
-      await Promise.allSettled([fingerprint,...captures]);
-      return entry?structuredClone({...entry,draft:note.value}):null;
+      if (flush) annotate(true);
+      const entry = active;
+      await Promise.allSettled([fingerprint, ...captures]);
+      return entry ? structuredClone({ ...entry, draft: note.value }) : null;
     },
-    archived(entry){
-      if(entry&&active?.id===entry.id) exported=entry.records.length;
+    archived(entry) {
+      if (entry && active?.id === entry.id) exported = entry.records.length;
     },
     close,
     beforeLoad(reload, action = '换包') {

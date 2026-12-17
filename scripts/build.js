@@ -71,6 +71,7 @@ function render(edition) {
     'ui/layout',
     ...(!full ? ['ui/lite'] : []),
     'packages/panel',
+    'channels/dialog',
     'approval/dialog',
     'approval/history-edits',
     'models/viewer',
@@ -80,6 +81,8 @@ function render(edition) {
     'projects/shell',
     'projects/pages',
     'projects/toolbar',
+    'collaboration/panel',
+    'collaboration/desktop',
   ]
     .map((file) => read('src/' + file + '.css'))
     .join('\n');

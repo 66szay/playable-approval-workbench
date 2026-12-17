@@ -27,13 +27,7 @@ GAME = b"""<!doctype html><style>
   collect.onclick = () => collect.textContent = String(+collect.textContent + 1);
   const dialog = document.querySelector('dialog');
   document.querySelector('#open').onclick = () => dialog.showModal();
-  // Keep all editable fields visible while testing key guards. Once that
-  // form is closed the fixture enters a locally redrawable gameplay state.
-  // Visible editable controls deliberately only record a trace.
-  document.querySelector('#dismiss').onclick = () => {
-    dialog.close();
-    for(const el of document.querySelectorAll('input,textarea,[contenteditable]')) el.style.display='none';
-  };
+  document.querySelector('#dismiss').onclick = () => dialog.close();
   for (const type of ['keydown', 'keyup']) addEventListener(type, event => {
     if (event.code === 'KeyP') keys.push(type);
   }, true);
@@ -160,8 +154,12 @@ def verify(browser, path):
     check_clicks(4)
     assert game.evaluate('keys') == [], 'P leaked into gameplay'
 
+    # Editable fields above must never be recorded as game state. Hide them
+    # once the input guards have been checked and collect a redrawable interval.
+    game.evaluate("""() => document.querySelectorAll('input,textarea,[contenteditable]').forEach(el=>el.style.display='none')""")
+    start = float(page.locator('#timeline-seek').get_attribute('max'))
     # Keep a wide time window so the replay cannot reach its end during the key checks.
-    page.wait_for_function("Number(document.getElementById('timeline-seek').max) > 1500")
+    page.wait_for_function("t=>Number(document.getElementById('timeline-seek').max)>t+1750",arg=start)
     play = page.locator('#timeline-play')
     screen = page.locator('#timeline-screen')
     image = page.locator('#timeline-image')

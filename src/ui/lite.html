@@ -25,6 +25,7 @@
         <button id="skill-guide-button" type="button" aria-label="使用指南" aria-controls="skill-guide" title="使用指南"></button>
       </div>
     </header>
+    {{include:collaboration/desktop}}
     {{include:ui/palette}}
     {{include:projects/shell}}
     <main>
@@ -84,11 +85,13 @@
             <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="true">游戏参数</button>
             <button type="button" data-work="assets" aria-controls="assets-pane" aria-pressed="false">换皮资产</button>
             <button type="button" data-work="packages" aria-controls="packages-pane" aria-pressed="false">包体与审批</button>
+            {{include:collaboration/tab}}
           </nav>
           <aside class="panel inspector" id="inspector-panel">
             {{include:parameters/panel}}
             {{include:assets/panel}}
             {{include:packages/panel}}
+            {{include:collaboration/panel}}
           </aside>
         </div>
       </section>
@@ -113,6 +116,7 @@
         <p>点画布下方「画笔批注」自动暂停，可单独写字或在画面上标记。圆形和方形从左上角拖到对角，按住 Shift 锁定等比，Ctrl+Z 或 ⌘Z 撤销一笔。</p>
         <p>「导出审阅 JSON」保存本次试玩的批注、笔迹和可用截图，也会收录当前未记录的内容。「导出试玩 HTML」保存调参与换皮结果。切换试玩或关闭页面前请先导出。</p>
       </section>
+      {{include:collaboration/guide}}
       {{include:projects/guide}}
       {{include:timeline/guide}}
       {{include:knowledge/guide}}
@@ -120,6 +124,8 @@
     </dialog>
     {{include:ui/dialogs}}
     {{include:storage/exports}}
+    {{include:collaboration/dialog}}
+    {{include:channels/dialog}}
     <div id="saved-file" hidden role="status"></div>
     {{include:knowledge/panel}}
     <!-- WORKBENCH_KNOWLEDGE -->

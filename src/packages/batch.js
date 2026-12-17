@@ -2,7 +2,7 @@ import { readManifest } from '../approval/review.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-function valuesOf(html) {
+export function valuesOf(html) {
   const match = html.match(/<script id="review-params-values" type="application\/json">([^<]*)<\/script>/);
   return match ? JSON.parse(match[1]) : {};
 }
@@ -37,6 +37,7 @@ export async function prepareBatch({
   writeParams,
   probe,
   status,
+  validateFields,
 }) {
   const paths = Object.keys(values);
   const forbidden = new Set(['__proto__', 'prototype', 'constructor']);
@@ -51,6 +52,7 @@ export async function prepareBatch({
       const other = item !== base;
       const schema = readManifest(item.html);
       if (other && schema) checkStructure(schema.parameters, values, expected);
+      if (schema) validateFields?.(schema.parameters, values);
       const html = other ? writeParams(item.html, values) : item.html;
       if (other && paths.length) {
         const written = valuesOf(html);
@@ -60,6 +62,7 @@ export async function prepareBatch({
         status('正在检查启动参数 · ' + item.name);
         const report = await probe(html, paths);
         checkStructure(report.descriptors, values, expected);
+        validateFields?.(report.descriptors, values);
         for (const key of paths) {
           if (!same(values[key], report.values[key])) throw Error('重开后参数不一致 · ' + key);
         }

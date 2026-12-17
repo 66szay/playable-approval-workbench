@@ -1,0 +1,735 @@
+body.lite .work-tabs {
+  grid-template-columns: 1fr 1fr 1.16fr 0.8fr;
+  gap: 2px;
+  margin-inline: 6px;
+}
+body.lite .work-tabs [data-work] {
+  padding-inline: 1px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+body.lite .work-tabs .ui-icon {
+  display: none;
+}
+@media (max-width: 860px) {
+  body.lite[data-workspace='codex'] .inspector {
+    flex: none;
+    min-height: 500px;
+    height: min(72svh, 720px);
+  }
+  body:not(.lite)[data-workspace='codex'] .inspector {
+    min-height: 500px;
+  }
+}
+@media (min-width: 861px) and (max-height: 790px) {
+  #co-stream .co-symbol {
+    display: none;
+  }
+}
+#co-tab {
+  color: var(--accent);
+  position: relative;
+}
+#co-unread {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  position: absolute;
+  right: 2px;
+  top: 3px;
+}
+@media (min-width: 861px) {
+  body:not(.lite)[data-workspace='codex'] .workspace {
+    grid-template-columns: var(--tree-width, 210px) var(--grip) minmax(0, 1fr) var(--grip) var(
+        --codex-width,
+        385px
+      );
+  }
+}
+@media (min-width: 1200px) and (max-width: 1640px) {
+  .masthead {
+    gap: 8px;
+  }
+  .work-tabs button {
+    padding-inline: 6px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .header-actions button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 1450px) {
+  .header-actions :is(.export-current, .file-types) {
+    display: none;
+  }
+}
+@media (max-width: 1090px) {
+  body:not(.lite) .work-tabs .ui-icon {
+    display: none;
+  }
+}
+@media (max-width: 893px) {
+  body:not(.lite) .work-tabs button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 786px) {
+  body:not(.lite) .work-tabs {
+    grid-template-columns: 1fr 1.2fr 1fr 1fr 1.2fr 1fr;
+  }
+  body:not(.lite) .work-tabs button {
+    padding-inline: 0;
+    gap: 1px;
+  }
+}
+@media (max-width: 490px) {
+  body:not(.lite) .work-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+body[data-workspace='codex'] .inspector {
+  padding: 0;
+  overflow: hidden;
+}
+#codex-pane,
+#co-dialog {
+  color: var(--text);
+  font:
+    13px/1.6 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  text-align: left;
+  letter-spacing: normal;
+}
+#codex-pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  container-type: inline-size;
+  background: var(--surface);
+}
+#co-online,
+#codex-pane .co-view {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+#codex-pane [hidden],
+#codex-pane[hidden],
+#co-dialog [hidden] {
+  display: none !important;
+}
+#codex-pane :is(button, select, input, textarea),
+#co-dialog :is(button, select, input, textarea) {
+  font-family: inherit;
+  font-size: 12px;
+  min-height: 28px;
+}
+:is(#codex-pane, #co-dialog) :is(p, h2, h3, pre, ul) {
+  margin: 0;
+}
+:is(#codex-pane, #co-dialog) :is(h2, h3, strong) {
+  font-weight: 600;
+  color: var(--text);
+}
+:is(#codex-pane, #co-dialog) button {
+  padding: 5px 10px;
+  line-height: 1.45;
+  white-space: normal;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+:is(#codex-pane, #co-dialog) :is(button, input, textarea, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+:is(#codex-pane, #co-dialog) button:is(.co-plain, .co-link) {
+  padding: 3px 6px;
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+}
+:is(#codex-pane, #co-dialog) button.co-link {
+  color: var(--accent);
+}
+:is(#codex-pane, #co-dialog) button:is(.co-plain, .co-link):hover {
+  background: var(--raised);
+  color: var(--text);
+}
+:is(#codex-pane, #co-dialog) :is(pre, code) {
+  font:
+    12px/1.6 Consolas,
+    'Microsoft YaHei',
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:is(#codex-pane, #co-dialog) pre {
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  max-height: 310px;
+  overflow: auto;
+}
+:is(#codex-pane, #co-dialog) :is(p, small, span, strong, div, label, summary) {
+  overflow-wrap: anywhere;
+}
+.co-scroll,
+#co-offline {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  overscroll-behavior: contain;
+}
+.co-row,
+.co-actions,
+.co-headline {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.co-actions {
+  flex-wrap: wrap;
+}
+.co-head {
+  padding: 10px 13px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.co-headline strong {
+  font-size: 15px;
+  white-space: nowrap;
+}
+.co-headline button svg,
+.co-intro svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  display: block;
+}
+.co-headline .co-status {
+  font-size: 11px;
+  color: var(--muted);
+  margin-right: auto;
+}
+.co-status:before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+  margin-right: 5px;
+}
+.co-status[data-ok='true'] {
+  color: var(--success);
+}
+#co-project {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+#co-root,
+#codex-pane .co-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  color: var(--muted);
+}
+#codex-pane #co-root {
+  padding-left: 0;
+  text-align: left;
+  color: var(--text);
+  white-space: nowrap;
+  flex: 0 1 auto;
+}
+#co-mode {
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  padding: 0 5px;
+  border-radius: 5px;
+}
+#co-sync {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.co-notice,
+#co-dialog-error {
+  font-size: 12px;
+  color: var(--warning);
+  padding: 7px 14px;
+  background: var(--field);
+  max-height: 72px;
+  overflow: auto;
+}
+.co-tabs {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line-muted);
+}
+#codex-pane .co-tabs button {
+  position: relative;
+  color: var(--muted);
+  border: 0;
+  padding: 8px 4px;
+  border-radius: 0;
+  background: transparent;
+}
+#codex-pane .co-tabs button[aria-pressed='true'] {
+  color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+  font-weight: 600;
+}
+.co-tabs span:not(:empty) {
+  font-size: 11px;
+  background: var(--raised);
+  margin-left: 3px;
+  padding: 0 5px;
+  border-radius: 5px;
+}
+.co-sub {
+  padding: 10px 12px 4px;
+  flex-wrap: wrap;
+}
+.co-sub strong {
+  margin-right: auto;
+}
+.co-intro {
+  padding: 19px 16px;
+  display: grid;
+  gap: 13px;
+  justify-items: start;
+}
+.co-intro h3 {
+  font-size: 16px;
+}
+.co-intro :is(p, code) {
+  color: var(--muted);
+  line-height: 1.75;
+}
+.co-intro svg,
+.co-symbol {
+  color: var(--accent);
+  width: 32px;
+  height: 32px;
+}
+.co-symbol {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font:
+    600 17px Consolas,
+    monospace;
+}
+.co-prompts {
+  width: 100%;
+  display: grid;
+  gap: 7px;
+}
+#codex-pane .co-prompts button {
+  display: flex;
+  text-align: left;
+  justify-content: space-between;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  background: var(--field);
+}
+#codex-pane .co-prompts button:hover {
+  border-color: var(--accent);
+}
+.co-prompts span {
+  color: var(--accent);
+}
+#co-stream,
+#co-records,
+#co-task-list {
+  flex: 1;
+}
+#co-stream {
+  padding: 12px 13px;
+}
+#co-stream .co-intro {
+  padding: 5px 2px;
+  gap: 11px;
+}
+#co-input {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 8px 11px 11px;
+  background: var(--field);
+  padding: 9px;
+  box-shadow: 0 3px 12px var(--shadow);
+}
+#co-input:focus-within {
+  border-color: var(--accent);
+}
+#codex-pane #co-text {
+  display: block;
+  color: var(--text);
+  background: transparent;
+  outline: none;
+  border: 0;
+  resize: vertical;
+  min-height: 42px;
+  height: 61px;
+  max-height: 170px;
+  box-shadow: none;
+  width: 100%;
+  font-size: 13px;
+  padding: 3px 4px;
+  line-height: 1.55;
+}
+#co-input .co-row {
+  gap: 4px;
+  margin-top: 4px;
+}
+#co-input .co-row button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+#co-model {
+  font-size: 11px;
+  margin-right: auto;
+  background: transparent;
+  border-color: transparent;
+  padding: 2px;
+  min-width: 0;
+  max-width: 145px;
+  flex-shrink: 1;
+}
+#co-model option {
+  background: var(--surface);
+  color: var(--text);
+}
+#co-refs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-height: 70px;
+  overflow: auto;
+}
+#co-refs button {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 0;
+  color: var(--accent);
+  font-size: 11px;
+  min-height: 22px;
+  padding: 2px 6px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#co-progress {
+  color: var(--accent);
+  font-size: 12px;
+  margin: 12px 0 4px;
+}
+#co-attention {
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+  color: var(--warning);
+  padding: 8px 11px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.co-msg {
+  margin: 0 0 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.co-msg[data-type='user'] {
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  padding: 9px 12px;
+  max-width: 93%;
+  width: fit-content;
+  margin-left: auto;
+  border-radius: 12px 12px 2px 12px;
+}
+.co-msg[data-type='assistant'] {
+  line-height: 1.76;
+  padding: 1px 3px;
+}
+.co-msg[data-type='assistant']:before {
+  content: 'Codex';
+  display: block;
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.co-msg[data-type='assistant'] code {
+  color: var(--accent);
+  background: var(--field);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.co-msg[data-type='assistant'] > strong {
+  display: block;
+  margin: 6px 0;
+}
+.co-msg .co-table {
+  margin-block: 7px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  scrollbar-width: thin;
+}
+.co-msg .co-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.co-msg .co-table :is(th, td) {
+  padding: 7px 9px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 78px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.co-msg .co-table th {
+  font-weight: 600;
+  background: var(--raised);
+  color: var(--accent);
+}
+.co-msg .co-table td {
+  border-top: 1px solid var(--line-muted);
+}
+.co-msg .co-gap {
+  height: 7px;
+}
+.co-msg[data-type='notice'] {
+  color: var(--warning);
+  font-size: 12px;
+}
+.co-msg details {
+  border-left: 2px solid var(--line);
+  padding: 4px 9px;
+  background: var(--field);
+  color: var(--muted);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.co-msg summary,
+#co-dialog summary {
+  cursor: pointer;
+}
+#co-records,
+#co-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 9px 12px 15px;
+}
+.co-card {
+  display: grid;
+  gap: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  padding: 11px;
+}
+.co-card p,
+.co-muted,
+.co-card small,
+.co-msg small,
+#co-dialog small {
+  color: var(--muted);
+  font-size: 12px;
+  display: block;
+}
+.co-card .co-row,
+.co-row.co-wrap {
+  flex-wrap: wrap;
+}
+.co-card .co-row strong {
+  margin-right: auto;
+}
+.co-card .co-row span,
+.co-state {
+  font-size: 11px;
+  color: var(--accent);
+}
+.co-card[data-tone='warn'] .co-row strong,
+.co-warn {
+  color: var(--warning);
+}
+.co-card[data-tone='ok'] .co-row strong,
+.co-ok {
+  color: var(--success);
+}
+.co-card .co-actions {
+  gap: 5px;
+}
+#co-dialog {
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 0;
+  box-shadow: 0 24px 80px #0006;
+  max-width: calc(100vw - 30px);
+  width: 640px;
+  max-height: min(88svh, 890px);
+  overflow: hidden;
+}
+#co-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#co-dialog::backdrop {
+  background: #060b16a1;
+}
+#co-dialog .co-headline {
+  padding: 13px 20px;
+  border-bottom: 1px solid var(--line);
+}
+#co-dialog-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+#co-dialog #co-close {
+  font-size: 20px;
+  padding: 0 7px;
+  line-height: 1.2;
+}
+#co-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 17px 20px 22px;
+  user-select: text;
+}
+#co-dialog-body > * {
+  flex-shrink: 0;
+}
+#co-dialog-body h3 {
+  font-size: 14px;
+}
+#co-dialog-body :is(input:not([type='checkbox']), select, textarea) {
+  min-width: 0;
+  width: 100%;
+  background: var(--field);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+}
+#co-dialog-body label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#co-dialog-body label:has(input:not([type='checkbox'])) {
+  display: grid;
+  gap: 3px;
+}
+#co-dialog-body input[type='checkbox'] {
+  min-height: 0;
+  accent-color: var(--solid);
+  flex-shrink: 0;
+}
+#co-dialog-body .co-card {
+  background: var(--bg);
+}
+#co-dialog-body .co-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  gap: 7px;
+}
+#co-dialog-actions {
+  padding: 13px 20px;
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+  gap: 9px;
+}
+#co-dialog-actions:empty {
+  display: none;
+}
+#co-dialog img {
+  max-width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  background: var(--canvas);
+  border-radius: 8px;
+}
+#co-dialog .co-fields {
+  display: grid;
+  gap: 8px;
+}
+#co-dialog details > .co-card {
+  margin: 8px 0;
+}
+#co-dialog .co-value {
+  color: var(--accent);
+  white-space: pre-wrap;
+  font:
+    12px/1.6 Consolas,
+    monospace;
+}
+@container (max-width:300px) {
+  #co-model {
+    max-width: 76px;
+  }
+  #co-input:has(#co-stop:not([hidden])) #co-model {
+    display: none;
+  }
+  #co-send {
+    margin-left: auto;
+  }
+  .co-headline {
+    gap: 2px;
+  }
+  #co-tab {
+    padding: 2px;
+  }
+  .co-head {
+    padding: 6px;
+  }
+  #codex-pane .co-tabs button {
+    font-size: 11px;
+    padding-inline: 2px;
+  }
+  .co-tabs {
+    padding: 0 4px;
+  }
+}
+@media (max-height: 730px) {
+  #codex-pane #co-text {
+    height: 46px;
+  }
+  #co-input {
+    padding: 6px;
+  }
+  #co-stream .co-intro {
+    gap: 8px;
+  }
+}

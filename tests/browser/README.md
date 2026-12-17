@@ -59,3 +59,7 @@ python tests/browser/verify_model_preview.py distribution/playable-workbench.htm
 ```
 
 `--rv` 增加 Cocos 视口选择、编辑器相机、真实场景尺寸、自动重演、状态回放与无重演拖动六组，`--cake` 增加蛋糕订单的 Cocos 盘面与进度恢复，`--sand` 增加沙桶、输送机及沙画区域的预览与导出检查。`--rv-html` 增加纯 HTML 3D 相机及实际状态回溯两组。后者通过鼠标走位、开包、取件和合成，恢复几个历史帧后核对游戏数据、点选、多选、镜头和新分支结果。`--brick` 使用小炮拼积木房车关原件，在暂停和回溯后从模型像素直接选取实例，比较游戏时钟、镜头变化、前后选区和新分支。五个参数可以分别使用。
+
+## 渠道出包回归
+
+运行 `python -B tests/browser/verify_channel_packing.py --out evidence/channel-qa` 和 `python -B tests/browser/verify_channel_builds.py`，或运行完整浏览器回归。两组测试均使用离线 Chrome 和拦截接口，临时生成预设、凭证占位值与响应文件，无需访问真实队列。前者用可写工作目录下的临时文件夹验证设置记忆、字节与恢复行为。后者检查独立 Cocos 和 Luna 输入。系统目录选择器、线上鉴权、打包转换及广告容器验收另测。

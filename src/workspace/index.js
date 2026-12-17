@@ -1,3 +1,5 @@
+import '../packages/worker.js';
+import { mountCollaboration } from '../collaboration/panel.js';
 import { mountExports, exportFile } from '../storage/exports.js';
 import { mountLibrary } from '../knowledge/panel.js';
 import { $, title } from '../ui/dom.js';
@@ -17,21 +19,27 @@ export function createWorkspace({
   beforeExport,
   createMaterialPanel,
   reviewFrame,
+  selection,
+  loadFile,
+  jumpTo,
 }) {
   const lite = !createMaterialPanel;
   const panes = lite
     ? ['params', 'assets', 'packages']
     : ['review', 'materials', 'params', 'assets', 'packages'];
+  panes.push('codex');
+  let collaboration;
+  const onEdit = () => collaboration?.changed();
   let state = null,
     savedHtml = null,
     pane = panes[0];
   const current = () => state;
   mountExports();
-  mountLibrary(current);
+  const library = mountLibrary(current);
   let projects;
-  const commands = createQueue(current, toast,()=>projects?.changed());
+  const commands = createQueue(current, toast, () => projects?.changed());
   const { queue, action } = commands;
-  const common = { current, request, chooseNode, setPane, ...commands };
+  const common = { current, request, chooseNode, setPane, onEdit, ...commands };
   const materials = createMaterialPanel?.({ ...common, visible: () => pane === 'materials' });
   const assets = createAssetPanel({
     ...common,
@@ -42,14 +50,22 @@ export function createWorkspace({
     lite,
   });
   const parameters = createReviewParamPanel({
+    onEdit,
     current,
     visible: () => pane === 'params',
     request,
     queue,
     restart,
   });
-  const packages = createPackages({ profiles: parameters.profiles, exportSource, reviewFrame,
-    inProject:()=>!!projects?.active, exported:rows=>projects?.exported(rows) });
+  const packages = createPackages({
+    profiles: parameters.profiles,
+    exportSource,
+    reviewFrame,
+    onReport: (data) => collaboration?.report(data),
+    changed: onEdit,
+    inProject: () => !!projects?.active,
+    exported: (rows) => projects?.exported(rows),
+  });
   // Compatibility with local scripts. The panels themselves use explicit dependencies.
   window.reviewParamProfiles = parameters.profiles;
   window.exportPlayableSource = exportSource;
@@ -70,6 +86,8 @@ export function createWorkspace({
     if (p === 'params') parameters.schedule();
     if (p === 'assets') assets.refresh();
     if (p === 'packages') packages.refresh();
+    if (p === 'codex') collaboration?.show();
+    document.dispatchEvent(new Event('workbench-pane'));
   }
   document.querySelectorAll('[data-work]').forEach((b) => (b.onclick = () => setPane(b.dataset.work)));
   setPane(panes[0]);
@@ -78,20 +96,20 @@ export function createWorkspace({
     if (s.workspace.pending()) throw Error('请先在换皮资产页应用待预览的修改');
     return renderedGame(s);
   }
-  function exportSource(callback) {
+  function exportSource(callback, { readParams = true } = {}) {
     if (!state) return toast('请先导入试玩');
     return queue(async (s) => {
       const html = exportHtml(s);
-      const { value: params } = await request('params', { action: 'list' });
+      const params = readParams ? (await request('params', { action: 'list' })).value : null;
       if (state === s)
         return callback({ html, originalHTML: s.originalHTML, name: s.name, workspace: s.workspace, params });
     });
   }
   action('export-game', async (s) => {
     const html = exportHtml(s);
-    const name=await exportFile('package', title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
+    const name = await exportFile('package', title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
     if (state === s) {
-      projects?.exported([{name,html}]);
+      projects?.exported([{ name, html }]);
       savedHtml = html;
     }
   });
@@ -107,26 +125,49 @@ export function createWorkspace({
     for (const id of [...sourceInputs, 'asset-bind', 'asset-zip', 'asset-import']) $(id).disabled = true;
   }
   disableSource();
-  return {
-    current,
-    attachProjects(manager) { projects=manager; },
-    resetProfiles:packages.resetProfiles,
-    get multiple() { return packages.multiple; },
-    get packageBusy() { return packages.busy; },
-    async snapshot() {
-      const s=current();
-      if(!s) throw Error('请先打开试玩');
-      await s.sequence.tail;
-      if(current()?.sequence!==s.sequence||packages.busy) throw Error('请等待包体操作完成后重试');
-      const live=current(),html=exportHtml(live);
-      const batch=packages.snapshots(html);
-      const originalHTML=batch[0]?.originalHTML??live.originalHTML;
-      const name=live.name,path=live.sourcePath||name;
-      return {name,path,originalHTML,html,changed:html!==originalHTML,
-        batch:batch.length?batch:[{name,path,originalHTML,html}],total:batch.length||1,sequence:live.sequence};
+  const api = {
+    recordChanged(row, session) {
+      collaboration?.record(row, session);
     },
-    saved(html) { savedHtml=html; },
-    get projects() { return projects; },
+    current,
+    attachProjects(manager) {
+      projects = manager;
+    },
+    resetProfiles: packages.resetProfiles,
+    get multiple() {
+      return packages.multiple;
+    },
+    get packageBusy() {
+      return packages.busy;
+    },
+    async snapshot() {
+      const s = current();
+      if (!s) throw Error('请先打开试玩');
+      await s.sequence.tail;
+      if (current()?.sequence !== s.sequence || packages.busy) throw Error('请等待包体操作完成后重试');
+      const live = current(),
+        html = exportHtml(live);
+      const batch = packages.snapshots(html);
+      const originalHTML = batch[0]?.originalHTML ?? live.originalHTML;
+      const name = live.name,
+        path = live.sourcePath || name;
+      return {
+        name,
+        path,
+        originalHTML,
+        html,
+        changed: html !== originalHTML,
+        batch: batch.length ? batch : [{ name, path, originalHTML, html }],
+        total: batch.length || 1,
+        sequence: live.sequence,
+      };
+    },
+    saved(html) {
+      savedHtml = html;
+    },
+    get projects() {
+      return projects;
+    },
     restart() {
       return queue((s) => {
         beforeExport?.('重玩');
@@ -155,6 +196,7 @@ export function createWorkspace({
     },
     close() {
       state = savedHtml = null;
+      collaboration?.clear();
       packages.close();
       parameters.reset(false);
       disableSource();
@@ -166,6 +208,7 @@ export function createWorkspace({
       if (record.kind === 'undo') state.layoutEdits.delete(record.undoOf);
       else if (adapter === 'custom' || (adapter === 'dom' && record.target.layoutSelector))
         state.layoutEdits.set(record.id, { adapter, record });
+      onEdit();
       projects?.changed();
     },
 
@@ -174,12 +217,13 @@ export function createWorkspace({
       // Match existing overrides to the new playable branch.
       for (const [id, edit] of state.layoutEdits)
         if (edit.record.elapsedMs > frame.ms) state.layoutEdits.delete(id);
-      const historical = new Map(frame.params.map(p => [p.path,p.value]));
+      const historical = new Map(frame.params.map((p) => [p.path, p.value]));
       for (const key of Object.keys(state.params)) {
-        if(historical.has(key)) state.params[key]=historical.get(key);
+        if (historical.has(key)) state.params[key] = historical.get(key);
       }
       projects?.changed();
       parameters.schedule();
+      onEdit();
     },
     selectNode(node) {
       materials?.selectNode(node);
@@ -188,7 +232,7 @@ export function createWorkspace({
       if (!existing?.workspace) savedHtml = html;
       state = {
         name,
-        sourcePath:existing?.sourcePath||name,
+        sourcePath: existing?.sourcePath || name,
         workspace: existing?.workspace || reviewAssets.create(html, name, existing?.entry),
         config: existing?.config || null,
         originalHTML: existing?.originalHTML || html,
@@ -201,6 +245,7 @@ export function createWorkspace({
         modelRequest: 0,
       };
       packages.opened(html, name, existing);
+      onEdit();
       parameters.reset(Boolean(existing?.workspace));
       for (const id of sourceInputs) $(id).disabled = false;
       materials?.reset();
@@ -216,6 +261,44 @@ export function createWorkspace({
       materials?.ready();
       assets.ready();
       if (pane === 'params') parameters.schedule();
+      collaboration?.schedule();
     },
   };
+  const capture = {
+    original: packages.original,
+    get busy() {
+      return packages.busy;
+    },
+    async snapshot() {
+      const source = state;
+      if (!source?.ready) throw Error('请等待试玩加载完成');
+      await source.sequence.tail;
+      if (source !== state) throw Error('已切换试玩，请重试');
+      const html = exportHtml(source);
+      const { value: params } = await request('params', { action: 'list' });
+      if (source !== state) throw Error('读取参数时试玩已切换');
+      return {
+        ...packages.capture(html, source.name),
+        params,
+        changes: parameters.profiles.create(params, '协同', true).values,
+      };
+    },
+  };
+  collaboration = mountCollaboration({
+    current,
+    request,
+    reviewFrame,
+    selection,
+    capture,
+    setPane,
+    confirmLeave: async (action) =>
+      (await (projects?.prepareExit(action) ?? true)) && api.confirmLeave(action),
+    toast,
+    library,
+    jumpTo,
+    load(file) {
+      if (api.confirmLeave('载入候选')) return loadFile(file);
+    },
+  });
+  return api;
 }

@@ -151,7 +151,7 @@ def verify(page, directory):
         frame = load(f'custom-{native}.html', CUSTOM.replace('NATIVE', str(native).lower()))
         select('蓝色杯子')
         edit(37, 1.4)
-        page.locator('[data-tool=move]').click()
+        page.locator('button[data-tool=move]').click()
         drag_axis(page, 'move', 'x', 12, 0)
         expect(page.locator('#apply-transform')).to_be_enabled()
         assert frame.evaluate("node.position[0]") > 40

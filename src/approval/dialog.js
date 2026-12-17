@@ -2,7 +2,7 @@ import { makeReport, prepareReview, proposalReport } from './review.js';
 import { describeProposal, pendingHistory } from './history-proposals.js';
 import { recordedCapture, timecode } from '../timeline/history.js';
 
-export function createApprovalDialog($, downloadJSON, reviewFrame) {
+export function createApprovalDialog($, downloadJSON, reviewFrame, onReport) {
   const dialog = $('approval');
   const status = $('review-status');
   const owner = dialog.ownerDocument;
@@ -41,6 +41,7 @@ export function createApprovalDialog($, downloadJSON, reviewFrame) {
       if (reference && $('include-replay').checked) report.preview_reference = reference;
       const name = action === 'proposals' ? 'proposals' : action === 'approve' ? 'approval' : 'changes';
       await downloadJSON('workbench.' + name + '.json', report);
+      onReport?.(report);
       dialog.close(action);
     } catch (error) {
       status.textContent = error.message;

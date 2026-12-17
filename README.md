@@ -2,6 +2,18 @@
 
 日常审阅只需要一个 HTML 文件。工作台的源码、模板、第三方库、练习试玩、构建脚本和测试统一在 `playable-approval-workbench` 工程维护。构建时无需打开 Cocos Creator 或下载房车资源。
 
+## v2.1.0 Windows 桌面协同版
+
+完整解压 `试玩工作台-v2.1.0-Windows.zip`，双击 `试玩工作台.exe`。请将同级 `app` 目录一起保留。程序内置 Node.js，直接使用已登录的桌面 Codex。系统需要 Windows x64、.NET Framework 4.8 和 Microsoft Edge WebView2 运行时。
+
+- **控制服务**　常驻栏可一键启动、停止、重启。在「设置」切换自动启动、完整版和精简版。停止服务仍能审阅、调参和管理本地工程。
+- **模型与开发目录**　从已安装的桌面 Codex 读取可用模型。默认跟随有效配置或账号推荐，点击模型旁的刷新按钮可更新列表。通过「绑定开发目录」选择源工程和 HTML 入口。新建对话默认为只读。
+- **工作台一体化**　首页管理试玩工程与版本，编辑区可切换审阅、知识库、换皮、包体与审批、Codex 对话和候选导出。两版均可通过顶部「渠道打包」打开渠道面板。渠道提交需要单独配置和确认。
+- [协同操作、构建与 MCP 接入](docs/Codex协同开发.md) · [配置示例](examples/collaboration-profile.json) · [工程与版本](docs/工程与版本管理.md)
+- 双击单个 HTML 可以离线工作。仅桌面版和主动配对的本机网页连接协同服务。开发者可在源码目录使用 `npm run desktop` 构建便携包。
+
+以下 GitHub 链接指向公开发行页。未发布的开发分支请使用本目录的构建产物。
+
 从 GitHub 下载 [最新版完整版](https://github.com/66szay/playable-approval-workbench/releases/latest/download/playable-workbench.html) 或 [最新版精简版](https://github.com/66szay/playable-approval-workbench/releases/latest/download/playable-workbench-lite.html)。旧版如无法自动检查更新，请先导出审阅记录和试玩修改，再打开新版 HTML。两项技能的下载包和更新说明见[发行页](https://github.com/66szay/playable-approval-workbench/releases/latest)。
 
 | 入口 | 用途 |
@@ -21,6 +33,12 @@
 首页点 **打开示例工程** 可以直接试用主线、分支、祖先追溯与跨版本交付。已有 HTML 或 Creator 工程从「导入已有项目」静态扫描。暂时只审阅一个包时，直接拖入 HTML 或 ZIP，稍后可点「工程 → 当前试玩转为工程」。
 
 两版支持同一份本机工程目录和 `.playproj.zip` 备份。原件按完整 SHA-256 留存，工作草稿、版本、批注和交付分开管理。目录模式在选定根目录下创建 `.workbench/`。浏览器模式请定期备份。源码仍由原工程或已有版本库维护。见[工程与版本管理指南](docs/工程与版本管理.md)和[构建登记脚本](scripts/project_versions.py)。
+
+## v1.9.0 一键出渠道包
+
+完整版、精简版都可以在 **包体与审批 → 一键出渠道包** 选择现有网页的本地预设、包体名字和下载位置。支持当前调节后的单文件 HTML、批量 HTML、独立 Cocos 构建 ZIP 和 Unity Luna HTML。渠道打包需要联网和转发密钥，日常预览、审批和普通导出继续支持离线。
+
+点击出包会将所列试玩源件、有效配置与附件提交给 [现有转发服务](https://lsupload.iepose.cn/forward)。预设库只读，预设编辑沿用该网页。详见[设置、来源和任务恢复](docs/使用指南.md#一键出渠道包)。本地模拟验证与线上渠道验收分开。
 
 ## v1.8.0 知识库与导出目录
 
@@ -49,7 +67,7 @@
 3. 打开「包体与审批 → 节点与参数审批」，核对原件摘要、节点绑定和参数。认真填写布局与点选实测、玩法参数实测、审阅人。通过会下载 `workbench.approval.json`，退回会下载 `workbench.changes.json`。
 4. 顶部「导出审阅 JSON」保存问题与批注。审批记录只对应导入原件。要审批已调节的版本，请先导出修改后的 HTML，再将它作为新文件导入。
 
-普通 HTML 和 Cocos 试玩仍可预览与审阅。节点与参数审批需要纯 HTML 试玩内置 `playable-workbench` 场景清单和对应运行时上报。缺少清单时无法开始审批，节点或参数对不上时只能退回。所有记录留在本机，工作台没有远端账号、多人流转或自动提交功能。
+普通 HTML 和 Cocos 试玩仍可预览与审阅。节点与参数审批需要纯 HTML 试玩内置 `playable-workbench` 场景清单和对应运行时上报。缺少清单时无法开始审批，节点或参数对不上时只能退回。离线模式的记录留在本机。协同模式会同步到本机项目数据库，用户主动发送的消息、工具返回及所选上下文会交给模型。联网渠道任务不附带这些记录。
 
 ## 在本地开发
 
@@ -69,6 +87,15 @@ npm run check
 | `npm run test:browser -- --smoke` | 5 组离线 Chrome 快速回归，含两版工程互开 |
 | `npm run test:browser -- --out evidence/browser` | 完整浏览器回归，保存报告、日志和截图 |
 | `npm run archive` | 重新构建并运行 Node 测试，输出 artifacts/试玩审批工作台-独立工程.zip |
+| `npm run collab` | 打开配对的协同模式，`npm start` 只在控制台打印入口 |
+| `npm run codex` | 启动连接本工程 MCP 的 Codex CLI |
+| `npm run test:collab` | 对话、双包导出、批注补传和临时工程构建的端到端测试 |
+| `npm run archive:runtime` | 打包包含锁定服务依赖的开发环境 ZIP |
+| `npm run desktop` | 创建 Windows x64 桌面便携版，构建机需有 Node 24.15.0 x64、Python 3.12、.NET SDK 与 .NET Framework 4.8 引用程序集 |
+| `npm run test:desktop` | 用临时数据目录和已登录的桌面 Codex 验证 WebView2 页面、模型切换、服务恢复与工程草稿保存，不发模型消息 |
+| `npm run test:desktop-archive` | 在临时目录解压正式 Windows 包，验证文件摘要、GUI 子系统、EXE 配对与正常关闭 |
+
+`npm run test:collab` 使用本地夹具和独立测试目录，涵盖工程记录绑定、历史画面、断线重传、工具调用及构建。需要专门验证已登录账号的真实模型时，开发者可显式运行 `python -B -X utf8 scripts/desktop.py --qa --live`。此项只发送内置练习的测试请求，会消耗模型额度。随后运行 `python -B -X utf8 tests/collaboration/desktop_example.py` 单独重开两份候选，核对摘要和两次领取后的积分。
 
 浏览器测试另需 Chrome、Python 3.10+ 和 `python -m pip install -r tests/browser/requirements.txt`。浏览器回归可独立运行，归档命令不会自动安装浏览器或运行这些用例。ZIP 包含已构建的离线 HTML，源码构建需要安装锁定的 esbuild。归档排除 node_modules、本地验证记录与个人运行目录。
 

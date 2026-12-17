@@ -117,6 +117,7 @@ def check(browser, path, lite):
     rewind(page, target['ms'])
     assert game.evaluate('data') == original[0]
     loc('#file-input').set_input_files(APPROVAL_DEMO)
+    expect(loc('#file-name')).to_contain_text(APPROVAL_DEMO.name)
     demo = live_frame(page)
     expect(demo.locator('#score')).to_have_text('0')
     collect(demo)

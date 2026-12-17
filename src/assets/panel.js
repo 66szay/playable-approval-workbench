@@ -4,6 +4,7 @@ import { showResourceCards } from './cards.js';
 import { renderedGame, reloadState } from '../workspace/render.js';
 export function createAssetPanel({
   current,
+  onEdit,
   visible,
   request,
   chooseNode,
@@ -66,6 +67,10 @@ export function createAssetPanel({
             (w.pending() ? '等待应用' : '与预览一致')
           : '此 HTML 没有可识别的内嵌图片或音频。'),
     );
+    if (s.collabPending !== w.pending()) {
+      if (s.collabPending !== undefined || w.pending()) onEdit?.();
+      s.collabPending = w.pending();
+    }
     $('asset-apply').disabled = !w.pending();
     $('asset-reset').disabled = !w.staged.size;
     $('asset-write').hidden = !w.directory;

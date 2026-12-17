@@ -128,6 +128,7 @@
     '[data-work=params]',
     'M4 7h4m4 0h8M4 17h9m4 0h3M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
   );
+  icon('[data-work=codex]', 'M4 4h16v16H4zM8 9l3 3-3 3m5 0h4');
   icon('[data-work=packages]', 'M8 5H5v16h14V5h-3M9 3h6v4H9zM8 14l3 3 5-6');
   icon('[data-work=assets]', 'M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 0h6v6h-6Z');
   icon('.hierarchy h2', 'm12 3 10 5-10 5L2 8ZM2 12l10 5 10-5M2 16l10 5 10-5');

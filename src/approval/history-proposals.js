@@ -37,7 +37,7 @@ function jsonValue(value) {
   );
 }
 
-function validParameter({ type, options = {} }, value) {
+export function validParameter({ type, options = {} }, value) {
   if (numbers.has(type))
     return (
       Number.isFinite(value) &&

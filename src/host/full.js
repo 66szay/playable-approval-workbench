@@ -44,6 +44,7 @@ const bridge = createBridge({
     'pickPreview',
     'visibility',
     'context',
+    'capture',
     'material',
     'params',
     'cameraLens',
@@ -202,9 +203,11 @@ const preview = createPreview({
   receive,
 });
 const { loadSource, sizeFrame } = preview;
-const importFile = createPlayableImporter(loadSource, toast,file=>tools.workbench?.projects?.intercept(file));
+const importFile = createPlayableImporter(loadSource, toast, (file) =>
+  tools.workbench?.projects?.intercept(file),
+);
 function wire() {
-  tools.fileDrop = mountReviewFileDrop(importFile, toast, data=>tools.workbench.projects.drop(data));
+  tools.fileDrop = mountReviewFileDrop(importFile, toast, (data) => tools.workbench.projects.drop(data));
   tools.pickPreview = createPickPreview($('viewport-preview'));
   tools.worldControls = createReviewWorldControls({
     post,
@@ -231,6 +234,21 @@ function wire() {
   tools.workbench = createWorkspace({
     createMaterialPanel,
     reviewFrame: () => tools.timeline.current,
+    selection: () =>
+      (tools.timeline.active ? tools.timeline.inspection.nodes : [...scene.inspected.values()]).map(
+        (node) => ({
+          ...objectRef(node),
+          position: node.position,
+          rotation: node.rotation,
+          scale: node.scale,
+          bounds: node.bounds,
+        }),
+      ),
+    loadFile: importFile,
+    jumpTo: (sessionId, row) => {
+      if (sessionId !== review.active?.id) throw Error('这条记录属于其他试玩会话，无法定位到当前时间线。');
+      tools.timeline.jump(row);
+    },
     request,
     toast,
     record: addRecord,
@@ -242,18 +260,26 @@ function wire() {
     reload: (html, name, workspace) => loadSource(new TextEncoder().encode(html), name, 'variant', workspace),
   });
   bindGameActions(importFile, tools.workbench, preview.closeGame);
-  mountProjects(tools.workbench,{
-    toast, cancelImport: importFile.cancel, closeGame:preview.closeGame,
-    load:(bytes,name,info)=>loadSource(bytes,name,'project',info),
+  mountProjects(tools.workbench, {
+    toast,
+    cancelImport: importFile.cancel,
+    closeGame: preview.closeGame,
+    load: (bytes, name, info) => loadSource(bytes, name, 'project', info),
+    async beforeExit() {
+      if (tools.brush?.hasInk) annotate();
+      await annotations.settleAttachments(review.active);
+      saveNow();
+      return !$('save-state').textContent.includes('不可用') || confirm('本地草稿未能保存，是否仍要继续？');
+    },
     scope(enabled) {
       drafts.projectScope(enabled);
       renderSessions();
       renderJournal();
     },
-    async snapshot(flush){
-      if(!review.active) return null;
-      if(flush) annotate();
-      const session=review.active;
+    async snapshot(flush) {
+      if (!review.active) return null;
+      if (flush) annotate();
+      const session = review.active;
       await annotations.settleAttachments(session);
       return structuredClone(session);
     },
@@ -332,6 +358,9 @@ function wire() {
         for (const row of rows) {
           if (row.elapsedMs > frame.ms && row.supersededBy == null) row.supersededBy = frame.serial;
         }
+      }
+      for (const row of session.records) {
+        if (row.supersededBy === frame.serial) tools.workbench.recordChanged(row, session);
       }
       review.browseId = session.id;
       addRecord('rewind', {

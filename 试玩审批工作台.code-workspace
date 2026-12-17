@@ -25,6 +25,18 @@
     "tasks": [
       {
         "type": "npm",
+        "script": "desktop",
+        "label": "构建 Windows 桌面版和两份离线工作台",
+        "problemMatcher": []
+      },
+      {
+        "type": "npm",
+        "script": "test:desktop-archive",
+        "label": "校验 Windows 便携包并隔离启动",
+        "problemMatcher": []
+      },
+      {
+        "type": "npm",
         "script": "collab",
         "label": "启动 Codex 协同工作台",
         "isBackground": true,

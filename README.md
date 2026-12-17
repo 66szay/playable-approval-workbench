@@ -2,6 +2,8 @@
 
 日常审阅只需要一个 HTML 文件。工作台的源码、模板、第三方库、练习试玩、构建脚本和测试统一在 `playable-approval-workbench` 工程维护。构建时无需打开 Cocos Creator 或下载房车资源。
 
+**统一开发入口**　从 `main` 打开 [试玩审批工作台.code-workspace](试玩审批工作台.code-workspace)。完整版、精简版和 Windows 桌面版共用本工程的 `src/` 与 `distribution/`。渠道和桌面功能分支保留作历史对照。后续修改从这里开始，桌面包内的 `app/` 由构建生成。见[主线整合核对记录](docs/主线整合核对.md)。
+
 ## v2.1.0 Windows 桌面协同版
 
 完整解压 `试玩工作台-v2.1.0-Windows.zip`，双击 `试玩工作台.exe`。请将同级 `app` 目录一起保留。程序内置 Node.js，直接使用已登录的桌面 Codex。系统需要 Windows x64、.NET Framework 4.8 和 Microsoft Edge WebView2 运行时。
@@ -71,7 +73,7 @@
 
 ## 在本地开发
 
-建议使用 Node.js 24 和 npm。首次在解压后的工程根目录安装开发依赖，然后构建并运行单元测试。
+开发需要 Node.js 24 或更高版本和 npm。Windows 便携版构建固定使用 Node.js 24.15.0 x64。首次在工程根目录安装开发依赖，然后构建并运行单元测试。
 
 ```powershell
 npm ci

@@ -1,5 +1,6 @@
 """Shared browser helpers for offline workbench regression tests."""
 import json
+import os
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -8,6 +9,24 @@ from playwright.sync_api import expect
 ROOT = Path(__file__).resolve().parents[2]
 WORKBENCH = ROOT / 'distribution' / 'playable-workbench.html'
 APPROVAL_DEMO = ROOT / 'examples' / 'approval-demo.html'
+
+
+def native_file_context(pw, profile, **options):
+    """Use only a fresh, offline profile for real File System Access writes."""
+    preferences = profile / 'Default' / 'Preferences'
+    preferences.parent.mkdir(parents=True)
+    preferences.write_text(json.dumps({
+        'profile': {'default_content_setting_values': {'file_system_write_guard': 1}}
+    }), encoding='utf-8')
+    # Some Chrome versions keep prompting in headless mode. Let the caller
+    # explicitly select a compatible Chromium for just the native file tests.
+    executable = os.environ.get('WORKBENCH_FILE_TEST_BROWSER')
+    binary = {'executable_path': executable} if executable else {'channel': 'chrome'}
+    ctx = pw.chromium.launch_persistent_context(
+        str(profile), offline=True, accept_downloads=True, **binary, **options
+    )
+    print('Native file test browser:', ctx.browser.version, flush=True)
+    return ctx
 
 
 def live_frame(page):

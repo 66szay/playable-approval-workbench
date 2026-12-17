@@ -92,11 +92,12 @@ def visit(ctx, edition, errors):
     return page
 
 
-def exercise(browser, edition, out):
+def exercise(browser, edition, out, previous=None):
     lite = edition == LITE
+    source = previous / edition.name if previous else edition
     errors, warnings = [], []
     ctx = browser.new_context(offline=True, accept_downloads=True, viewport={"width": 1440, "height": 940})
-    page = visit(ctx, edition, errors)
+    page = visit(ctx, source, errors)
     page.on("dialog", lambda d: (warnings.append(d.message), d.dismiss()))
     loc = page.locator
     label = "lite" if lite else "full"
@@ -243,6 +244,8 @@ def exercise(browser, edition, out):
         fresh.close()
         return dict(
             edition=label,
+            sourceSha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+            targetSha256=hashlib.sha256(alt.read_bytes()).hexdigest(),
             versions=4,
             delivery=len(members),
             preservedBOM=True,
@@ -261,13 +264,20 @@ def exercise(browser, edition, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--previous", type=Path, help="Create backups with a previous distribution and restore them in the current opposite edition")
     args = parser.parse_args()
+    if args.previous:
+        args.previous = args.previous.resolve()
+        for path in (WORKBENCH, LITE):
+            old = args.previous / path.name
+            if not old.is_file() or old.read_bytes() == path.read_bytes():
+                parser.error(f"Expected a different previous build at {old}")
     if args.out:
         args.out.mkdir(exist_ok=True, parents=True)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome")
         try:
-            result = [exercise(browser, path, args.out) for path in [WORKBENCH, LITE]]
+            result = [exercise(browser, path, args.out, args.previous) for path in [WORKBENCH, LITE]]
             print(json.dumps(result, ensure_ascii=False, indent=2))
         finally:
             browser.close()

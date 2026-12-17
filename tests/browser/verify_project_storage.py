@@ -10,7 +10,7 @@ import sys
 import tempfile
 from playwright.sync_api import sync_playwright, expect
 from verify_projects import act, files, GAME, WORKBENCH, LITE, backup
-from review_test_support import ROOT
+from review_test_support import ROOT, native_file_context
 
 
 def route_picker(context, page, directory):
@@ -69,19 +69,7 @@ def test(pw, out):
         (dist / "资料对照.html").write_bytes(b"<p>do not import</p>")
         (src / "dist" / "other.htm").write_bytes(b'<script src="dependency.js"></script>')
         expected = {p.relative_to(src): p.read_bytes() for p in src.rglob("*") if p.is_file()}
-        profile = root / "user"
-        pref = profile / "Default" / "Preferences"
-        pref.parent.mkdir(parents=True)
-        pref.write_text(
-            json.dumps({"profile": {"default_content_setting_values": {"file_system_write_guard": 1}}})
-        )
-        ctx = pw.chromium.launch_persistent_context(
-            str(profile),
-            channel="chrome",
-            offline=True,
-            accept_downloads=True,
-            viewport={"width": 1440, "height": 960},
-        )
+        ctx = native_file_context(pw, root / "user", viewport={"width": 1440, "height": 960})
         stack.callback(ctx.close)
         page = ctx.pages[0]
         page.set_default_timeout(30000)

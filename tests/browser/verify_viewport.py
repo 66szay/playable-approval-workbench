@@ -138,6 +138,9 @@ def check(html, game=None):
             drag(edge,dx,dy,touch=edge=='sw')
             expect_size([250+dw,200+dh])
         set_size(1920,1080)
+        # Wait for the resized iframe to receive input after the touch drag.
+        # The actual click below still uses independently calculated screen pixels.
+        frame.locator('#target').click(trial=True)
         screen = visual()
         large_scale = screen['width']/1920
         assert 0 < large_scale < 1 and abs(screen['height'] - 1080*large_scale) < .1

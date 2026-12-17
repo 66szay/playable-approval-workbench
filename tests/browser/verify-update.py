@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from review_test_support import ROOT
+from review_test_support import ROOT, native_file_context
 
 
 def digest(data):
@@ -48,13 +48,7 @@ def exercise(input_file):
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder, sync_playwright() as playwright:
         original = Path(folder) / 'my-workbench.html'
         original.write_bytes(current)
-        # Allow writes only in this disposable Chrome profile; no user profile is opened.
-        profile = Path(folder) / 'profile'
-        preferences = profile / 'Default' / 'Preferences'
-        preferences.parent.mkdir(parents=True)
-        preferences.write_text(json.dumps({'profile': {'default_content_setting_values':
-                                      {'file_system_write_guard': 1}}}), encoding='utf-8')
-        ctx = playwright.chromium.launch_persistent_context(str(profile), offline=True, channel='chrome', accept_downloads=True)
+        ctx = native_file_context(playwright, Path(folder) / 'profile')
         page = ctx.pages[0]
         calls = []
         responses = {main: current_release, old: current_release, html: build}

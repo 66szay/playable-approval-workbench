@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 
 from playwright.sync_api import expect, sync_playwright
-from review_test_support import APPROVAL_DEMO, WORKBENCH
+from review_test_support import APPROVAL_DEMO, WORKBENCH, native_file_context
 from verify_channel_builds import JOBS, KEY, archive, parse_form
 
 
@@ -140,18 +140,10 @@ def exercise(pw, workbench, out):
         write_preset(root, "global", ["appLovin", "facebook_split"])
         write_preset(root, "single", ["google"])
         (root / "review-presets/private.txt").write_text("never-send-this")
-        prefs = root / "profile/Default/Preferences"
-        prefs.parent.mkdir(parents=True)
-        prefs.write_text(
-            json.dumps({"profile": {"default_content_setting_values": {"file_system_write_guard": 1}}})
-        )
-        ctx = pw.chromium.launch_persistent_context(
+        ctx = native_file_context(
+            pw,
             root / "profile",
-            offline=True,
-            channel="chrome",
-            headless=True,
             service_workers="block",
-            accept_downloads=True,
             viewport={"width": 1440, "height": 900},
         )
         try:
@@ -207,7 +199,8 @@ def exercise(pw, workbench, out):
             expect(q("#ch-message")).to_contain_text("已改变")
             assert not calls
             q("#ch-submit").click()
-            expect(q(".ch-job")).to_have_attribute("data-state", "partial")
+            # Native writes can outlive the default 5 s assertion window on Windows.
+            expect(q(".ch-job")).to_have_attribute("data-state", "partial", timeout=15000)
             assert forms[0]["file"] == exported
             assert json.loads(forms[0]["channels"]) == ["appLovin", "google"]
             assert forms[0]["packageName"].decode() == "调节测试-A"
@@ -227,7 +220,7 @@ def exercise(pw, workbench, out):
             expect(q("#ch-dest")).to_have_value("channel")
             q("#ch-key").fill(KEY)
             q(".ch-job").get_by_role("button", name="补下载").click()
-            expect(q(".ch-job")).to_have_attribute("data-state", "saved")
+            expect(q(".ch-job")).to_have_attribute("data-state", "saved", timeout=15000)
             assert len(forms) == 1 and counters["/job-1/files/first.html"] == 1
             assert counters["/job-1/files/second.zip"] == 2
 
@@ -291,7 +284,7 @@ def exercise(pw, workbench, out):
             expect(q(".ch-job").first).to_have_attribute("data-state", "paused")
             hold = False
             q(".ch-job").first.get_by_role("button", name="继续查询").click()
-            expect(q(".ch-job").first).to_have_attribute("data-state", "saved")
+            expect(q(".ch-job").first).to_have_attribute("data-state", "saved", timeout=15000)
             assert len(forms) == 4 and counters["/job-4"] == 2
             assert not errors, errors
             print(workbench.name, "adjusted HTML, preset change, folder, reload, resume, batch, stop passed")

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright, expect
-from review_test_support import APPROVAL_DEMO, WORKBENCH
+from review_test_support import APPROVAL_DEMO, WORKBENCH, native_file_context
 
 
 def route(ctx, page, folder, key):
@@ -72,16 +72,7 @@ def test(pw, workbench):
         json_dir, game_dir = root / "审批记录", root / "最终包体"
         json_dir.mkdir()
         game_dir.mkdir()
-        profile = root / "temp-profile"
-        pref = profile / "Default" / "Preferences"
-        pref.parent.mkdir(parents=True)
-        pref.write_text(
-            json.dumps({"profile": {"default_content_setting_values": {"file_system_write_guard": 1}}}),
-            encoding="utf8",
-        )
-        ctx = pw.chromium.launch_persistent_context(
-            str(profile), offline=True, channel="chrome", accept_downloads=True
-        )
+        ctx = native_file_context(pw, root / "temp-profile")
         stack.callback(ctx.close)
         page = ctx.pages[0]
         errors = []

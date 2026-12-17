@@ -173,8 +173,16 @@ def verify(browser, html, edition, kind, out):
     assert page.locator("#timeline-image").evaluate("el=>el.localName") == "div"
     prefix = f"{edition}-{kind}"
     original = live_frame(page)
-    # Recording can become available before the first game surface is hittable.
-    original.locator("#tile" if kind == "dom" else "#board").click(trial=True)
+    # A trial click also reaches the sandbox's capture-phase input recorder.
+    # Check the rendered target without injecting anything into the replay trace.
+    original.wait_for_function(
+        """id => {
+            const data = document.querySelector('[data-state]')?.dataset.state;
+            return data && JSON.parse(data).steps >= 3 &&
+                document.elementFromPoint(innerWidth * .25, innerHeight * .5)?.id === id;
+        }""",
+        arg="tile" if kind == "dom" else "board",
+    )
     point(page, "#game-frame", 0.25)
     early = pause(page, 1)
     resume(page)

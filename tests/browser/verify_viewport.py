@@ -138,13 +138,13 @@ def check(html, game=None):
             drag(edge,dx,dy,touch=edge=='sw')
             expect_size([250+dw,200+dh])
         set_size(1920,1080)
-        # Wait for the resized iframe to receive input after the touch drag.
-        # The actual click below still uses independently calculated screen pixels.
-        frame.locator('#target').click(trial=True)
+        # Check the post-resize hit map without generating a pointer event.
+        hit = [.34,.45]
+        frame.wait_for_function(
+            "([u,v])=>document.elementFromPoint(innerWidth*u,innerHeight*v)?.id==='target'", arg=hit)
         screen = visual()
         large_scale = screen['width']/1920
         assert 0 < large_scale < 1 and abs(screen['height'] - 1080*large_scale) < .1
-        hit = [.34,.45]
         page.mouse.click(screen['x']+screen['width']*hit[0],screen['y']+screen['height']*hit[1])
         expect(frame.locator('body')).to_have_attribute('data-hit',re.compile(r'\d+,\d+'))
         coords = [int(n) for n in frame.locator('body').get_attribute('data-hit').split(',')]

@@ -262,8 +262,25 @@ export function createHtmlCamera(publish) {
     get objects() {
       return driver?.objects;
     },
+    get three() {
+      return driver?.three;
+    },
+    get webglHistory() {
+      return driver?.history;
+    },
     get inspectOnRestore() {
       return !!driver?.inspectOnRestore;
+    },
+    suspend() {
+      if (!view) return;
+      const saved = view,
+        source = driver;
+      close();
+      return () => {
+        if (view || source !== driver) return;
+        view = saved;
+        render(true);
+      };
     },
     close,
     render,

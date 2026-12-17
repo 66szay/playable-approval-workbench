@@ -1,9 +1,10 @@
+import { exportJSON } from '../storage/exports.js';
 import { $, element } from '../ui/dom.js';
 import { reviewBrush } from './brush.js';
 import { iso, clone } from '../host/values.js';
 import { vectors, editable } from '../editor/vectors.js';
 import { limits } from './metrics.js';
-import { exportBundle, makeSummary } from './format.js';
+import { exportBundle, makeSummary, formatEdit } from './format.js';
 import { recordedCapture, recordedNote } from '../timeline/history.js';
 
 export function createAnnotations({
@@ -22,13 +23,66 @@ export function createAnnotations({
   const { renderSessions, renderJournal } = journal;
   const { saveNow, scheduleSave } = drafts;
   const { addRecord } = records;
-  function annotate() {
-    const text = $('note-text').value.trim(),
+  function recordState(node) {
+    if (tools.timeline.current && tools.timeline.inspection.nodes.includes(node)) annotate(null, node);
+  }
+  function historyTarget(node) {
+    const { position, rotation, scale, gizmo, ...details } = node;
+    return {
+      ...clone(details),
+      transform: editable(node) ? vectors(node) : null,
+      ...(!editable(node) ? clone({ position, rotation, scale }) : {}),
+    };
+  }
+  function historyEdit(action, nodes, details) {
+    const frame = tools.timeline.current;
+    if (
+      !frame ||
+      !review.active ||
+      !nodes.length ||
+      !nodes.every((n) => n.history?.recordedFrame === frame.serial)
+    )
+      return;
+    tools.timeline.mark();
+    const targets = nodes.map(historyTarget);
+    const target = targets.at(-1);
+    const change = details.changes?.at(-1) || details;
+    const visibility = typeof details.after?.localVisible === 'boolean';
+    const message = visibility ? (details.after.localVisible ? '显示' : '隐藏') : formatEdit(change);
+    const row = addRecord('annotation', {
+      ...recordedNote(frame),
+      historyAction: action,
+      text: [
+        '历史批注',
+        action === 'undo' ? (visibility ? '撤销显隐' : '撤销变换') : '',
+        target.name,
+        targets.length > 1 ? '共 ' + targets.length + ' 个对象' : '',
+        message,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      target,
+      ...(targets.length > 1 ? { targets } : {}),
+      ...clone(details),
+      ...(frame.stateOnly ? { screenshotOmitted: 'state-only' } : {}),
+    });
+    review.browseId = review.active.id;
+    review.filter = 'review';
+    renderSessions();
+    renderJournal();
+    saveNow();
+    toast('已记录历史批注，现场保持不变');
+    return row;
+  }
+  function annotate(_event, stateNode) {
+    const text = $('note-text').value.trim() || (stateNode ? '对象状态 · ' + stateNode.name : ''),
       drawing = tools.brush?.snapshot();
     if ((!text && !drawing) || !review.active) return;
     const recorded = tools.timeline.mark();
-    const target = !recorded && $('attach-object').checked ? objectRef(scene.selected) : null;
-    if (target) {
+    const attach = stateNode || $('attach-object').checked;
+    const historical = recorded && attach ? tools.timeline.inspection.nodes.map(historyTarget) : [];
+    const target = recorded ? historical.at(-1) || null : attach ? objectRef(scene.selected) : null;
+    if (!recorded && target) {
       target.transform = editable(scene.selected) ? vectors(scene.selected) : null;
       target.bounds = clone(scene.selected.bounds) || null;
     }
@@ -43,8 +97,11 @@ export function createAnnotations({
           elapsedMs: e.elapsedMs,
           frame: e.frame,
         }));
-    const targets =
-      target && scene.selectedIds.size > 1
+    const targets = recorded
+      ? historical.length > 1
+        ? historical
+        : null
+      : target && scene.selectedIds.size > 1
         ? [...scene.inspected.values()].map((node) => ({
             ...objectRef(node),
             transform: editable(node) ? vectors(node) : null,
@@ -61,7 +118,9 @@ export function createAnnotations({
       ...(recorded ? recordedNote(recorded) : {}),
       ...(drawing ? { drawing } : {}),
     });
-    if (recorded) {
+    if (recorded?.stateOnly && !recorded.picture) {
+      record.screenshotOmitted = 'state-only';
+    } else if (recorded) {
       const requestId = record.id;
       review.captureTimers.set(
         requestId,
@@ -99,7 +158,7 @@ export function createAnnotations({
     renderJournal();
     syncControls();
     saveNow();
-    toast(drawing ? '画笔标记已记录' : '批注已记录');
+    toast(stateNode ? '历史对象状态已记录' : drawing ? '画笔标记已记录' : '批注已记录');
   }
   function exitBrush() {
     if (!tools.brush?.active) return;
@@ -150,17 +209,16 @@ export function createAnnotations({
     if (!session) return;
     if (session === review.active && (tools.brush?.hasInk || tools.timeline.active)) annotate();
     await settleAttachments(session);
-    const data = exportBundle(session),
-      json = JSON.stringify(data, null, 2);
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json;charset=utf-8' }));
-    const link = element('a');
-    link.href = url;
     const base = session.source.name.replace(/\.html?$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
-    link.download = base + '-审阅记录-' + iso().slice(0, 19).replace(/[:T]/g, '-') + '.json';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    try {
+      await exportJSON(
+        base + '-审阅记录-' + iso().slice(0, 19).replace(/[:T]/g, '-') + '.json',
+        exportBundle(session),
+      );
+    } catch (e) {
+      toast(e.message);
+      return;
+    }
     saveNow();
     toast('已导出 ' + session.source.name + ' 的审阅记录');
   }
@@ -191,5 +249,14 @@ export function createAnnotations({
     }
   }
 
-  return { annotate, exitBrush, settleAttachments, attachCapture, download, copySummary };
+  return {
+    annotate,
+    recordState,
+    historyEdit,
+    exitBrush,
+    settleAttachments,
+    attachCapture,
+    download,
+    copySummary,
+  };
 }

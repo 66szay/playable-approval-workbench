@@ -33,12 +33,18 @@ def verify(page):
     selected(1)
     page.locator('#multi-select').click()
     page.locator('#pick-button').click()
+    expect(page.locator('#pick-button')).to_have_attribute('aria-pressed','true')
     frame.locator('#b').click()
     selected(2)
     expect(page.locator('#object-name')).to_have_text('已选 2 个对象')
     expect(page.locator('#object-path')).to_contain_text('#b')
     page.locator('#multi-select').click()
+    # Q is a tool, not a switch. Selecting it again keeps the current group.
     page.locator('#pick-button').click()
+    expect(page.locator('#pick-button')).to_have_attribute('aria-pressed','true')
+    selected(2)
+    page.locator('button[data-tool=move]').click()
+    expect(page.locator('button[data-tool=move]')).to_have_attribute('aria-pressed','true')
     expect(page.locator('.selection-peer')).to_have_count(1)
     expect(page.locator('#selection-box')).to_be_visible()
     def check(expected):

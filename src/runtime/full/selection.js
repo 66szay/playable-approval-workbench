@@ -1,4 +1,5 @@
 import { applyTransform, applyTransforms } from './transforms.js';
+import { clip } from './protocol.js';
 
 // Keep selection IDs inside the frame. Inspections return serializable snapshots,
 // never live engine nodes or DOM objects.
@@ -24,6 +25,28 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
       metaKey: !!event.metaKey,
       shiftKey: !!event.shiftKey,
     });
+  }
+
+  // Reuse the actual picker (including depth tests), but never change selected,
+  // request an inspection or copy arbitrary game fields across the bridge.
+  function preview(pick, metadata) {
+    let node = null;
+    try {
+      const id = clock.paused ? pick() : null;
+      if (typeof id === 'string' || Number.isFinite(id)) {
+        const hit = scene.active.preview(id);
+        if (hit && hit.visible !== false) {
+          node = { id, name: clip(hit.name) };
+          if (hit.bounds) {
+            const { x, y, w, h } = hit.bounds;
+            if ([x, y, w, h].every(Number.isFinite) && w > 0 && h > 0) node.bounds = { x, y, w, h };
+          }
+        }
+      }
+    } catch {
+      // A transient game node may disappear between hit testing and lookup.
+    }
+    send('pickPreview', { node, ...metadata, viewport: { width: innerWidth, height: innerHeight } });
   }
 
   function refresh() {
@@ -101,6 +124,10 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
       });
     },
     worldCamera(p) {
+      if (p.action === 'hover') {
+        preview(() => scene.worldCommand({ ...p, action: 'pick' }), { requestId: p.requestId });
+        return;
+      }
       if (p.action === 'pick') {
         if (clock.paused) notifyPick(scene.worldCommand(p), p, true);
         return;
@@ -121,6 +148,9 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
     commands,
     refresh,
     openWorld,
+    hover({ x, y, stamp }) {
+      preview(() => scene.active.pick(x, y), { stamp });
+    },
     choose(x, y, event) {
       notifyPick(scene.active.pick(x, y), event);
     },

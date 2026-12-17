@@ -264,6 +264,10 @@ kbd {
 .stage-edit-tools:has(#brush-button[aria-pressed='true']) kbd {
   display: none;
 }
+.stage-edit-tools #pick-button {
+  font-size: 12px;
+  gap: 4px;
+}
 #brush-tools #brush-save {
   background: var(--solid);
   color: var(--on-solid);

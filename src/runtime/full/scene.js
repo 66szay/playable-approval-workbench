@@ -9,7 +9,8 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     source = null,
     kind = 'dom';
   let pendingTree = false,
-    stopObserving;
+    stopObserving,
+    historyPicker;
   const publishWorld = (state) => send('worldView', state);
   const htmlCamera = createHtmlCamera(publishWorld);
   dom.useWorldObjects(() => clock.paused && htmlCamera.objects);
@@ -75,6 +76,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
       return false;
     }
     htmlCamera.close();
+    historyPicker = null;
     if (clock.paused) adapter.pause?.(false);
     source = candidate;
     kind = name;
@@ -91,6 +93,74 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     return adapter.visibilityReader();
   }
 
+  // One index for the displayed frame. No historical selection or hierarchy
+  // is ever published through the live editor's tree / inspection protocol.
+  function createHistoryPicker(method) {
+    const objects = htmlCamera.objects;
+    if (method === 'three' || method === 'webgl') {
+      // A local 3D presentation does not restore the surrounding HTML page.
+      return objects?.historyReader?.();
+    }
+    if (kind === 'cocos') {
+      const pick = adapter.createHistoryPicker();
+      return { pick, nodes: pick.nodes, inspect: pick.inspect };
+    }
+    if (kind === 'custom') {
+      // The live adapter refreshes the entire hierarchy on every inspection.
+      // Here only the clicked object's own fields need to be read again.
+      const nodes = new Map(
+        source
+          .nodes()
+          .slice(0, 10000)
+          .map((node) => [node.id, node]),
+      );
+      function inspect(id) {
+        const node = nodes.has(id) ? source.inspect(id) : null;
+        if (!node) return null;
+        // Keep optional game fields as descriptors until the frame sanitizer
+        // selects its allowlist. Spreading raw game objects would run getters.
+        return Object.create(null, {
+          ...Object.getOwnPropertyDescriptors(nodes.get(id) || {}),
+          ...Object.getOwnPropertyDescriptors(node),
+        });
+      }
+      return {
+        nodes: () => Array.from(nodes.values()),
+        inspect,
+        pick: (x, y) => inspect(adapter.pick(x, y)),
+      };
+    }
+    if (objects?.historyReader) return objects.historyReader();
+    if (method === 'native') return null;
+    // DOM indexing also populates the currently available Canvas / WebGL
+    // objects. A WebGL 2 instance driver caches its depth-tested ID buffer.
+    const list = dom.nodes().filter((node) => {
+      const el = dom.elementFor(node.id);
+      return (
+        !el ||
+        (!el.isContentEditable &&
+          !el.closest('input, select, textarea, [role="textbox"], [contenteditable], iframe, object, embed'))
+      );
+    });
+    const ids = new Set(list.map((node) => node.id));
+    function inspect(id) {
+      if (!ids.has(id)) return null;
+      return htmlCamera.objects?.inspectHistory?.(id) ?? dom.inspect(id) ?? null;
+    }
+    return {
+      nodes: () => list,
+      inspect,
+      pick(x, y) {
+        const id = dom.pick(x, y);
+        return dom.elementFor(id) === document.body ? null : inspect(id);
+      },
+    };
+  }
+  function historyReader(method) {
+    if (!clock.paused) return null;
+    return (historyPicker ||= createHistoryPicker(method));
+  }
+
   return {
     get active() {
       return adapter;
@@ -101,8 +171,29 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     get worldAvailable() {
       return worldAvailable;
     },
+    get three() {
+      return htmlCamera.three;
+    },
+    get webglHistory() {
+      return htmlCamera.webglHistory;
+    },
+    resetHistoryPicker() {
+      historyPicker = null;
+    },
     get inspectOnRestore() {
       return adapter === dom && htmlCamera.inspectOnRestore;
+    },
+    historyReader,
+    pickHistory(x, y, method) {
+      if (!clock.paused || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+      const el = document.elementFromPoint(x, y);
+      if (
+        el?.isContentEditable ||
+        el?.closest('input, select, textarea, [role="textbox"], [contenteditable]')
+      )
+        return null;
+      return historyReader(method)?.pick(x, y) ?? null;
     },
     worldCommand(p) {
       if (!clock.paused) throw Error('请先暂停试玩');
@@ -110,11 +201,16 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
       return htmlCamera.command(p, adapter);
     },
     refreshCamera: () => htmlCamera.render(true),
+    suspendCamera() {
+      const resume = kind === 'cocos' ? adapter.suspendCamera() : htmlCamera.suspend();
+      if (resume) return () => clock.paused && resume();
+    },
     closeCamera() {
       if (kind === 'cocos') adapter.worldCommand({ action: 'close' });
       else htmlCamera.close();
     },
     pause(value) {
+      historyPicker = null;
       if (adapter === dom && htmlCamera.objects) {
         pendingTree = true;
         if (!value) htmlCamera.objects.clear?.();

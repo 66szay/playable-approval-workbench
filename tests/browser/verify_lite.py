@@ -156,6 +156,8 @@ def verify(page, html, tmp, out):
             received[type]=(received[type] || 0)+1;
         });
     }""")
+    expect(page.locator('#project-new')).to_be_visible()
+    page.locator('[data-pj=empty]').click()
     check_ui(page, 'params')
     expect(page.locator('#export-game')).to_be_disabled()
     screen(page, out, 'lite-empty')

@@ -1,3 +1,4 @@
+import { exportFile, exportJSON } from '../storage/exports.js';
 export const stem = (name) => name.replace(/\.html?$/i, '');
 export const safeName = (name) =>
   name
@@ -5,19 +6,7 @@ export const safeName = (name) =>
     .replace(/^\.+|[ .]+$/g, '')
     .slice(0, 120) || '试玩';
 
-function download(name, blob) {
-  const a = document.createElement('a');
-  a.download = name;
-  a.href = URL.createObjectURL(blob);
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 15000);
-}
-
-export function downloadJSON(name, data) {
-  download(name, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-}
+export const downloadJSON = exportJSON;
 
 // Call inside the user's click, before any asynchronous snapshot or validation.
 export function chooseTarget(name, multi) {
@@ -47,7 +36,7 @@ export async function saveBatch(name, results, handle) {
   const blob = multi
     ? archive(results)
     : new Blob([results.values().next().value], { type: 'text/html;charset=utf-8' });
-  if (!handle) return download(name + (multi ? '.zip' : '.html'), blob);
+  if (!handle) return exportFile('package', name + (multi ? '.zip' : '.html'), blob);
   if (!(multi ? /\.zip$/i : /\.html?$/i).test(handle.name)) throw Error('目标文件扩展名不匹配');
   const writer = await handle.createWritable();
   try {

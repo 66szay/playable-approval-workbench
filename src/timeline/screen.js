@@ -8,7 +8,7 @@ export function createScreen() {
   const screen = element('div');
   screen.id = 'timeline-screen';
   screen.hidden = true;
-  const picture = element('img');
+  const picture = element(location.hash === '#image-replay' ? 'img' : 'div');
   picture.alt = '录制的试玩画面';
   picture.id = 'timeline-image';
   picture.draggable = false;
@@ -17,14 +17,18 @@ export function createScreen() {
 
   // No live scene mutations through controls behind a historical picture.
   const guarded = document.querySelectorAll(
-    '#viewport-preview, #hierarchy-panel, #inspect-content, #clear-selection, .transform-tools, ' +
-      '#world-toggle, #pick-button, #pick-multiple, .viewport-controls > :not(#game-actions), ' +
+    '#viewport-preview, #inspect-content, ' +
+      '#world-toggle, .viewport-controls > :not(#game-actions), ' +
       '#params-pane, #assets-pane, #materials-pane',
   );
   let view, url;
   function layout() {
     if (!view) return;
-    const ratio = Math.min(well.clientWidth / view.width, well.clientHeight / view.height);
+    const ratio = Math.min(
+      picture.tagName === 'IMG' ? Infinity : 1,
+      well.clientWidth / view.width,
+      well.clientHeight / view.height,
+    );
     screen.style.width = view.width * ratio + 'px';
     screen.style.height = view.height * ratio + 'px';
   }
@@ -39,17 +43,23 @@ export function createScreen() {
       screen.append(brush);
       screen.hidden = false;
     }
-    view = frame.viewport;
-    layout();
+    document.body.toggleAttribute('data-state-timeline', !!(frame.stateOnly && frame.localState));
+    if (view?.width !== frame.viewport.width || view?.height !== frame.viewport.height) {
+      view = frame.viewport;
+      layout();
+    }
     if (url) URL.revokeObjectURL(url);
-    url = URL.createObjectURL(frame.blob);
-    picture.src = url;
+    if (frame.blob) {
+      url = URL.createObjectURL(frame.blob);
+      picture.src = url;
+    }
     picture.dataset.serial = frame.serial;
   }
   function hide() {
     if (!view) return;
     view = null;
     delete document.body.dataset.replay;
+    delete document.body.dataset.stateTimeline;
     $('pause-button').setAttribute('aria-keyshortcuts', 'P');
     $('pause-button').title = '暂停或继续试玩 · P';
     $('timeline-play').removeAttribute('aria-keyshortcuts');
@@ -58,7 +68,8 @@ export function createScreen() {
     screen.hidden = true;
     picture.removeAttribute('src');
     delete picture.dataset.serial;
-    URL.revokeObjectURL(url);
+    if (url) URL.revokeObjectURL(url);
+    screen.removeAttribute('data-wait');
     url = null;
   }
   return { show, hide };

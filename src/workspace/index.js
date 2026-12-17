@@ -1,4 +1,6 @@
-import { $, download, title } from '../ui/dom.js';
+import { mountExports, exportFile } from '../storage/exports.js';
+import { mountLibrary } from '../knowledge/panel.js';
+import { $, title } from '../ui/dom.js';
 import { reviewAssets } from '../assets/workspace.js';
 import { createAssetPanel } from '../assets/panel.js';
 import { createReviewParamPanel } from '../parameters/panel.js';
@@ -24,7 +26,10 @@ export function createWorkspace({
     savedHtml = null,
     pane = panes[0];
   const current = () => state;
-  const commands = createQueue(current, toast);
+  mountExports();
+  mountLibrary(current);
+  let projects;
+  const commands = createQueue(current, toast,()=>projects?.changed());
   const { queue, action } = commands;
   const common = { current, request, chooseNode, setPane, ...commands };
   const materials = createMaterialPanel?.({ ...common, visible: () => pane === 'materials' });
@@ -43,7 +48,8 @@ export function createWorkspace({
     queue,
     restart,
   });
-  const packages = createPackages({ profiles: parameters.profiles, exportSource, reviewFrame });
+  const packages = createPackages({ profiles: parameters.profiles, exportSource, reviewFrame,
+    inProject:()=>!!projects?.active, exported:rows=>projects?.exported(rows) });
   // Compatibility with local scripts. The panels themselves use explicit dependencies.
   window.reviewParamProfiles = parameters.profiles;
   window.exportPlayableSource = exportSource;
@@ -83,8 +89,11 @@ export function createWorkspace({
   }
   action('export-game', async (s) => {
     const html = exportHtml(s);
-    download(title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
-    savedHtml = html;
+    const name=await exportFile('package', title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
+    if (state === s) {
+      projects?.exported([{name,html}]);
+      savedHtml = html;
+    }
   });
   const sourceInputs = [
     'export-game',
@@ -99,6 +108,25 @@ export function createWorkspace({
   }
   disableSource();
   return {
+    current,
+    attachProjects(manager) { projects=manager; },
+    resetProfiles:packages.resetProfiles,
+    get multiple() { return packages.multiple; },
+    get packageBusy() { return packages.busy; },
+    async snapshot() {
+      const s=current();
+      if(!s) throw Error('请先打开试玩');
+      await s.sequence.tail;
+      if(current()?.sequence!==s.sequence||packages.busy) throw Error('请等待包体操作完成后重试');
+      const live=current(),html=exportHtml(live);
+      const batch=packages.snapshots(html);
+      const originalHTML=batch[0]?.originalHTML??live.originalHTML;
+      const name=live.name,path=live.sourcePath||name;
+      return {name,path,originalHTML,html,changed:html!==originalHTML,
+        batch:batch.length?batch:[{name,path,originalHTML,html}],total:batch.length||1,sequence:live.sequence};
+    },
+    saved(html) { savedHtml=html; },
+    get projects() { return projects; },
     restart() {
       return queue((s) => {
         beforeExport?.('重玩');
@@ -138,8 +166,21 @@ export function createWorkspace({
       if (record.kind === 'undo') state.layoutEdits.delete(record.undoOf);
       else if (adapter === 'custom' || (adapter === 'dom' && record.target.layoutSelector))
         state.layoutEdits.set(record.id, { adapter, record });
+      projects?.changed();
     },
 
+    restoreEdits(frame) {
+      if (!state || !frame.stateOnly) return;
+      // Match existing overrides to the new playable branch.
+      for (const [id, edit] of state.layoutEdits)
+        if (edit.record.elapsedMs > frame.ms) state.layoutEdits.delete(id);
+      const historical = new Map(frame.params.map(p => [p.path,p.value]));
+      for (const key of Object.keys(state.params)) {
+        if(historical.has(key)) state.params[key]=historical.get(key);
+      }
+      projects?.changed();
+      parameters.schedule();
+    },
     selectNode(node) {
       materials?.selectNode(node);
     },
@@ -147,6 +188,7 @@ export function createWorkspace({
       if (!existing?.workspace) savedHtml = html;
       state = {
         name,
+        sourcePath:existing?.sourcePath||name,
         workspace: existing?.workspace || reviewAssets.create(html, name, existing?.entry),
         config: existing?.config || null,
         originalHTML: existing?.originalHTML || html,

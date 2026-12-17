@@ -12,13 +12,14 @@ import { createPlayableImporter } from '../files/import.js';
 import { $ } from '../ui/dom.js';
 import '../ui/update.js';
 import '../ui/theme.js';
+import { mountProjects } from '../projects/manager.js';
 const runtime = readRuntime();
 const viewport = createReviewViewport(() => {});
 const bridge = createBridge({
   frame: () => iframe,
   session: () => session,
   timeoutMs: 5000,
-  replies: ['params', 'material', 'capture', 'rewind', 'replayPlan'],
+  replies: ['params', 'material', 'capture', 'rewind', 'replayPlan', 'stateView', 'statePreview'],
 });
 const { post, request } = bridge;
 let iframe,
@@ -45,6 +46,7 @@ const timeline = createTimeline({
   post,
   request,
   replay: replay.restore,
+  onRestore: (frame) => workbench.restoreEdits(frame),
   toast,
   matchViewport: viewport.match,
   pause: () => post('mode', { paused: true }),
@@ -53,6 +55,7 @@ const timeline = createTimeline({
   sync: syncLabels,
 });
 const review = createLiteReview({
+  changed:()=>workbench.projects?.changed(),
   uid,
   toast,
   request,
@@ -119,9 +122,15 @@ async function open(html, name, existing) {
 }
 const importFile = createPlayableImporter((bytes, name, kind, existing) => {
   return open(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), name, existing);
-}, toast);
-const drop = mountReviewFileDrop(importFile, toast);
+}, toast,file=>workbench.projects?.intercept(file));
+const drop = mountReviewFileDrop(importFile, toast, data=>workbench.projects.drop(data));
 bindGameActions(importFile, workbench, closeGame);
+mountProjects(workbench,{
+  toast,cancelImport:importFile.cancel,closeGame,
+  load:(bytes,name,info)=>open(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes),name,info),
+  snapshot:review.snapshot,archived:review.archived,
+});
+$('note-text').addEventListener('input',()=>workbench.projects?.changed());
 function receive(event) {
   const m = bridge.receive(event);
   if (!m) return;

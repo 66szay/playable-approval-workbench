@@ -95,6 +95,15 @@ export function createJournal({ state, chartState }) {
         review.filter === 'performance' ? row.source || '' : '',
       ].filter(Boolean);
       if (context.length) desc.append(element('small', '', context.join(' · ')));
+      if (row.target?.history) {
+        const details = element('details');
+        details.append(element('summary', '', '查看对象状态'));
+        for (const target of row.targets || [row.target]) {
+          const pre = element('pre', 'history-record', JSON.stringify(target, null, 2));
+          details.append(pre);
+        }
+        desc.append(details);
+      }
       if (row.screenshot?.dataUrl || row.drawing) {
         const details = element('details'),
           summary = element('summary', '', row.drawing ? '查看画笔标记' : '查看画面截取');

@@ -5,7 +5,8 @@ export const clip = (s, limit = 160) => String(s ?? '').slice(0, limit);
 export function createProtocol(session) {
   const channel = 'playable-review-v1';
   const sendParent = parent.postMessage.bind(parent);
-  const send = (type, payload) => sendParent({ channel, session, type, payload }, '*');
+  const send = (type, payload, transfer = []) =>
+    sendParent({ channel, session, type, payload }, '*', transfer);
 
   function listen(commands, beforeCommand) {
     const handlers = new Map(Object.entries(commands));

@@ -33,9 +33,21 @@ def check(page, game, out):
     second = next((p for p in points if p['name'] == 'SharedCoachwork'), points[0])
     first = next(p for p in points if abs(p['u'] - second['u']) + abs(p['v'] - second['v']) > .18)
     page.locator('button[data-tool=hand]').click()
+    preview = page.locator('#viewport-preview > .pick-preview')
     for point, modifiers in [(first, []), (second, ['Control'])]:
-        overlay.click(position={'x': game_box['width'] * point['u'], 'y': game_box['height'] * point['v']},
-                      modifiers=modifiers)
+        position = {'x': game_box['width'] * point['u'], 'y': game_box['height'] * point['v']}
+        overlay.hover(position=position)
+        expect(preview).to_have_attribute('data-node-id', point['id'])
+        expect(preview.locator('.pick-preview-label')).to_have_text(point['name'])
+        expect(page.locator('.tree-item[aria-pressed=true]')).to_have_count(int(bool(modifiers)))
+        predicted = preview.locator('.pick-preview-box').bounding_box()
+        if out:
+            page.locator('#stage-panel').screenshot(path=out / ('hover-add.png' if modifiers else 'hover.png'))
+        overlay.click(position=position, modifiers=modifiers)
+        expect(preview).to_be_hidden()
+        expect(page.locator('#object-path')).to_contain_text(point['path'])
+        confirmed = page.locator('#selection-box').bounding_box()
+        assert all(abs(predicted[k] - confirmed[k]) < 2 for k in predicted), (predicted, confirmed)
     expect(page.locator('#object-name')).to_have_text('已选 2 个对象')
     expect(page.locator('#object-path')).to_contain_text(second['path'])
     expect(page.locator('#selection-box')).to_be_visible()
@@ -69,7 +81,7 @@ def check(page, game, out):
     expect(overlay).to_be_hidden()
     expect(page.locator('#selection-box')).to_be_hidden()
     expect(page.locator('.selection-peer')).to_have_count(0)
-    return {'playable':game.name, 'selected':[first['path'], second['path']],
+    return {'playable':game.name, 'selected':[first['path'], second['path']], 'hoverMatchesSelection':True,
             'sidebarResizeKeptSelection':True, 'refittedBothOutlines':True, 'resumeRestoredGame':True}
 
 

@@ -27,6 +27,7 @@ publish();
 
 def verify(page, path):
     page.goto(path.resolve().as_uri())
+    page.locator('[data-pj=empty]').click()
     page.locator('[data-work=params]').click()
     page.locator('#file-input').set_input_files({'name':'test.html','mimeType':'text/html','buffer':DEMO.encode()})
     expect(page.locator('.param-group summary span')).to_have_text(['开局','奖励','动画','引导'])

@@ -1,8 +1,10 @@
 import { $, element } from '../ui/dom.js';
 import { timecode } from './history.js';
 import { createMarkers, isKey, keyframes, reason } from './markers.js';
+import { createStatePreviews } from './previews.js';
 
-export function createKeyframes(select) {
+export function createKeyframes(select, request) {
+  const previews = createStatePreviews(request);
   const strip = $('timeline-keys');
   const pin = $('timeline-pin');
   const cards = new Map();
@@ -14,7 +16,9 @@ export function createKeyframes(select) {
     caption = element('span'),
     tip = element('small', '', '点击后按 Shift + ← / → 逐个查看关键帧');
   img.alt = '录制帧预览';
-  popup.append(img, caption, tip);
+  const canvas = element('canvas');
+  canvas.hidden = true;
+  popup.append(img, canvas, caption, tip);
   document.body.append(popup);
   const markers = createMarkers($('timeline-ticks'), { select, show, hide });
   let preview, url, selected, first;
@@ -23,6 +27,7 @@ export function createKeyframes(select) {
     popup.hidden = true;
     if (url) URL.revokeObjectURL(url);
     img.removeAttribute('src');
+    previews.show(canvas, null);
     delete popup.dataset.serial;
     url = preview = null;
   }
@@ -31,15 +36,19 @@ export function createKeyframes(select) {
     if (frame !== preview) {
       hide();
       preview = frame;
-      url = URL.createObjectURL(frame.blob);
-      img.src = url;
-      const scale = Math.min(
-        320 / frame.width,
-        (innerWidth - 30) / frame.width,
-        Math.min(410, innerHeight * 0.48, Math.max(70, top - 58)) / frame.height,
-      );
-      img.style.width = Math.round(scale * frame.width) + 'px';
-      img.style.height = Math.round(scale * frame.height) + 'px';
+      img.hidden = !frame.blob;
+      if (frame.stateOnly) previews.show(canvas, frame);
+      if (frame.blob) {
+        url = URL.createObjectURL(frame.blob);
+        img.src = url;
+        const scale = Math.min(
+          320 / frame.width,
+          (innerWidth - 30) / frame.width,
+          Math.min(410, innerHeight * 0.48, Math.max(70, top - 58)) / frame.height,
+        );
+        img.style.width = Math.round(scale * frame.width) + 'px';
+        img.style.height = Math.round(scale * frame.height) + 'px';
+      }
       popup.dataset.serial = frame.serial;
       popup.hidden = false;
     }
@@ -49,18 +58,32 @@ export function createKeyframes(select) {
     const label = (kind ? kind + ' · ' : '') + timecode(frame.ms) + ' · #' + frame.serial + cluster;
     if (caption.textContent !== label) caption.textContent = label;
     popup.dataset.kind = kind;
-    const w = popup.offsetWidth;
-    popup.style.left = Math.max(6, Math.min(x - w / 2, innerWidth - w - 6)) + 'px';
-    popup.style.top = Math.max(6, top - popup.offsetHeight - 8) + 'px';
+    anchor = { x, top };
+    position();
   }
+  let anchor;
+  function position() {
+    if (!anchor || popup.hidden) return;
+    popup.style.left =
+      Math.max(6, Math.min(anchor.x - popup.offsetWidth / 2, innerWidth - popup.offsetWidth - 6)) + 'px';
+    popup.style.top = Math.max(6, anchor.top - popup.offsetHeight - 8) + 'px';
+  }
+  new ResizeObserver(position).observe(popup);
   function make(frame) {
     const button = element('button', 'tl-key');
     button.type = 'button';
     button.dataset.serial = frame.serial;
     const thumbnail = element('img');
-    thumbnail.src = URL.createObjectURL(frame.blob);
+    if (frame.blob) thumbnail.src = URL.createObjectURL(frame.blob);
+    else {
+      thumbnail.hidden = true;
+      button.classList.add('state-key');
+      strip.classList.add('state-keys');
+    }
     thumbnail.alt = '';
     thumbnail.draggable = false;
+    const mini = frame.stateOnly ? element('canvas') : null;
+    if (mini) button.append(mini);
     const text = element('span'),
       kind = element('b');
     text.setAttribute('aria-hidden', 'true');
@@ -82,7 +105,7 @@ export function createKeyframes(select) {
       hide();
       select(frame);
     };
-    return { button, thumbnail, kind };
+    return { button, thumbnail, kind, mini };
   }
 
   function markActive(frame) {
@@ -98,13 +121,14 @@ export function createKeyframes(select) {
   // Only thumbnails own long-lived object URLs. Release them on eviction and
   // reuse the same buttons while recording so keyboard focus and hover survive.
   function render(frames) {
+    if (!frames.length) previews.reset();
     first = frames[0];
     const visible = keyframes(frames).slice(-2);
     if (preview && !frames.includes(preview)) hide();
     for (const [frame, card] of cards) {
       if (visible.includes(frame)) continue;
       if (frame === preview) hide();
-      URL.revokeObjectURL(card.thumbnail.src);
+      if (card.thumbnail.src) URL.revokeObjectURL(card.thumbnail.src);
       card.button.remove();
       cards.delete(frame);
     }
@@ -114,6 +138,7 @@ export function createKeyframes(select) {
         card = make(frame);
         cards.set(frame, card);
         strip.insertBefore(card.button, strip.children[index] || null);
+        if (card.mini) previews.show(card.mini, frame);
       }
       const label = reason(frame);
       if (card.kind.textContent !== label) {

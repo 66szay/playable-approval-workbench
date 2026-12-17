@@ -1,3 +1,5 @@
+import { drawPausedScene } from './cocos-history.js';
+
 // Both views use the paused scene. Render the game composition on edits, then
 // render the observer alone to the same swapchain before the browser presents.
 window.createReviewWorldCamera = function (publish, projectPoint) {
@@ -57,6 +59,23 @@ window.createReviewWorldCamera = function (publish, projectPoint) {
     node.removeFromParent();
     node.destroy();
     publish({ active: false });
+  }
+  function suspend() {
+    if (!observer) return;
+    const camera = main,
+      center = pivot,
+      radius = distance,
+      position = observer.node.worldPosition.clone(),
+      rotation = observer.node.worldRotation.clone();
+    close();
+    return () => {
+      if (observer || projectCamera() !== camera || !open(true)) return false;
+      pivot = center;
+      distance = radius;
+      observer.node.setWorldPosition(position);
+      observer.node.setWorldRotation(rotation);
+      return true;
+    };
   }
   function open(optional = false) {
     if (observer) return true;
@@ -153,13 +172,13 @@ window.createReviewWorldCamera = function (publish, projectPoint) {
     const director = cc.director;
     if (!observer?.isValid || !main?.isValid || observer.node.scene !== director.getScene()) {
       close();
-      director.tick(0);
+      drawPausedScene(director);
       return;
     }
     const cam = observer.camera;
     let image;
     if (refreshGame) {
-      director.root.frameMove(0);
+      drawPausedScene(director);
       image = thumbnail(cc.game.canvas, view.rotated);
     }
     // Keep the project components enabled, including Canvas cameras and scripts.
@@ -168,7 +187,7 @@ window.createReviewWorldCamera = function (publish, projectPoint) {
     try {
       for (const c of enabled) c.enabled = false;
       cam.enabled = true;
-      director.tick(0);
+      drawPausedScene(director);
     } finally {
       cam.enabled = false;
       for (const c of enabled) c.enabled = true;
@@ -180,6 +199,7 @@ window.createReviewWorldCamera = function (publish, projectPoint) {
       return observer;
     },
     open,
+    suspend,
     close,
     navigate,
     render,

@@ -3,14 +3,17 @@
     <h2 id="skill-guide-title">工作台使用指南</h2>
     <form method="dialog"><button type="submit" autofocus>关闭</button></form>
   </header>
+  {{include:projects/guide}}
   <section>
     <h3>第一次审阅试玩</h3>
     <p>拖入单文件试玩或 ZIP。用视口右上角的「自定义尺寸」输入宽高，或拖动画布边缘和四角。点「暂停」后可选中对象，写下问题并记录批注，最后点「导出审阅 JSON」。</p>
     <p>画笔的圆形和方形从左上角拖到右下角。按住 Shift 或勾选「等比」可画正圆和正方形。Ctrl+Z 或 ⌘Z 可撤销最近一笔，退出画笔后可撤销对象变换、显隐和镜头调整。</p>
   </section>
   {{include:timeline/guide}}
+  {{include:knowledge/guide}}
   <section>
     <h3>暂停后点选和观察</h3>
+    <p>使用「选择 Q」或编辑器相机时，把鼠标移到对象上。青色虚线框和名称会提示单击将选中的对象。悬停时原选区保持不变。</p>
     <p>普通 2D 试玩暂停后直接点选，按住 Ctrl 或 ⌘ 增减对象，触屏可打开「多选」。自绘画布的绘制区域可用于定位和批注。支持的 3D 试玩可拖动环绕、Shift 拖动平移、滚轮缩放。点「重置视角」回到主镜头。</p>
   </section>
   {{include:approval/guide}}

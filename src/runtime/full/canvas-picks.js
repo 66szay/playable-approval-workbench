@@ -126,39 +126,64 @@ export function createCanvasPicks(domVisibility) {
       add(ctx, state, state.path.b, state.path.name, method);
     });
 
-  function append(el, parent, nodes, maxNodes) {
+  function recent(el) {
     const state = states.get(el);
-    if (
-      !paused ||
-      !state ||
-      window.reviewSandLayers ||
-      state.width !== el.width ||
-      state.height !== el.height
-    )
-      return;
-    // Some games repaint sprites without clearing first. Coalesce repeated
-    // draws only on pause, retaining the latest paint order for hit testing.
+    if (!state || window.reviewSandLayers || state.width !== el.width || state.height !== el.height)
+      return [];
+    // Coalesce repeated repaints at inspection/sample time, retaining the
+    // latest paint order without changing the live hit index.
     const unique = new Map();
     for (const item of state.items) {
       const key = [item.left, item.top, item.right, item.bottom, item.method].join(',');
       unique.delete(key);
       unique.set(key, item);
     }
+    return [...unique.values()];
+  }
+
+  function describe(parent, item, order) {
+    const name = item.name + ' · ' + order;
+    return {
+      id: item.id,
+      parentId: parent.id,
+      kind: 'canvas-draw',
+      name,
+      path: clip(parent.path + '/' + name, 1024),
+      components: ['Canvas 2D', item.method],
+      visible: parent.visible,
+      localVisible: true,
+      hiddenByParent: !parent.visible,
+    };
+  }
+
+  function bounds(el, rect, item) {
+    const sx = rect.width / el.width,
+      sy = rect.height / el.height;
+    return {
+      x: rect.x + item.left * sx,
+      y: rect.y + item.top * sy,
+      w: (item.right - item.left) * sx,
+      h: (item.bottom - item.top) * sy,
+    };
+  }
+
+  function frameNodes(el, parent, rect, visit) {
+    const items = recent(el);
+    for (let i = items.length - 1; i >= 0; --i) {
+      const node = describe(parent, items[i], i + 1);
+      node.treeOrder = i;
+      node.bounds = bounds(el, rect, items[i]);
+      if (!visit(node)) return true;
+    }
+    return false;
+  }
+
+  function append(el, parent, nodes, maxNodes) {
+    if (!paused) return;
     let order = 0;
-    for (const item of unique.values()) {
+    for (const item of recent(el)) {
       if (nodes.length >= maxNodes) break;
-      const name = item.name + ' · ' + ++order;
-      const node = {
-        id: item.id,
-        parentId: parent.id,
-        kind: 'canvas-draw',
-        name,
-        path: clip(parent.path + '/' + name, 1024),
-        components: ['Canvas 2D', item.method],
-        visible: parent.visible,
-        localVisible: true,
-        hiddenByParent: !parent.visible,
-      };
+      const node = describe(parent, item, ++order);
       nodes.push(node);
       index.set(node.id, { el, node, item });
     }
@@ -172,20 +197,8 @@ export function createCanvasPicks(domVisibility) {
   function inspect(id) {
     const row = index.get(id);
     if (!row?.el.isConnected) return null;
-    const { el, node, item } = row,
-      rect = el.getBoundingClientRect();
-    const sx = rect.width / el.width,
-      sy = rect.height / el.height;
-    return {
-      ...node,
-      ...visibility(id),
-      bounds: {
-        x: rect.x + item.left * sx,
-        y: rect.y + item.top * sy,
-        w: (item.right - item.left) * sx,
-        h: (item.bottom - item.top) * sy,
-      },
-    };
+    const { el, node, item } = row;
+    return { ...node, ...visibility(id), bounds: bounds(el, el.getBoundingClientRect(), item) };
   }
   function pick(el, x, y) {
     const items = paused && states.get(el)?.items;
@@ -198,6 +211,7 @@ export function createCanvasPicks(domVisibility) {
   }
   return {
     append,
+    frameNodes,
     inspect,
     visibility,
     pick,

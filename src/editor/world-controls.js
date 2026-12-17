@@ -1,4 +1,12 @@
-export const createReviewWorldControls = function ({ post, toggle, select, selectedId, selectedKind }) {
+export const createReviewWorldControls = function ({
+  post,
+  request,
+  pickPreview,
+  toggle,
+  select,
+  selectedId,
+  selectedKind,
+}) {
   const $ = (id) => document.getElementById(id);
   const overlay = $('world-overlay'),
     preview = $('main-preview'),
@@ -23,6 +31,7 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     pending = null;
   }
   function queue(action, dx, dy) {
+    pickPreview.clear();
     if (pending?.action !== action) flush();
     pending ||= { action, dx: 0, dy: 0 };
     pending.dx += dx;
@@ -67,6 +76,7 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     previewToggle.title = visible ? '收起主视角小窗' : '显示主视角小窗';
   }
   function update(state) {
+    pickPreview.clear();
     // The director may publish a new set of guides after every camera move.
     // Keep the thumbnail collapsed until the user reopens it or starts a new view.
     if (!state.active || !active) showPreview(!!state.active);
@@ -104,6 +114,7 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
   };
   function jump(action, args) {
     // Pending wheel or pan input belongs to the previous view.
+    pickPreview.clear();
     flush();
     send(action, action === 'focus' ? { id: selectedId() } : args);
   }
@@ -118,6 +129,7 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
       for (const b of modes) b.setAttribute('aria-pressed', String(b === button));
     };
   overlay.onpointerdown = (e) => {
+    pickPreview.clear();
     if (!usable() || drag || !e.isPrimary || ![0, 1, 2].includes(e.button)) return;
     e.preventDefault();
     overlay.focus({ preventScroll: true });
@@ -170,7 +182,20 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     drag.x = e.clientX;
     drag.y = e.clientY;
   }
-  overlay.onpointermove = move;
+  function pointAt(e) {
+    const rect = overlay.getBoundingClientRect();
+    const u = (e.clientX - rect.left) / rect.width,
+      v = (e.clientY - rect.top) / rect.height;
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1) return { u, v };
+  }
+  overlay.onpointermove = (e) => {
+    if (drag) return move(e);
+    const point = pointAt(e);
+    if (!point || !usable() || e.buttons || e.pointerType !== 'mouse' || !$('brush-layer').hidden)
+      return pickPreview.clear();
+    pickPreview.query(() => request('worldCamera', { action: 'hover', ...point }));
+  };
+  overlay.onpointerleave = pickPreview.clear;
   overlay.onpointerup = (e) => {
     if (drag?.id !== e.pointerId) return;
     move(e);
@@ -178,14 +203,13 @@ export const createReviewWorldControls = function ({ post, toggle, select, selec
     stopDrag();
     flush();
     if (click) {
-      const rect = overlay.getBoundingClientRect();
-      const u = (e.clientX - rect.left) / rect.width,
-        v = (e.clientY - rect.top) / rect.height;
-      if (u >= 0 && u <= 1 && v >= 0 && v <= 1)
-        send('pick', { u, v, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey });
+      const point = pointAt(e);
+      if (point)
+        send('pick', { ...point, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey });
     }
   };
   overlay.onpointercancel = overlay.onlostpointercapture = (e) => {
+    pickPreview.clear();
     if (drag?.id === e.pointerId) {
       stopDrag();
       flush();

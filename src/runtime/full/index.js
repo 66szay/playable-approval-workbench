@@ -11,6 +11,8 @@ import { createDomAdapter } from './dom-adapter.js';
 import { createScene } from './scene.js';
 import { createMaterialHandler } from './materials.js';
 import { createSelection } from './selection.js';
+import { captureFrameIndex, createIndexSampler, sanitizeFrameNode } from './frame-index.js';
+import { queryHistory } from './history-query.js';
 
 function start() {
   const session = window.__reviewSession;
@@ -52,17 +54,41 @@ function start() {
   });
   replay.connect(clock);
 
-  const params = installReviewParams({}, () => send('paramsChanged', {}));
+  const params = installReviewParams({}, () => {
+    recorder.paramsChanged?.();
+    send('paramsChanged', {});
+  });
   const layout = window.__reviewDOMLayout;
   const dom = createDomAdapter(layout);
   // Capture shader operations before wrapping WebGL calls to count draws.
   const material = createMaterialHandler({ dom, clock, redraw: () => scene.redraw() });
   const metrics = createMetrics({ clock, send, startedAt });
-  const recorder = createRecorder({ clock, send, read: metrics.read, repeat, replay });
+  const recorder = createRecorder({
+    clock,
+    send,
+    read: metrics.read,
+    now: realTime,
+    getScene: () => scene,
+    params,
+    repeat,
+    replay,
+    inspectFrame: createIndexSampler(realTime, (viewport) => {
+      if (scene.kind === 'dom' && (window.playableReviewScene || window.cc?.director)) discover();
+      return captureFrameIndex(scene, viewport);
+    }),
+  });
   const emit = installEventCapture({ realTime, send, metrics });
   const scene = createScene({ dom, clock, metrics, emit, send, later });
   const selection = createSelection({ scene, send, metrics, clock, layout });
-  const inputs = installInputs({ clock, send, emit, choose: selection.choose });
+  const inputs = installInputs({
+    clock,
+    send,
+    emit,
+    choose: selection.choose,
+    hover: selection.hover,
+    nextFrame,
+    cancelFrame,
+  });
   const discover = () => scene.discover(selection.reset);
   function edited(name) {
     return (payload) => {
@@ -97,6 +123,36 @@ function start() {
       recording: recorder.set,
       releaseFrames: recorder.release,
       replayPlan: recorder.replayPlan,
+      stateView: recorder.command,
+      statePreview: recorder.preview,
+      historyPick(p) {
+        if (!replay.canInspect(p)) throw Error('该历史画面尚未完成校验');
+        if (p.action === 'tree' || p.action === 'inspect') {
+          send('historyPick', {
+            requestId: p.requestId,
+            serial: p.serial,
+            generation: p.generation,
+            nodes: queryHistory(scene.historyReader(), p),
+          });
+          return;
+        }
+        if (
+          (p.action != null && p.action !== 'pick') ||
+          ![p.x, p.y].every(Number.isFinite) ||
+          p.x < 0 ||
+          p.x >= innerWidth ||
+          p.y < 0 ||
+          p.y >= innerHeight
+        )
+          throw Error('该历史画面尚未完成校验');
+        const node = scene.pickHistory(p.x, p.y);
+        send('historyPick', {
+          requestId: p.requestId,
+          serial: p.serial,
+          generation: p.generation,
+          node: node ? sanitizeFrameNode(node) : null,
+        });
+      },
       replayCommit(p) {
         replay.commit(p);
         scene.ready();
@@ -151,6 +207,7 @@ function start() {
   scene.ready();
   replay.startReplay({
     discover,
+    rebuild: recorder.rebuild,
     render: recorder.render,
     pause(snapshot) {
       inputs.setMode({ paused: true, picking: true });

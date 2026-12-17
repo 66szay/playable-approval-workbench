@@ -1,6 +1,6 @@
 {
   "name": "playable-approval-workbench",
-  "version": "1.7.0",
+  "version": "1.9.1",
   "private": true,
   "description": "离线试玩审批工作台，含完整版与精简版",
   "type": "module",

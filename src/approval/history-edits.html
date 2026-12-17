@@ -1,0 +1,24 @@
+<dialog id="history-edit-dialog" aria-labelledby="history-edit-title">
+  <form>
+    <header>
+      <h2 id="history-edit-title">提交历史帧调整建议</h2>
+      <button id="history-edit-cancel" type="button">取消</button>
+    </header>
+    <p id="history-edit-stamp"></p>
+    <p>建议会加入审阅记录，可在「节点与参数审批」中查看和导出。提交后仍待确认，试玩和原件保持不变。</p>
+    <section>
+      <h3>对象局部变换</h3>
+      <div id="history-edit-transforms"></div>
+    </section>
+    <section>
+      <h3>该帧的玩法参数</h3>
+      <div id="history-edit-params"></div>
+    </section>
+    <label for="history-edit-note">调整说明</label>
+    <textarea id="history-edit-note" rows="3" maxlength="1200" placeholder="描述希望达到的效果或需要复查的问题"></textarea>
+    <footer>
+      <span role="status" id="history-edit-status"></span>
+      <button class="accent" id="history-edit-save" type="submit">加入待确认建议</button>
+    </footer>
+  </form>
+</dialog>

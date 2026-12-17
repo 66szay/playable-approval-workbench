@@ -3,11 +3,17 @@
     <div class="panel-head"><h2 id="pkg-approval-title">场景节点树和参数审批</h2><button value="cancel">关闭</button></div>
     <p id="pkg-subject"></p>
     <div id="pkg-summary"></div>
+    <section id="pkg-history-proposals" hidden>
+      <strong id="pkg-history-count"></strong>
+      <p>建议仅供复核，审批决定只适用于导入原件。导出的建议均保持待确认。</p>
+      <div id="pkg-history-list"></div>
+      <button type="submit" value="proposals" id="pkg-history-export">仅导出待确认建议 JSON</button>
+    </section>
     <div id="pkg-replay-reference" hidden>
       <img id="pkg-replay-picture" alt="回放定位画面">
       <div>
         <label><input type="checkbox" id="pkg-include-replay"><span id="pkg-replay-caption"></span></label>
-        <small>预览截图可能包含临时调整，仅供定位。审批仍对应导入原件。</small>
+        <small id="pkg-replay-hint"></small>
       </div>
     </div>
     <label>布局与点选实测<textarea id="pkg-scene-note" placeholder="记录移动的节点、命中位置和重开效果"></textarea></label>
@@ -17,3 +23,4 @@
     <div class="pkg-actions"><button value="changes">退回修改</button><button class="primary" value="approve">通过并导出审批 JSON</button></div>
   </form>
 </dialog>
+{{include:approval/history-edits}}

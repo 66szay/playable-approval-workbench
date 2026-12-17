@@ -73,6 +73,37 @@ export function createCustomAdapter(source) {
     return list.map((n) => ({ ...n, ...read(n.id) }));
   }
 
+  // Read the list once per sample. inspect() above would rebuild the entire
+  // visibility tree for every node. Large worlds use on-demand reconstruction.
+  function frameNodes(visit) {
+    const list = source.nodes();
+    if (!Array.isArray(list) || list.length > 192) return true;
+    const read = customVisibilityReader(list);
+    let partial = false,
+      inspected = 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const entry = list[i];
+      const visibility = read(entry.id);
+      let item;
+      // Hidden groups often carry transforms on their tree entry. Preserve
+      // those even when the game only resolves currently rendered entities.
+      if (visibility?.visible || !entry.position) {
+        try {
+          if (inspected++ < 96) item = source.inspect(entry.id);
+          else partial = true;
+        } catch {
+          partial = true;
+        }
+      }
+      if (item?.id != null && item.id !== entry.id) {
+        item = null;
+        partial = true;
+      }
+      if (!visit(item || entry, entry, { ...visibility, treeOrder: i })) return true;
+    }
+    return partial;
+  }
+
   function setVisible(id, value) {
     source.setVisible(id, value);
     customVisibilityEdits.set(id, value);
@@ -81,7 +112,10 @@ export function createCustomAdapter(source) {
 
   return {
     nodes,
+    frameNodes,
     inspect,
+    // Read only the hit object. A full inspection rebuilds the visibility tree.
+    preview: (id) => source.inspect(id),
     visibilityReader,
     get setVisible() {
       return typeof source.setVisible === 'function' ? setVisible : undefined;

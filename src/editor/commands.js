@@ -25,6 +25,10 @@ export function createCommands({
   const { editVisibility } = hierarchy;
   const { applySelection } = inspector;
   async function editTransform(undo) {
+    if (state.tools.timeline.active) {
+      const { edits } = state.tools.timeline.inspection;
+      return undo ? edits.undo() : edits.submit();
+    }
     if (editing.busy || !review.active || (!undo && !canTransformSelection())) return;
     const last = editing.undoStack.at(-1);
     if (undo && !last) return;

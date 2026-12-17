@@ -2,6 +2,7 @@
 // sample and a final pause sample can be in flight, even with a slow encoder.
 import { trackWebGL, paintRecording } from './recording-surface.js';
 import { createRewind } from './rewind.js';
+import { createStateRecorder } from './state-recorder.js';
 
 // Compare against the last highlighted image as well as the last sample. A
 // gradual transition can be significant even if neighbouring frames are close.
@@ -61,7 +62,9 @@ export function createHighlights() {
   };
 }
 
-export function createRecorder({ clock, send, read, repeat, replay }) {
+export function createRecorder(options) {
+  if (!window.__reviewImages) return createStateRecorder(options);
+  const { clock, send, read, repeat, replay, inspectFrame } = options;
   const rewind = createRewind({ clock, send, replay });
   let enabled = true,
     serial = replay.plan?.highSerial || 0,
@@ -84,8 +87,7 @@ export function createRecorder({ clock, send, read, repeat, replay }) {
   }
   // Store a small colour signature inside the sandbox. The staging game must
   // render the target scene itself before the host releases the live game.
-  function fingerprint(canvas) {
-    const rgba = samplePixels(canvas);
+  function fingerprint(rgba) {
     let value = '';
     for (let i = 0; i < rgba.length; i += 4) value += String.fromCharCode(rgba[i], rgba[i + 1], rgba[i + 2]);
     return value;
@@ -96,7 +98,7 @@ export function createRecorder({ clock, send, read, repeat, replay }) {
     canvas.width = Math.max(1, Math.round(innerWidth * ratio));
     canvas.height = Math.max(1, Math.round(innerHeight * ratio));
     await paintRecording(canvas.getContext('2d'), gl, innerWidth, innerHeight);
-    return fingerprint(canvas);
+    return fingerprint(samplePixels(canvas));
   }
   function noteInput(event) {
     if (enabled && !clock.paused && event.isTrusted && !event.repeat) pendingInput = true;
@@ -128,6 +130,16 @@ export function createRecorder({ clock, send, read, repeat, replay }) {
     };
     rewind.capture(info);
     const checkpoint = replay.capture(info, info.canRestore);
+    // Snapshot geometry before the first await. Even an expensive DOM decode
+    // must never pair the next scene's objects with this frame's image.
+    if (inspectFrame) {
+      try {
+        const data = inspectFrame(info, input);
+        if (data) info.objectData = data;
+      } catch {
+        // An optional game inspection hook must never interrupt recording.
+      }
+    }
     busy++;
     const canvas =
       pool.pop() ||
@@ -142,8 +154,10 @@ export function createRecorder({ clock, send, read, repeat, replay }) {
         replay.discard(info.serial);
         return;
       }
-      if (checkpoint) checkpoint.pixels = fingerprint(canvas);
-      info.highlight = highlight(info, input, () => samplePixels(canvas));
+      let pixels;
+      const readPixels = () => (pixels ||= samplePixels(canvas));
+      if (checkpoint) checkpoint.pixels = fingerprint(readPixels());
+      info.highlight = highlight(info, input, readPixels);
       const blob = canvas.convertToBlob
         ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.78 })
         : await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78));
@@ -172,8 +186,8 @@ export function createRecorder({ clock, send, read, repeat, replay }) {
   document.addEventListener('DOMContentLoaded', () => capture(), { once: true });
   return {
     render,
-    replayPlan({ serial: target, requestId }) {
-      const plan = replay.makePlan(target, rewind.generation + 1, serial);
+    replayPlan({ serial: target, requestId, inspectOnly }) {
+      const plan = replay.makePlan(target, rewind.generation + 1, serial, inspectOnly === true);
       send('replayPlan', { requestId, plan });
     },
     release: ({ first }) => {

@@ -1,10 +1,11 @@
 import { observeInstances } from './instance-capture.js';
 import { createInstanceRenderer } from './instance-renderer.js';
+import { historyDetails } from '../full/history-query.js';
 
 // The editor layer is a sibling of the game's body. The original composite and
 // its UI stay in place underneath it. Returning to the game needs no game tick.
-function createSurface(internal) {
-  const canvas = document.createElement('canvas');
+function createSurface(internal, offscreen = false) {
+  const canvas = offscreen ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
   internal.add(canvas);
   const style = {
     position: 'fixed',
@@ -20,13 +21,14 @@ function createSurface(internal) {
     pointerEvents: 'none',
     zIndex: '2147483647',
   };
-  for (const [key, value] of Object.entries(style))
-    canvas.style.setProperty(
-      key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()),
-      value,
-      'important',
-    );
-  canvas.setAttribute('aria-hidden', 'true');
+  if (!offscreen)
+    for (const [key, value] of Object.entries(style))
+      canvas.style.setProperty(
+        key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()),
+        value,
+        'important',
+      );
+  canvas.setAttribute?.('aria-hidden', 'true');
   const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: true, alpha: false });
   if (!gl) throw Error('独立视图需要 WebGL 2');
   const handles = [];
@@ -36,30 +38,41 @@ function createSurface(internal) {
     handles.push([type, value]);
     return value;
   }
-  function clear() {
-    canvas.remove();
+  function clear(keepPrograms = false) {
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.useProgram(null);
-    for (const [type, value] of handles) gl['delete' + type](value);
-    handles.length = 0;
-    canvas.width = canvas.height = 1;
+    let keep = 0;
+    for (const handle of handles) {
+      const [type, value] = handle;
+      if (keepPrograms && type === 'Program') handles[keep++] = handle;
+      else gl['delete' + type](value);
+    }
+    handles.length = keep;
+    if (!keepPrograms) {
+      canvas.remove?.();
+      canvas.width = canvas.height = 1;
+    }
   }
   return { canvas, gl, allocate, clear };
 }
 
-function createDriver(source, surface) {
+function createDriver(source, surface, historical = false) {
   const { canvas } = source;
-  let frame, renderer, view, error, ids, layer;
+  let frame, renderer, view, error, ids, layer, previous;
+  const programs = historical ? new Map() : undefined;
   const rows = new Map();
-  function prepare() {
+  function prepare(state, size) {
     if (error) throw error;
     if (renderer) return renderer;
     try {
-      frame = source.snapshot();
+      if (historical && !state) throw Error('未显示历史模型');
+      const data = historical ? new Map() : null;
+      frame = source.snapshot(state, previous, data);
+      previous = data;
       if (!frame) throw Error('当前画面没有三维实例');
       layer = surface();
-      renderer = createInstanceRenderer(layer.gl, canvas, frame, layer.allocate);
+      renderer = createInstanceRenderer(layer.gl, canvas, frame, layer.allocate, programs, size);
       return renderer;
     } catch (e) {
       layer?.clear();
@@ -74,8 +87,13 @@ function createDriver(source, surface) {
     prepare().render(view);
     if (!layer.canvas.isConnected) document.documentElement.append(layer.canvas);
   }
-  function clear() {
-    layer?.clear();
+  function clear(reuse = false) {
+    const retain = reuse && programs && programs.size <= 16 && !layer?.gl.isContextLost();
+    layer?.clear(!!retain);
+    if (!retain) {
+      programs?.clear();
+      previous = null;
+    }
     rows.clear();
     error = ids = view = renderer = frame = null;
   }
@@ -160,11 +178,58 @@ function createDriver(source, surface) {
       }
       return { ...row.node, bounds, instance: row.instance };
     },
+    historyReader() {
+      const root = { id: 'instance:root', name: '3D 实例', kind: 'scene', path: '3D 实例', visible: true };
+      const nodes = [root];
+      objects.append(root, nodes, 10001);
+      Object.freeze(nodes);
+      return {
+        nodes: () => nodes,
+        ...historyDetails((id) => (id === root.id ? root : objects.inspect(id)), pick),
+      };
+    },
   };
   return {
     objects,
     draw,
     pick,
+    preview(state, width, height, paused) {
+      if (
+        !historical ||
+        !paused ||
+        !state?.layout ||
+        typeof OffscreenCanvas !== 'function' ||
+        ![width, height].every((v) => Number.isSafeInteger(v) && v > 0 && v <= 640)
+      )
+        return null;
+      clear(true);
+      try {
+        prepare(state, { width, height }).render();
+        if (layer.gl.getError() !== layer.gl.NO_ERROR) throw Error('缩略图无法重绘');
+        return layer.canvas.transferToImageBitmap();
+      } catch {
+        clear();
+        return null;
+      }
+    },
+    show(state) {
+      if (!historical || !state?.layout || !canvas.isConnected) return false;
+      clear(true);
+      try {
+        prepare(state);
+        // The historical clip transform is already part of the renderer.
+        // Keep this opaque model layer separate from the original composite.
+        draw({});
+        if (layer.gl.getError() !== layer.gl.NO_ERROR) throw Error('历史实例无法重绘');
+        return true;
+      } catch {
+        clear();
+        return false;
+      }
+    },
+    get active() {
+      return !!view;
+    },
     focusKind: 'webgl-draw',
     get inspectOnRestore() {
       return !!renderer && rows.size > 0;
@@ -184,17 +249,39 @@ export function observeInstanceCamera(three, internal) {
     three.has(canvas) ||
     !!(window.cc?.director || window.playableReviewCamera || window.rv?.flow);
   const find = observeInstances(skip);
-  let surface, driver;
+  let surface, historySurface, previewSurface, driver;
   function editor() {
     if (!surface || surface.gl.isContextLost()) surface = createSurface(internal);
     return surface;
+  }
+  function preview() {
+    if (!historySurface || historySurface.gl.isContextLost()) historySurface = createSurface(internal);
+    return historySurface;
+  }
+  function thumbnail() {
+    if (!previewSurface || previewSurface.gl.isContextLost()) previewSurface = createSurface(internal, true);
+    return previewSurface;
   }
   return () => {
     const source = find();
     if (!source) return;
     if (driver?.objects.canvas !== source.canvas) {
+      driver?.history.leave();
       driver?.objects.clear();
       driver = createDriver(source, editor);
+      const recorded = createDriver(source, preview, true);
+      const small = createDriver(source, thumbnail, true);
+      const current = driver.objects.historyReader;
+      driver.history = {
+        capture: source.capture,
+        show: recorded.show,
+        preview: small.preview,
+        leave() {
+          recorded.objects.clear();
+          small.objects.clear();
+        },
+      };
+      driver.objects.historyReader = () => (recorded.active ? recorded.objects.historyReader() : current());
     }
     return driver;
   };

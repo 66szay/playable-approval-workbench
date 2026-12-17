@@ -109,6 +109,7 @@ export function prepare(html, session, runtime) {
     sessionStorageFallback.toString() +
     ')();\n' +
     sessionHeader(session) +
+    (window.location?.hash === '#image-replay' ? 'window.__reviewImages=true;\n' : '') +
     (window.reviewPackage.edition === 'lite'
       ? ''
       : 'window.__reviewDOMLayout=(' + createDOMLayout.toString() + ')();\n') +

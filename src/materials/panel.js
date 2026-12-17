@@ -1,4 +1,5 @@
-import { $, say, title, download } from '../ui/dom.js';
+import { exportJSON } from '../storage/exports.js';
+import { $, say, title } from '../ui/dom.js';
 export function createMaterialPanel({
   current,
   visible,
@@ -392,8 +393,7 @@ export function createMaterialPanel({
   );
   action(
     'mat-export',
-    async (s) =>
-      download(title(s) + '-材质.json', JSON.stringify(await call('config'), null, 2), 'application/json'),
+    async (s) => exportJSON(title(s) + '-材质.json', await call('config')),
     'material-status',
   );
   $('mat-import').onclick = () => $('mat-file').click();

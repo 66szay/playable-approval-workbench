@@ -1,15 +1,37 @@
 // Keep the most recently painted back buffer, including on frames where only
 // a 2D HUD changes. Do not request preserveDrawingBuffer on the game's behalf.
 export function trackWebGL(isRecording) {
-  const copies = new WeakMap();
+  const surfaces = new WeakMap();
   const pending = new Set();
   const proto = HTMLCanvasElement.prototype;
   const getContext = proto.getContext;
   proto.getContext = function (kind, ...args) {
     const context = Reflect.apply(getContext, this, [kind, ...args]);
-    if (context && /^(experimental-)?webgl2?$/i.test(kind) && !copies.has(this)) {
-      const canvas = this;
-      copies.set(canvas, null);
+    if (context && /^(experimental-)?webgl2?$/i.test(kind) && !surfaces.has(this)) observe(this, context);
+    return context;
+  };
+
+  function observe(canvas, context) {
+    const surface = { context, image: null, wrapped: false };
+    surfaces.set(canvas, surface);
+    function reset() {
+      pending.delete(canvas);
+      surface.image = null;
+    }
+    function configure() {
+      reset();
+      // Check the actual context, not the options passed to getContext. A
+      // preserved buffer is already readable at sample time, even when idle.
+      try {
+        if (context.getContextAttributes?.()?.preserveDrawingBuffer === true) {
+          surface.image = canvas;
+          return;
+        }
+      } catch {
+        // Unknown attributes require the same protection as a discarded buffer.
+      }
+      if (surface.wrapped) return;
+      surface.wrapped = true;
       for (const method of [
         'clear',
         'drawArrays',
@@ -23,7 +45,7 @@ export function trackWebGL(isRecording) {
         const original = context[method];
         if (typeof original !== 'function') continue;
         context[method] = function (...params) {
-          if (isRecording() && !pending.has(canvas)) {
+          if (!pending.has(canvas) && surface.image !== canvas && isRecording()) {
             if (!pending.size) queueMicrotask(flush);
             pending.add(canvas);
           }
@@ -31,14 +53,18 @@ export function trackWebGL(isRecording) {
         };
       }
     }
-    return context;
-  };
+    canvas.addEventListener('webglcontextlost', reset);
+    canvas.addEventListener('webglcontextrestored', configure);
+    configure();
+  }
 
   function flush() {
     for (const source of pending) {
       if (!source.isConnected || !source.width || !source.height) continue;
+      const surface = surfaces.get(source);
+      if (surface.context.isContextLost?.()) continue;
       try {
-        const copy = copies.get(source) || document.createElement('canvas');
+        const copy = surface.image || document.createElement('canvas');
         const scale = Math.min(1, 640 / Math.max(source.width, source.height));
         const w = Math.max(1, Math.round(source.width * scale));
         const h = Math.max(1, Math.round(source.height * scale));
@@ -49,20 +75,24 @@ export function trackWebGL(isRecording) {
         const ctx = copy.getContext('2d');
         ctx.globalCompositeOperation = 'copy';
         ctx.drawImage(source, 0, 0, w, h);
-        copies.set(source, copy);
+        surface.image = copy;
       } catch {
-        copies.set(source, null);
+        surface.image = null;
       }
     }
     pending.clear();
   }
   return {
     flush,
-    image: (canvas) => (copies.has(canvas) ? copies.get(canvas) : canvas),
+    image(canvas) {
+      const surface = surfaces.get(canvas);
+      if (!surface) return canvas;
+      return surface.context.isContextLost?.() ? null : surface.image;
+    },
   };
 }
 
-function visible(element) {
+export function visible(element) {
   const box = element.getBoundingClientRect();
   return (
     box.width &&
@@ -77,7 +107,7 @@ function visible(element) {
 
 // Serialize only a small, inert visual copy. No game script, iframe or
 // executable HTML crosses the sandbox. Leave the actual canvases to drawImage.
-function domImage(hasCanvas) {
+function domImage(hasCanvas, firstCanvas, background = false) {
   const skip = 'script,iframe,object,embed,link,meta,base,title,template,noscript,audio,source';
   if (hasCanvas) {
     // Canvas-only playables (including WebGL + HUD) never need SVG decoding.
@@ -100,7 +130,17 @@ function domImage(hasCanvas) {
       if (/^on|^srcdoc$/i.test(attr.name)) item.removeAttribute(attr.name);
     }
     if (node.matches('canvas,video')) item.style.setProperty('opacity', '0', 'important');
-    if (node.matches('input[type=password]')) item.removeAttribute('value');
+    // A full-bleed background sibling before a canvas must never cover it.
+    // Keep placeholders in both passes so grid/flex layout stays identical.
+    if (firstCanvas && !node.contains(firstCanvas) && !node.matches('style,head')) {
+      const behind = !!(firstCanvas.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING);
+      if (behind !== background) item.style.setProperty('visibility', 'hidden', 'important');
+    }
+    if (node.matches('input,textarea,select,[contenteditable],[role=textbox]')) {
+      item.removeAttribute('value');
+      item.style.setProperty('opacity', '0', 'important');
+      return item;
+    }
     if (animated.has(node)) {
       const current = getComputedStyle(node);
       for (const key of [
@@ -143,20 +183,17 @@ function domImage(hasCanvas) {
   return img;
 }
 
-export async function paintRecording(ctx, gl, width, height) {
+export async function paintRecording(ctx, gl, width, height, options = {}) {
   const w = ctx.canvas.width,
     h = ctx.canvas.height;
   ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
-  for (const color of [
-    '#11171b',
-    getComputedStyle(document.documentElement).backgroundColor,
+  const colors = [
     getComputedStyle(document.body).backgroundColor,
-  ]) {
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, width, height);
-  }
+    getComputedStyle(document.documentElement).backgroundColor,
+    '#11171b',
+  ];
   gl.flush();
-  const layers = Array.from(document.querySelectorAll('canvas,video'))
+  const layers = (options.layers || Array.from(document.querySelectorAll('canvas,video')))
     .filter(visible)
     .map((el) => ({ el, style: getComputedStyle(el) }))
     .sort((a, b) => (Number(a.style.zIndex) || 0) - (Number(b.style.zIndex) || 0));
@@ -172,15 +209,38 @@ export async function paintRecording(ctx, gl, width, height) {
     painted++;
   }
   ctx.globalAlpha = 1;
+  if (options.layers && !painted) throw Error('缺少可读的画布');
   try {
-    const overlay = domImage(layers.length > 0);
+    const first = options.composite && layers[0]?.el;
+    const split =
+      first &&
+      [...document.body.querySelectorAll(':not(canvas,script,style)')].some(
+        (el) =>
+          !el.contains(first) &&
+          first.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING &&
+          visible(el),
+      );
+    const overlay = !options.canvasOnly && domImage(layers.length > 0, split && first);
     if (overlay) {
-      await overlay.decode();
+      const back = split && domImage(true, first, true);
+      await Promise.all([overlay.decode(), back && back.decode()]);
+      if (back) {
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.drawImage(back, 0, 0, width, height);
+        ctx.globalCompositeOperation = 'source-over';
+      }
       ctx.drawImage(overlay, 0, 0, width, height);
       return painted ? 'composite' : 'dom';
     }
   } catch {
     if (painted) return 'canvas-only';
+  } finally {
+    ctx.globalCompositeOperation = 'destination-over';
+    for (const color of colors) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.globalCompositeOperation = 'source-over';
   }
   if (!painted) throw Error('无法读取画面');
   return 'canvas';

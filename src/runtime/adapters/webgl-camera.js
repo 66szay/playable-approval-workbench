@@ -134,6 +134,9 @@ function watch(gl, skip) {
     framebuffer;
   let view = new DOMMatrix(),
     captured = 0;
+  let resources = 0,
+    historical = null;
+  let previewGeometry, previewRevision;
   function wrap(method, after) {
     const base = gl[method];
     if (!base) return;
@@ -223,6 +226,23 @@ function watch(gl, skip) {
       'disableVertexAttribArray',
     ]) {
       wrap(method, () => {
+        if (
+          [
+            'bufferData',
+            'bufferSubData',
+            'texImage2D',
+            'texSubImage2D',
+            'deleteTexture',
+            'deleteBuffer',
+            'deleteProgram',
+            'bindVertexArray',
+            'vertexAttribPointer',
+            'bindTexture',
+            'clearColor',
+            'viewport',
+          ].includes(method)
+        )
+          resources++;
         if (draws.length) invalid = true;
       });
     }
@@ -282,12 +302,12 @@ function watch(gl, skip) {
   const objects = {
     canvas,
     clear: () => rows.clear(),
-    append(parent, nodes, limit) {
-      rows.clear();
+    append(parent, nodes, limit, index = rows) {
+      index.clear();
       try {
         const geometry = positionData(gl, program, buffers);
         if (!geometry) return;
-        for (const [i, draw] of draws.entries()) {
+        for (const [i, draw] of (historical || draws).entries()) {
           if (nodes.length >= limit) break;
           const shape = geometry(draw);
           if (!shape) continue;
@@ -304,7 +324,7 @@ function watch(gl, skip) {
             localVisible: true,
             hiddenByParent: !parent.visible,
           };
-          rows.set(id, {
+          index.set(id, {
             node,
             modelView: modelView(draw.values),
             geometry: shape,
@@ -316,20 +336,40 @@ function watch(gl, skip) {
         /* Unavailable geometry can still be inspected as a canvas. */
       }
     },
-    inspect(id) {
-      const row = rows.get(id);
+    inspect(id, index = rows) {
+      const row = index.get(id);
       if (!row) return;
       return { ...row.node, bounds: outline(row, canvas.getBoundingClientRect(), view) };
     },
-    pick(x, y) {
-      if (!rows.size) return;
+    pick(x, y, index = rows) {
+      if (!index.size) return;
       const rect = canvas.getBoundingClientRect();
       let selected = null;
-      for (const [id, row] of rows) {
+      for (const [id, row] of index) {
         const b = outline(row, rect, view);
         if (b && x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h) selected = id;
       }
       return selected;
+    },
+    historyReader() {
+      // Keep recorded geometry out of the live inspector's lookup table.
+      const index = new Map();
+      const name = canvas.id ? 'canvas#' + canvas.id : 'canvas';
+      const root = {
+        id: 'webgl:canvas',
+        name,
+        path: name,
+        kind: 'dom',
+        components: ['canvas'],
+        visible: true,
+      };
+      const nodes = [root];
+      objects.append(root, nodes, 10000, index);
+      return {
+        nodes: () => nodes,
+        inspect: (id) => (id === root.id ? root : objects.inspect(id, index)),
+        pick: (x, y) => objects.inspect(objects.pick(x, y, index), index) || null,
+      };
     },
   };
   const apply = (set, camera) => {
@@ -342,6 +382,63 @@ function watch(gl, skip) {
   const driver = {
     canvas,
     objects,
+    history: {
+      capture() {
+        if (invalid || unsupported || !draws.length || historical || framebuffer) return null;
+        // Draw records already own immutable snapshots of their uniforms. No
+        // GPU readback. A changed vertex/texture binding invalidates the path.
+        let bytes = 128;
+        for (const item of draws) {
+          bytes += 128;
+          for (const data of item.values.values()) bytes += 128 + (data.args.at(-1)?.length || 0) * 8;
+        }
+        return { state: { list: draws.slice(), resources, mask }, bytes };
+      },
+      preview(state, width, height, paused) {
+        if (state.resources !== resources || !state.list.length) return;
+        // Only consult geometry while paused. During play use the recorded
+        // projection and model origin without synchronising with the GPU.
+        if (paused && previewRevision !== resources) {
+          previewGeometry = positionData(gl, program, buffers);
+          previewRevision = resources;
+        }
+        const surface = new OffscreenCanvas(width, height),
+          ctx = surface.getContext('2d');
+        ctx.fillStyle = '#253448';
+        ctx.fillRect(0, 0, width, height);
+        const rect = { left: 0, top: 0, width, height },
+          identity = new DOMMatrix();
+        let count = 0;
+        for (const draw of state.list) {
+          const matrix = modelView(draw.values);
+          const projection = new DOMMatrix(draw.values.get(key).args[2]);
+          const shape = previewRevision === resources && previewGeometry?.(draw);
+          const b = shape && outline({ geometry: shape, modelView: matrix, projection }, rect, identity);
+          ctx.fillStyle = ['#6ebaba', '#ecb573', '#8caad4', '#ba90be'][count % 4];
+          if (b) ctx.fillRect(b.x, b.y, b.w, b.h);
+          else {
+            const p = projection.multiply(matrix).transformPoint({ x: 0, y: 0, z: 0 });
+            if (p.w <= 0 || Math.abs(p.x) > p.w || Math.abs(p.y) > p.w) continue;
+            ctx.beginPath();
+            ctx.arc(((p.x / p.w + 1) * width) / 2, ((1 - p.y / p.w) * height) / 2, 4, 0, 2 * Math.PI);
+            ctx.fill();
+          }
+          count++;
+        }
+        if (count) return surface.transferToImageBitmap();
+      },
+      show(state) {
+        if (state.resources !== resources || state.mask !== mask) return false;
+        historical = state.list;
+        driver.draw(null);
+        return true;
+      },
+      leave() {
+        if (!historical) return;
+        historical = null;
+        driver.draw(null);
+      },
+    },
     read() {
       const depths = draws
         .map((d) => -modelView(d.values).m43)
@@ -368,7 +465,7 @@ function watch(gl, skip) {
       drawing = true;
       try {
         gl.clear(mask);
-        for (const draw of draws) {
+        for (const draw of historical || draws) {
           apply(draw.values, view);
           gl[draw.method](...draw.args);
         }

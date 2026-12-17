@@ -1,0 +1,747 @@
+<!doctype html>
+<!-- playable-knowledge-portal v1 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'"
+    />
+    <title>知识库与项目 · 休闲试玩开发管线</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --surface: #1c212e;
+        --panel: #161b27;
+        --line: #303748;
+        --muted: #a1acc4;
+        --blue: #96bbff;
+        --accent: #366bdb;
+        --ok: #5dd6b1;
+      }
+      body {
+        margin: 0;
+        background: #10131b;
+        color: #f1f5ff;
+        font:
+          14px/1.62 'Segoe UI',
+          'Microsoft YaHei',
+          system-ui,
+          sans-serif;
+      }
+      body > header {
+        background: #151923;
+        border-bottom: 1px solid var(--line);
+      }
+      .top,
+      main {
+        width: min(1340px, 94%);
+        margin: auto;
+      }
+      .top,
+      nav,
+      .row,
+      .controls,
+      .status,
+      .actions,
+      .poster,
+      .chips {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .top {
+        min-height: 62px;
+        padding: 12px 0;
+      }
+      .top strong {
+        font-size: 16px;
+        font-weight: 630;
+      }
+      .top svg {
+        flex: none;
+        width: 27px;
+        color: var(--blue);
+      }
+      nav {
+        margin-left: auto;
+        gap: 18px;
+        font-size: 13px;
+      }
+      a {
+        color: var(--blue);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 29px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      h3 {
+        font-size: 16px;
+        word-break: break-word;
+      }
+      h1 + span {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      main {
+        padding: 28px 0 44px;
+      }
+      h2 small {
+        margin-left: 9px;
+      }
+      p,
+      small {
+        color: var(--muted);
+      }
+      small {
+        font-size: 12px;
+      }
+      button,
+      a.btn,
+      select,
+      input {
+        font: inherit;
+        font-size: 13px;
+        border-radius: 7px;
+        border: 1px solid #3c475f;
+        background: #252e40;
+        padding: 7px 12px;
+        min-height: 36px;
+        color: #eaf2ff;
+      }
+      button,
+      select,
+      a.btn {
+        cursor: pointer;
+      }
+      button:hover,
+      a.btn:hover {
+        border-color: var(--blue);
+        background: #2b3953;
+        text-decoration: none;
+      }
+      button.primary,
+      a.primary {
+        background: var(--accent);
+        border-color: #5785e5;
+        color: white;
+        font-weight: 600;
+      }
+      button.primary:hover,
+      a.primary:hover {
+        background: #457ae5;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 2px solid #7faaff;
+        outline-offset: 2px;
+      }
+      .status {
+        margin-left: auto;
+        margin-top: 4px;
+      }
+      .status i {
+        height: 8px;
+        width: 8px;
+        border-radius: 50%;
+        background: var(--ok);
+      }
+      .status .warn,
+      .warning {
+        color: #ffbc7a;
+      }
+      .status .warn i {
+        background: #ffbc7a;
+      }
+      #shelves {
+        display: grid;
+        gap: 14px;
+        margin: 20px 0 25px;
+      }
+      #examples:not(:empty) {
+        margin: -9px 0 21px;
+        padding: 0 3px;
+        gap: 17px;
+        font-size: 13px;
+      }
+      #examples a {
+        border-bottom: 1px dotted #5178b8;
+      }
+      .shelf,
+      .box {
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+      }
+      .shelf {
+        padding: 22px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+      }
+      .shelf .left {
+        flex: 1;
+      }
+      .shelf h2 {
+        font-size: 23px;
+      }
+      .shelf p {
+        margin: 3px 0 0;
+      }
+      .chips {
+        gap: 7px;
+        margin: 12px 0 18px;
+      }
+      .chips span {
+        font-size: 12px;
+        color: #c4d7ff;
+        border-radius: 5px;
+        background: #26324b;
+        padding: 3px 8px;
+      }
+      .poster {
+        flex: 0 1 48%;
+        display: grid;
+        gap: 9px;
+        grid-template-columns: repeat(4, 1fr);
+        grid-template-rows: 84px 84px;
+      }
+      .poster img {
+        display: block;
+        object-fit: contain;
+        border: 1px solid #323a4e;
+        background: #131824;
+        height: 100%;
+        width: 100%;
+        min-width: 0;
+        border-radius: 8px;
+      }
+      .poster img:first-child {
+        grid-row: span 2;
+        grid-column: span 2;
+      }
+      .box {
+        padding: 20px;
+        min-width: 0;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.44fr) minmax(365px, 1fr);
+        gap: 18px;
+      }
+      .controls {
+        margin: 16px 0 14px;
+      }
+      .controls input {
+        flex: 1;
+        min-width: 130px;
+      }
+      input,
+      select {
+        background: #141a26;
+        color: #edf2fb;
+      }
+      #projects {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        max-height: 458px;
+        overflow: auto;
+        padding: 2px 6px 2px 2px;
+      }
+      .project {
+        flex: none;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(60px, auto) 70px;
+        align-items: center;
+        gap: 11px;
+        padding: 11px;
+        border: 1px solid transparent;
+        background: transparent;
+        border-bottom-color: var(--line);
+        text-align: left;
+      }
+      .project span:first-child {
+        min-width: 0;
+      }
+      .project b,
+      .project small {
+        display: block;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .project b {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .project[aria-pressed='true'] {
+        background: #243552;
+        border-color: #5986d8;
+      }
+      .project em {
+        white-space: nowrap;
+        font:
+          12px 'Segoe UI',
+          'Microsoft YaHei';
+        color: #a6c3ff;
+      }
+      .project em[data-type='cocos'] {
+        color: #83dfbb;
+      }
+      .project i {
+        white-space: nowrap;
+        text-align: right;
+        font-style: normal;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      #chosen {
+        margin: 11px 0 2px;
+        color: var(--blue);
+        font-size: 16px;
+      }
+      #detail {
+        word-break: break-all;
+        font-size: 12px;
+      }
+      label {
+        display: block;
+        margin: 14px 0;
+        font-size: 12px;
+        color: #cedafa;
+      }
+      label select,
+      label input {
+        display: block;
+        width: 100%;
+        margin-top: 5px;
+      }
+      .steps {
+        padding: 9px 10px;
+        background: #151b29;
+        color: #b6c8e6;
+        border-radius: 6px;
+        font-size: 12px;
+      }
+      pre {
+        background: #101621;
+        border: 1px solid var(--line);
+        color: #d7e5ff;
+        font:
+          12px/1.65 Consolas,
+          'Microsoft YaHei',
+          monospace;
+        padding: 12px;
+        border-radius: 8px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        user-select: all;
+      }
+      #copy-note {
+        font-size: 12px;
+        color: var(--ok);
+      }
+      .help {
+        font-size: 12px;
+        line-height: 1.7;
+        margin: 11px 0;
+      }
+      #maintenance {
+        margin: 18px 0;
+        padding: 16px 20px;
+      }
+      summary {
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .spec {
+        font-size: 13px;
+        margin: 14px 0 0;
+        color: var(--muted);
+      }
+      footer {
+        font-size: 12px;
+        color: #91a2bd;
+      }
+      @media (max-width: 1000px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        .poster {
+          grid-template-columns: repeat(3, 1fr);
+          grid-template-rows: 76px 76px;
+        }
+        .poster img:first-child {
+          grid-column: span 1;
+        }
+        .poster img:nth-child(5) {
+          display: block;
+        }
+        .top nav {
+          gap: 10px;
+        }
+        .shelf {
+          gap: 14px;
+        }
+      }
+      @media (max-width: 720px) {
+        .shelf {
+          display: block;
+        }
+        .box,
+        .shelf {
+          padding: 16px;
+        }
+        .poster {
+          margin-top: 15px;
+          grid-template-columns: repeat(4, 1fr);
+          grid-template-rows: 62px 62px;
+        }
+        .poster img:first-child {
+          grid-column: span 2;
+        }
+        .poster img:nth-child(5) {
+          display: block;
+        }
+        .status,
+        nav {
+          margin-left: 0;
+        }
+        .project {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .project i {
+          display: none;
+        }
+        .actions {
+          gap: 6px;
+        }
+        .top {
+          gap: 7px;
+        }
+        main {
+          padding-top: 15px;
+        }
+        .layout {
+          gap: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="top">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="currentColor" d="M1 9 16 1l15 8-15 8z" />
+          <path fill="#5d89de" d="m1 16 4-2 11 6 11-6 4 2-15 8z" />
+          <path fill="#385eae" d="m1 23 4-2 11 6 11-6 4 2-15 8z" />
+        </svg>
+        <strong>休闲试玩开发管线</strong><small id="version"></small>
+        <nav id="links"></nav>
+      </div>
+    </header>
+    <main>
+      <div class="row">
+        <div>
+          <h1>知识库与项目</h1>
+          <span id="stamp"></span>
+        </div>
+        <div class="status">
+          <i id="light"></i><small id="health"></small><button id="refresh">复制刷新命令</button>
+        </div>
+      </div>
+      <div id="shelves"></div>
+      <div id="examples" class="actions"></div>
+      <div class="layout">
+        <section class="box">
+          <h2>项目目录<small id="total"></small></h2>
+          <div class="controls">
+            <input type="search" id="search" placeholder="查找项目名称或目录" aria-label="搜索项目" /><select
+              id="engine"
+              aria-label="开发入口筛选"
+            >
+              <option value="">全部开发入口</option>
+            </select>
+          </div>
+          <div id="projects"></div>
+        </section>
+        <section class="box">
+          <h2>按项目建库</h2>
+          <h3 id="chosen">请选择左侧项目</h3>
+          <p id="detail"></p>
+          <label>开发入口<select id="route"></select></label>
+          <div class="steps" id="steps"></div>
+          <label
+            >新库标识<input
+              id="identity"
+              maxlength="72"
+              placeholder="建议使用项目英文名"
+              pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,71}"
+          /></label>
+          <pre id="command"></pre>
+          <div class="actions">
+            <button id="copy" class="primary">复制建库命令</button><span id="copy-note" role="status"></span>
+          </div>
+          <p class="help">
+            在管线根目录的 PowerShell
+            中运行。先分析项目，再创建独立知识库和工作流目录。原项目保持不变。已存在同名输出时请换一个标识。
+          </p>
+        </section>
+      </div>
+      <details id="maintenance" class="box">
+        <summary>日常维护与共享</summary>
+        <p class="spec">
+          此页显示上一次扫描结果。工作台里可以预览、组合、选型、拆库与共享。若要让浏览器导出的知识库出现在此处，将其安装到管线，再刷新索引。
+        </p>
+        <pre>
+python -B -X utf8 tools/knowledge_hub.py install --source '.\我的项目.playkb.zip'
+python -B -X utf8 tools/knowledge_hub.py doctor
+python -B -X utf8 tools/knowledge_hub.py refresh</pre
+        >
+        <p class="spec">
+          已登记库可通过 archive 按 ID 归档，之后可以用 install
+          恢复。分享前请核对来源、依赖和授权。资料均在本机处理。
+        </p>
+        <div id="extras" class="actions" style="margin-top: 14px"></div>
+      </details>
+      <footer>
+        工作台本机库与管线目录分别保存。浏览器中移除条目不会更改管线里的原件。项目类型由源码和构建特征判断，可切换开发入口。
+      </footer>
+    </main>
+    <script id="data" type="application/json">
+      <!-- PORTAL_DATA -->
+    </script>
+    <script>
+      'use strict';
+      const $ = (id) => document.getElementById(id),
+        source = JSON.parse($('data').textContent);
+      const make = (tag, text, cls) => {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text != null) n.textContent = text;
+        return n;
+      };
+      const link = (p, text, url, cls) => {
+        const a = make('a', text, cls);
+        a.href = url;
+        p.append(a);
+        return a;
+      };
+      const fmt = (n) => n.toLocaleString('zh-CN');
+      const quote = (x) => "'" + x.replaceAll("'", "''") + "'";
+      const base = 'python -B -X utf8 tools/knowledge_hub.py ';
+      let current;
+      $('version').textContent = source.workbench ? '工作台 v' + source.workbench : '离线目录';
+      $('stamp').textContent =
+        '索引生成于 ' +
+        source.generated.slice(0, 16).replace('T', ' ') +
+        ' · ' +
+        source.audit.libraries.length +
+        ' 个知识库 · ' +
+        source.projects.length +
+        ' 个项目目录';
+      if (source.full) link($('links'), '完整版工作台', 'workbench/playable-workbench.html');
+      if (source.lite) link($('links'), '精简版', 'workbench/playable-workbench-lite.html');
+      if (source.verified) link($('links'), '验收报告', 'reports/验收报告.html');
+      if (source.guide) link($('links'), '使用与维护', 'README.md');
+      if (source.examples.length) {
+        $('examples').append(make('small', '本地示例'));
+        for (const sample of source.examples) link($('examples'), sample.name, sample.url).download = '';
+      }
+      if (source.legacy) link($('extras'), '原知识库说明', '../knowledge-base/README.md', 'btn');
+      link($('extras'), '完整索引 JSON', 'reports/inventory.json', 'btn');
+      const issues = source.audit.issues;
+      $('health').textContent = issues.length
+        ? '有 ' + issues.length + ' 项待检查'
+        : '库文件与开发入口校验通过';
+      if (issues.length) {
+        $('light').style.background = '#ffbc7a';
+        $('health').className = 'warning';
+        $('shelves').append(make('pre', JSON.stringify(issues, null, 2)));
+      }
+      for (const lib of source.audit.libraries) {
+        if (lib.error) continue;
+        const row = make('article', null, 'shelf'),
+          box = make('div', null, 'left');
+        const status = make('div', null, 'chips');
+        for (const [k, t] of [
+          ['model', '模型'],
+          ['effect', '特效'],
+          ['spine', 'Spine'],
+          ['image', '图片'],
+          ['settlement', '结算'],
+          ['hud', 'HUD'],
+          ['guide', '引导'],
+        ])
+          if (lib.byKind[k]) status.append(make('span', t + ' ' + fmt(lib.byKind[k])));
+        const actions = make('div', null, 'actions');
+        if (lib.open) link(actions, '打开' + lib.name + '知识库', lib.open, 'btn primary');
+        const archive = link(actions, '下载知识库 ZIP', lib.href, lib.open ? 'btn' : 'btn primary');
+        archive.download = '';
+        box.append(
+          make('h2', lib.name),
+          make(
+            'p',
+            fmt(lib.entries) +
+              ' 条知识 · ' +
+              fmt(lib.projects) +
+              ' 个来源 · ' +
+              fmt(lib.files) +
+              ' 份索引 · ' +
+              (lib.bytesOnDisk / 1048576).toFixed(1) +
+              ' MB',
+          ),
+          status,
+          actions,
+        );
+        if (!lib.open) box.append(make('p', '打开工作台，在「知识库」中导入此 ZIP。', 'help'));
+        if (lib.missing)
+          box.append(make('p', fmt(lib.missing) + ' 份仅保留索引，详见库内来源说明。', 'help'));
+        row.append(box);
+        if (lib.cover.length) {
+          const deck = make('div', null, 'poster');
+          for (const r of lib.cover) {
+            const pic = make('img');
+            pic.src = r.src;
+            pic.alt = r.title;
+            pic.title = r.title;
+            deck.append(pic);
+          }
+          row.append(deck);
+        }
+        $('shelves').append(row);
+      }
+      if (!$('shelves').children.length)
+        $('shelves').append(
+          make('p', '当前没有已安装知识库。可以先从项目目录建立，或导入已有的 .playkb.zip。'),
+        );
+      const routes = source.routes;
+      for (const [id, r] of Object.entries(routes)) {
+        $('engine').add(new Option(r.name + ' · ' + (source.engines[id] || 0), id));
+        $('route').add(new Option(r.name, id));
+      }
+      function plan() {
+        const id = $('identity').value,
+          route = $('route').value;
+        $('copy-note').textContent = '';
+        $('steps').textContent = routes[route].steps.map((s) => s[1]).join(' → ');
+        if (!current || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,71}$/.test(id)) {
+          $('command').textContent = '请选择项目，填写以字母或数字开头的英文标识，可包含横线和下划线。';
+          $('copy').disabled = true;
+          return;
+        }
+        const dest = 'knowledge-center/libraries/' + id + '.playkb.zip';
+        $('command').textContent =
+          base +
+          'analyze --project ' +
+          quote(current.path) +
+          ' --id ' +
+          quote(id) +
+          ' --engine ' +
+          route +
+          ' --out ' +
+          quote(dest) +
+          '\nif ($LASTEXITCODE -eq 0) {\n  ' +
+          base +
+          'create --library ' +
+          quote(dest) +
+          ' --out ' +
+          quote('knowledge-center/workspaces/' + id) +
+          ' --compact\n}\n' +
+          base +
+          'refresh';
+        $('copy').disabled = false;
+      }
+      function choose(p) {
+        current = p;
+        $('chosen').textContent = p.name;
+        $('detail').textContent = p.path + ' · 识别依据 ' + p.reason;
+        $('identity').value = (
+          p.engine +
+          '-' +
+          p.name.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+        )
+          .replace(/-+$/, '')
+          .slice(0, 72);
+        $('route').value = p.engine;
+        for (const b of $('projects').children)
+          b.setAttribute('aria-pressed', String(b.dataset.path === p.path));
+        plan();
+      }
+      function render() {
+        const query = $('search').value.trim().toLowerCase(),
+          type = $('engine').value;
+        const rows = source.projects.filter(
+          (p) => (!type || p.engine === type) && p.path.toLowerCase().includes(query),
+        );
+        $('total').textContent = rows.length + ' / ' + source.projects.length;
+        $('projects').replaceChildren();
+        for (const p of rows) {
+          const btn = make('button', null, 'project'),
+            cell = make('span'),
+            r = make('em', routes[p.engine].name);
+          r.dataset.type = p.engine;
+          cell.append(make('b', p.name), make('small', p.path));
+          btn.append(cell, r, make('i', fmt(p.files) + ' 文件'));
+          btn.title = p.path;
+          btn.dataset.path = p.path;
+          btn.onclick = () => choose(p);
+          $('projects').append(btn);
+        }
+        if (rows.length) choose(rows.includes(current) ? current : rows[0]);
+        else {
+          current = null;
+          $('projects').append(make('p', '没有匹配项目。'));
+          $('chosen').textContent = '未选中项目';
+          $('detail').textContent = '';
+          $('identity').value = '';
+          plan();
+        }
+      }
+      async function copy(text, display) {
+        try {
+          await navigator.clipboard.writeText(text);
+          display.textContent = '已复制';
+        } catch {
+          window.prompt('复制以下命令并在管线根目录执行', text);
+        }
+      }
+      $('copy').onclick = () => copy($('command').textContent, $('copy-note'));
+      $('refresh').onclick = () => copy(base + 'refresh', $('refresh'));
+      $('search').oninput = render;
+      $('engine').onchange = render;
+      $('identity').oninput = plan;
+      $('route').onchange = plan;
+      render();
+    </script>
+  </body>
+</html>

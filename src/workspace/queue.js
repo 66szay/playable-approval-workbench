@@ -1,5 +1,5 @@
 import { $, say } from '../ui/dom.js';
-export function createQueue(current, toast) {
+export function createQueue(current, toast, changed) {
   function queue(fn, where) {
     const s = current();
     if (!s) return;
@@ -7,7 +7,10 @@ export function createQueue(current, toast) {
     const sequence = s.sequence;
     sequence.tail = sequence.tail
       .then(async () => {
-        if (current()?.sequence === sequence) await fn(current());
+        if (current()?.sequence === sequence) {
+          await fn(current());
+          if (current()?.sequence === sequence) changed?.();
+        }
       })
       .catch((e) => {
         if (current()?.sequence !== sequence || e.name === 'AbortError') return;

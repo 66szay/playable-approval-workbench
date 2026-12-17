@@ -1,3 +1,4 @@
+import { exportJSON } from '../storage/exports.js';
 import { createReviewParamField } from './fields.js';
 // Host-side controls. Only the current preview frame can report or apply parameters.
 export const createReviewParamPanel = ({ current, visible, request, queue, restart }) => {
@@ -306,16 +307,7 @@ export const createReviewParamPanel = ({ current, visible, request, queue, resta
       if (s !== current()) return;
       const name = s.name.replace(/\.html?$/i, '') + '-参数';
       const profile = createProfile(value, name);
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(profile, null, 2)], { type: 'application/json' }),
-      );
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = name + '.json';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      await exportJSON(name + '.json', profile);
       status.textContent = '已导出 ' + Object.keys(profile.values).length + ' 项游戏参数。';
     }, 'params-status');
   async function applyProfile(profile) {

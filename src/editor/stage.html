@@ -5,11 +5,11 @@
       编辑器相机
     </button>
     <div class="transform-tools" role="toolbar" aria-label="对象变换工具">
-      <button type="button" data-tool="hand" aria-pressed="false" title="选择或浏览 · Q">
+      <button id="pick-button" type="button" data-tool="hand" aria-keyshortcuts="Q" aria-pressed="false" title="选择对象 · Q · 单击选中，Ctrl / ⌘ 增减，Shift 追加" disabled>
         选择
         <kbd>Q</kbd>
       </button>
-      <button type="button" data-tool="move" aria-pressed="true" title="沿轴移动 · W">
+      <button type="button" data-tool="move" aria-pressed="false" title="沿轴移动 · W">
         移动
         <kbd>W</kbd>
       </button>
@@ -43,10 +43,13 @@
       <button type="button" id="world-preview-toggle" aria-controls="main-preview" aria-pressed="true" title="收起主视角小窗">小窗</button>
     </div>
     <div id="stage-empty" class="empty-state">
-      {{include:ui/art}}
-      <strong>拖入试玩文件</strong>
-      <p>支持单文件 HTML 和 ZIP 压缩包</p>
-      <button id="stage-import" type="button" class="accent">选择本地文件</button>
+      {{include:projects/welcome}}
+      <div class="pj-quick">
+        <span>临时审阅</span>
+        <button id="stage-import" type="button">打开单个试玩</button>
+        <span class="pj-hint">也可直接拖入 HTML / ZIP</span>
+        <button type="button" data-pj="empty" class="text-button">进入编辑区 ›</button>
+      </div>
     </div>
     <div id="viewport-preview">
       <div id="frame-wrap" hidden="">
@@ -70,10 +73,6 @@
         <span class="control-icon" aria-hidden="true">Ⅱ</span>
         <span id="pause-label">暂停</span>
         <kbd>P</kbd>
-      </button>
-      <button id="pick-button" type="button" title="连续点选对象 · Ctrl 或 ⌘ 增减选区，Shift 追加" aria-pressed="false" disabled="">
-        <span class="control-icon" aria-hidden="true">⌖</span>
-        点选对象
       </button>
       <button id="pick-multiple" type="button" title="连续点击画面中的对象，加入或移出选区" aria-pressed="false" disabled="">多选</button>
     </div>

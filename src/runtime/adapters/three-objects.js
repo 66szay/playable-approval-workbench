@@ -1,4 +1,5 @@
 import { clip } from '../full/protocol.js';
+import { historyDetails } from '../full/history-query.js';
 
 // Three's development hook is emitted even by bundled modules and IIFEs.
 // Observe the renderer's real onscreen pass without rewriting game source or
@@ -103,6 +104,49 @@ function bounds(mesh, camera, canvas) {
   };
 }
 
+// Project local-space annotation axes into iframe CSS pixels. The derivatives
+// include any rotation and non-uniform scaling inherited from the parent.
+function projection(mesh, camera, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const vector = (x, y, z) => mesh.position.clone().set(x, y, z);
+  const pivot = vector(0, 0, 0).setFromMatrixPosition(mesh.matrixWorld);
+  const screen = (p) => {
+    p.project(camera);
+    return p.z >= -1 && p.z <= 1
+      ? [rect.left + ((1 + p.x) * rect.width) / 2, rect.top + ((1 - p.y) * rect.height) / 2]
+      : null;
+  };
+  const origin = screen(pivot.clone());
+  if (!origin) return;
+  const parent = mesh.parent?.matrixWorld;
+  const base = parent && vector(0, 0, 0).applyMatrix4(parent);
+  function direction(v) {
+    const delta = parent ? v.clone().applyMatrix4(parent).sub(base) : v;
+    const step = Math.min(1, 0.0125 / (delta.length() || 1));
+    const end = screen(pivot.clone().addScaledVector(delta, step));
+    return end ? [(end[0] - origin[0]) / step, (end[1] - origin[1]) / step] : [0, 0];
+  }
+  const axes = [vector(1, 0, 0), vector(0, 1, 0), vector(0, 0, 1)];
+  const inverse = mesh.quaternion.clone().invert();
+  const rotationRings = ['x', 'y', 'z'].map((key) => {
+    const next = mesh.rotation.clone();
+    next[key] += 0.001;
+    const q = inverse.clone().setFromEuler(next).multiply(inverse);
+    const normal = vector(q.x, q.y, q.z).normalize();
+    const a = normal
+      .clone()
+      .cross(Math.abs(normal.y) < 0.85 ? axes[1] : axes[0])
+      .normalize();
+    return [direction(a), direction(normal.cross(a))];
+  });
+  return {
+    origin,
+    moveAxes: axes.map(direction),
+    scaleAxes: axes.map((v) => direction(v.clone().applyQuaternion(mesh.quaternion))),
+    rotationRings,
+  };
+}
+
 export function threeObjects(canvas, scene, lens) {
   const rows = new Map();
   function append(parent, nodes, limit) {
@@ -141,13 +185,32 @@ export function threeObjects(canvas, scene, lens) {
     if (!row) return null;
     return { ...row.node, bounds: bounds(row.mesh, lens(), canvas) };
   }
-  function pick(x, y) {
-    if (!rows.size) return;
+  function inspectHistory(id, index = rows) {
+    const row = index.get(id);
+    if (!row) return null;
+    const { mesh, node } = row;
+    // Read the rendered matrix as-is. Do not update a paused scene's transforms
+    // or expose editable local vectors on the live inspector's draw items.
+    const rotation = mesh.rotation;
+    return {
+      ...node,
+      bounds: node.visible && mesh.isMesh && mesh.geometry ? bounds(mesh, lens(), canvas) : undefined,
+      position: mesh.position.toArray(),
+      rotation: [rotation.x, rotation.y, rotation.z].map((angle) => (angle * 180) / Math.PI),
+      rotationOrder: rotation.order,
+      scale: mesh.scale.toArray(),
+      worldPosition: mesh.position.clone().setFromMatrixPosition(mesh.matrixWorld).toArray(),
+      gizmo: node.visible ? projection(mesh, lens(), canvas) : undefined,
+    };
+  }
+  function pick(x, y, index = rows) {
+    if (!index.size) return;
     const raycaster = rayFor(lens(), canvas, x, y);
     const hits = [];
     let nearest = Infinity,
       selected = null;
-    for (const [id, { mesh }] of rows) {
+    for (const [id, { mesh, node }] of index) {
+      if (!mesh.isMesh || !node.visible || !mesh.geometry || !mesh.material) continue;
       hits.length = 0;
       try {
         mesh.raycast(raycaster, hits);
@@ -163,5 +226,43 @@ export function threeObjects(canvas, scene, lens) {
     }
     return selected;
   }
-  return { canvas, append, inspect, pick, clear: () => rows.clear() };
+  function historyReader() {
+    const index = new Map(),
+      camera = lens();
+    function visit(mesh) {
+      if (index.size >= 10000) return;
+      const id = 'three:' + mesh.id;
+      const parent = index.get('three:' + mesh.parent?.id)?.node;
+      const name = clip(mesh.name || mesh.type + ' ' + mesh.id);
+      // Mesh materials and layer masks affect only the mesh's own geometry.
+      const hiddenByParent = !!parent && (parent.hiddenByParent || !parent.localVisible);
+      const localVisible = mesh.visible !== false;
+      const node = {
+        id,
+        name,
+        parentId: parent?.id,
+        path: clip(parent ? parent.path + '/' + name : name, 1024),
+        kind: mesh.isScene ? 'scene' : mesh.isCamera ? 'camera' : mesh.isMesh ? 'webgl-draw' : 'node',
+        components: ['Three.js', mesh.type, mesh.geometry?.type].filter(Boolean),
+        visible:
+          localVisible &&
+          !hiddenByParent &&
+          (!mesh.isMesh || (mesh.layers.test(camera.layers) && mesh.material?.visible !== false)),
+        localVisible,
+        hiddenByParent,
+      };
+      index.set(id, { node, mesh });
+    }
+    scene.traverse(visit);
+    if (!index.has('three:' + camera.id)) visit(camera);
+    const nodes = Object.freeze(Array.from(index.values(), (row) => row.node));
+    return {
+      nodes: () => nodes,
+      ...historyDetails(
+        (id) => inspectHistory(id, index),
+        (x, y) => pick(x, y, index),
+      ),
+    };
+  }
+  return { canvas, append, inspect, inspectHistory, historyReader, pick, clear: () => rows.clear() };
 }

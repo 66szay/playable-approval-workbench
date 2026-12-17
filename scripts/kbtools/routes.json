@@ -1,0 +1,36 @@
+{
+  "html": {
+    "name": "纯 HTML · 轻量",
+    "provider": ".codex/skills/playable-html",
+    "steps": [
+      ["reference", "需求与参考", "核对输入、目标、流程、素材来源及复用条件。"],
+      ["design", "玩法与画面方案", "记录场景、UI 层、交互命中和用户决定，明确不沿用的旧规则。"],
+      ["build", "实现与构建", "分离玩法状态和表现，接入可点选节点、参数、生命周期和目标 SDK，生成单文件。"],
+      ["review", "技术评审与整改", "核对包体摘要、审阅反馈、资源和回调，记录整改回归。"],
+      ["verify", "运行验收", "验证离线运行、不同视口的真实输入、动效、结算及重开。区分本地与渠道证据。"]
+    ]
+  },
+  "team-html": {
+    "name": "纯 HTML · 团队",
+    "provider": "html-playable-workflow",
+    "steps": [
+      ["reference", "参考分析与任务范围", "建立参考基线、需求与验收目标，记录渠道及语种。"],
+      ["assets", "选型与视觉方案", "核对知识库规范、组件依赖和授权，记录视觉基线与审批。"],
+      ["build", "团队开发与构建", "使用团队工作流生成可审阅的单文件 HTML。"],
+      ["review", "审阅与修订", "导出审阅 JSON，对照原件摘要处理批注、参数与布局。"],
+      ["verify", "发布验收", "核对交互、横竖屏、渠道接口和本次候选指纹。"]
+    ]
+  },
+  "cocos": {
+    "name": "Cocos Creator",
+    "provider": ".codex/skills/playable-cocos",
+    "steps": [
+      ["reference-analysis", "参考分析", "记录 Creator 版本、真实资产、场景引用、关卡配置与动效时序。"],
+      ["pm-confirmation", "规划确认", "明确节点、Prefab、脚本职责、序列化绑定与验收目标。"],
+      ["development", "工程开发", "保留可编辑层级与可调参数，在目标工程复核依赖和 UUID。"],
+      ["engineering-review-1", "工程一审", "独立核对原生场景、资源引用、参数、启动、输入和回调。"],
+      ["remediation-and-review-2", "整改与二审", "逐项记录整改证据和复验结果，保留一审记录。"],
+      ["build-and-validation", "构建与验收", "核对工程与 HTML 指纹、真机或桌面运行证据，单列渠道结果。"]
+    ]
+  }
+}

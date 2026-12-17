@@ -15,22 +15,28 @@ function extractHTML(bytes) {
 }
 
 export async function readPackages(files, existing) {
-  const names = new Set(existing.map((item) => item.name.toLowerCase()));
+  const names = new Map(existing.map((item) => [item.name.toLowerCase(), item]));
   const added = [],
     errors = [];
   function add(path, bytes) {
-    const name = path.split(/[\\/]/).pop();
+    const originalName = path.split(/[\\/]/).pop();
     const html = decode(bytes);
-    if (names.has(name.toLowerCase())) return errors.push(name + ' 重名，已跳过');
+    let name = originalName;
+    for (let i = 2; names.has(name.toLowerCase()); i++) {
+      if (names.get(name.toLowerCase()).originalHTML === html)
+        return errors.push(originalName + ' 重名且内容相同，已复用');
+      name = originalName.replace(/(\.html?)$/i, ' (' + i + ')$1');
+    }
     if (!/<[a-z][\s\S]*>/i.test(html)) return errors.push(name + ' 内容无效');
-    names.add(name.toLowerCase());
-    added.push({ name, html, originalHTML: html });
+    const item = { name, html, originalHTML: html, originalName, path };
+    names.set(name.toLowerCase(), item);
+    added.push(item);
   }
   for (const file of files) {
     try {
-      if (/\.html?$/i.test(file.name)) add(file.name, await file.arrayBuffer());
+      if (/\.html?$/i.test(file.name)) add(file.webkitRelativePath || file.name, await file.arrayBuffer());
       else if (/\.zip$/i.test(file.name)) {
-        for (const [path, bytes] of extractHTML(await file.arrayBuffer())) add(path, bytes);
+        for (const [path, bytes] of extractHTML(await file.arrayBuffer())) add(file.name + '!' + path, bytes);
       }
     } catch (error) {
       errors.push(file.name + ' · ' + error.message);

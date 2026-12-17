@@ -111,11 +111,22 @@ export function createReplayRuntime(send, realTime, session) {
   function active() {
     return !playing && !unsupported && !fastPath;
   }
+  function releaseTrace() {
+    // Retain the prefix until the last reachable replay point has gone.
+    if (!playing && (unsupported || fastPath) && !frames.size) {
+      rows.length = bootDates.length = 0;
+      calendarRow = null;
+    }
+  }
+  function disable(reason) {
+    unsupported = reason;
+    releaseTrace();
+  }
   function append(kind, data = {}, size = 64) {
     if (!active()) return;
     bytes += size;
     if (rows.length >= MAX_ROWS || bytes > MAX_BYTES) {
-      unsupported = '重演记录达到容量上限';
+      disable('重演记录达到容量上限');
       return;
     }
     const row = { kind, time: clock.gameTime(), random: rng.read(), ...data };
@@ -130,7 +141,7 @@ export function createReplayRuntime(send, realTime, session) {
     observeInputs(
       (input) => append('input', { input }, 128 + JSON.stringify(input).length * 2),
       () => active() && !clock.paused,
-      () => (unsupported = '此操作包含表单输入，仅可回看'),
+      () => disable('此操作包含表单输入，仅可回看'),
     );
     window.addEventListener('resize', () => {
       if (!active() || (currentSize.width === innerWidth && currentSize.height === innerHeight)) return;
@@ -164,11 +175,11 @@ export function createReplayRuntime(send, realTime, session) {
   }
   function capture(info, native) {
     if (playing) return;
-    if (native) {
+    if (native && !info.stateOnly) {
       fastPath = true;
       // A driver may register after the loading screen. Keep earlier replay
       // frames usable until they leave the rolling buffer.
-      if (!frames.size) rows.length = 0;
+      releaseTrace();
       return;
     }
     if (!active()) {
@@ -181,6 +192,7 @@ export function createReplayRuntime(send, realTime, session) {
     }
     const frame = {
       index: rows.length,
+      stop: !!info.stop,
       time: clock.gameTime(),
       random: rng.read(),
       viewport: info.viewport,
@@ -190,7 +202,8 @@ export function createReplayRuntime(send, realTime, session) {
       text: textSignature(),
     };
     frames.set(info.serial, frame);
-    info.replay = true;
+    info.trace = true;
+    if (!native) info.replay = true;
     info.canRestore = true;
     return frame;
   }
@@ -199,9 +212,21 @@ export function createReplayRuntime(send, realTime, session) {
       if (id >= first) break;
       frames.delete(id);
     }
-    if (fastPath && !frames.size) rows.length = 0;
+    releaseTrace();
   }
-  function makePlan(serial, generation, highSerial) {
+  function truncate(serial) {
+    const target = frames.get(serial);
+    for (const id of frames.keys()) if (id > serial) frames.delete(id);
+    if (!target) return;
+    rows.length = target.index;
+    bytes = target.bytes;
+    rng.set(target.random);
+    currentSize = target.viewport;
+    calendarRow = rows.at(-1) || null;
+    dateIndex = calendarRow?.dates?.length || 0;
+    unsupported = '';
+  }
+  function makePlan(serial, generation, highSerial, inspectOnly = false) {
     if (!clock.paused || !frames.has(serial)) throw Error('当前帧无法重演，请先暂停并重新选择');
     const target = frames.get(serial);
     const prefix = rows.slice(0, target.index);
@@ -213,7 +238,8 @@ export function createReplayRuntime(send, realTime, session) {
       generation,
       highSerial,
       rows: prefix,
-      frames: [...frames].filter(([id]) => id <= serial),
+      inspectOnly,
+      frames: inspectOnly ? [[serial, target]] : [...frames].filter(([id]) => id <= serial),
       start,
       bootDates,
       epoch: clock.epochOffset,
@@ -240,7 +266,7 @@ export function createReplayRuntime(send, realTime, session) {
     if (plan.boot) cocos.resize?.();
   }
 
-  async function run({ pause, render, apply, discover }) {
+  async function run({ pause, render, apply, discover, rebuild }) {
     await traceReady;
     const target = frames.get(plan.serial);
     if (!target || target.index !== rows.length) throw Error('重演时序记录不完整');
@@ -251,6 +277,28 @@ export function createReplayRuntime(send, realTime, session) {
     if (plan.boot) await until(cocos.ready, '等待 Cocos 首场景超时', 30000);
     else await until(() => document.readyState === 'complete', '等待试玩资源超时', 20000);
     if (plan.boot) discover();
+    // Regenerate the most useful presentation checkpoints in the new
+    // instance. Renderer references in the previous sandbox cannot be reused.
+    const rebuildAt = new Map();
+    if (rebuild && !plan.inspectOnly) {
+      const entries = [...frames];
+      // Only the explicit restore command reaches this code. Regenerate a
+      // sparse track across the entire retained prefix, plus stops and its tail.
+      const stride = Math.max(1, Math.ceil(entries.length / 96));
+      const retain = new Set(
+        entries
+          .filter(([, f]) => f.stop)
+          .slice(-64)
+          .map(([id]) => id),
+      );
+      for (let j = 0; j < entries.length; j++) {
+        const [id, entry] = entries[j];
+        if (j % stride !== 0 && j < entries.length - 24 && !retain.has(id)) continue;
+        if (entry.index <= begin || !entry.viewport) continue;
+        if (!rebuildAt.has(entry.index)) rebuildAt.set(entry.index, new Map());
+        rebuildAt.get(entry.index).set(id, entry);
+      }
+    }
     for (let i = begin; i < rows.length; i++) {
       const row = rows[i];
       calendarRow = row;
@@ -292,6 +340,16 @@ export function createReplayRuntime(send, realTime, session) {
       // Let callbacks scheduled by a frame drain before the next frame.
       await Promise.resolve();
       await Promise.resolve();
+      const checkpoints = rebuildAt.get(i + 1);
+      if (checkpoints)
+        for (const [serial, entry] of checkpoints) {
+          if (
+            entry.viewport.width === innerWidth &&
+            entry.viewport.height === innerHeight &&
+            entry.text === textSignature()
+          )
+            rebuild({ serial, stop: entry.stop, viewport: entry.viewport });
+        }
       if (realTime() - slice > 14) {
         if (realTime() - progress > 170) {
           send('replayProgress', { done: i, total: rows.length });
@@ -319,7 +377,18 @@ export function createReplayRuntime(send, realTime, session) {
     }
     if (error) throw error;
     done = true;
-    send('rewindReady', { serial: plan.serial, generation: plan.generation, metrics: target.metrics });
+    if (plan.inspectOnly) {
+      rows = [];
+      frames.clear();
+      calendarRow = null;
+    }
+    const states = !plan.inspectOnly && rebuild ? rebuild() : {};
+    send('rewindReady', {
+      serial: plan.serial,
+      generation: plan.generation,
+      metrics: target.metrics,
+      ...states,
+    });
   }
 
   return {
@@ -333,6 +402,7 @@ export function createReplayRuntime(send, realTime, session) {
     edit,
     capture,
     release,
+    truncate,
     makePlan,
     get playing() {
       return playing;
@@ -342,6 +412,7 @@ export function createReplayRuntime(send, realTime, session) {
     },
     discard(serial) {
       frames.delete(serial);
+      releaseTrace();
     },
     startReplay(hooks) {
       if (!plan) return;
@@ -355,8 +426,24 @@ export function createReplayRuntime(send, realTime, session) {
         { once: true },
       );
     },
+    canInspect(p) {
+      return (
+        playing &&
+        done &&
+        plan?.inspectOnly &&
+        clock.paused &&
+        p.serial === plan.serial &&
+        p.generation === plan.generation
+      );
+    },
     commit(p) {
-      if (!playing || !done || p.serial !== plan.serial || p.generation !== plan.generation)
+      if (
+        !playing ||
+        !done ||
+        plan.inspectOnly ||
+        p.serial !== plan.serial ||
+        p.generation !== plan.generation
+      )
         throw Error('无效的回溯确认');
       playing = false;
       player.finish();

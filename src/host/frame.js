@@ -10,15 +10,18 @@ export function bindGameActions(importFile, workbench, closeGame) {
     workbench.restart();
   };
   $('switch-game').onclick = () => {
+    if (workbench.projects?.active) return workbench.projects.center();
     if (workbench.confirmLeave('换包')) $('file-input').click();
   };
   $('close-game').onclick = () => {
+    if (workbench.projects?.active) return workbench.projects.closePreview();
     if (!workbench.confirmLeave('关闭')) return;
     importFile.cancel();
     closeGame();
   };
 }
 export function showFrame(name) {
+  if (name) document.body.removeAttribute('data-launch');
   $('file-name').textContent = name || '试玩视口';
   $('file-name').title = name || '';
   $('game-actions').hidden = !name;

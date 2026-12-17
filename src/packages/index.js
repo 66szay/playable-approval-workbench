@@ -6,7 +6,13 @@ import { chooseTarget, downloadJSON, safeName, saveBatch, stem } from './output.
 import { probeStartup } from './probe.js';
 
 // Full and lite share this coordinator. Package state belongs to one workbench.
-export function createPackages({ profiles: parameterProfiles, exportSource, reviewFrame }) {
+export function createPackages({
+  profiles: parameterProfiles,
+  exportSource,
+  reviewFrame,
+  inProject,
+  exported,
+}) {
   const $ = (id) => document.getElementById('pkg-' + id);
   const showApproval = createApprovalDialog($, downloadJSON, reviewFrame);
   const entries = [],
@@ -47,8 +53,11 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
         const size = Math.ceil(new Blob([item.html]).size / 1024) + ' KB';
         const detail = (item === active ? '基准 · ' : '') + size + (item.note ? ' · ' + item.note : '');
         const r = row(item.name, detail, [
-          [item === active ? '已是基准' : '设为基准', item === active ? null : () => choose(item)],
-          ['移除', () => remove(item)],
+          [
+            item === active ? '已是基准' : inProject() ? '随版本保存' : '设为基准',
+            item === active || inProject() ? null : () => choose(item),
+          ],
+          ['移除', inProject() && item === active ? null : () => remove(item)],
         ]);
         r.setAttribute('aria-current', String(item === active));
         return r;
@@ -137,7 +146,12 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
     } else {
       // A normal import starts a new session. Never export an unrelated old game.
       entries.length = 0;
-      active = { name, html, originalHTML: html };
+      active = {
+        name,
+        html,
+        originalHTML: existing?.originalHTML ?? html,
+        path: existing?.sourcePath || name,
+      };
       entries.push(active);
     }
     switching = null;
@@ -191,7 +205,15 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
       status,
     });
     if (base !== active) throw Error('基准包发生变化，请重新操作');
-    if (mode !== 'apply') await saveBatch(name, results, handle);
+    if (mode !== 'apply') {
+      await saveBatch(name, results, handle);
+      exported?.(
+        Array.from(results, ([item, html]) => ({
+          name: results.size > 1 ? safeName(stem(item.name)) + '.html' : name + '.html',
+          html,
+        })),
+      );
+    }
     for (const [item, html] of results) Object.assign(item, { html, note });
     status(
       (mode === 'apply' ? '已应用' : '已导出') +
@@ -219,6 +241,18 @@ export function createPackages({ profiles: parameterProfiles, exportSource, revi
   render();
   return {
     opened,
+    snapshots(html) {
+      return [active, ...entries.filter((item) => item !== active)].filter(Boolean).map((item) => ({
+        name: item.originalName || item.name,
+        path: item.path || item.name,
+        html: item === active ? html : item.html,
+        originalHTML: item.originalHTML,
+      }));
+    },
+    resetProfiles() {
+      profiles.clear();
+      render();
+    },
     refresh: render,
     get busy() {
       return busy;

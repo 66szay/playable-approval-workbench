@@ -79,14 +79,88 @@ export function createDomAdapter(layout) {
     domIds = new WeakMap(),
     domIndex = new Map();
   let nodeSerial = 0;
-  function idFor(el) {
+  function weakId(el) {
     let id = domIds.get(el);
     if (!id) {
       id = 'dom:' + ++nodeSerial;
       domIds.set(el, id);
     }
+    return id;
+  }
+  function idFor(el) {
+    const id = weakId(el);
     domIndex.set(id, el);
     return id;
+  }
+
+  // Record independent hit regions in viewport CSS pixels. Do not rebuild
+  // the inspector's index, read form values or retain detached DOM elements.
+  function frameNodes(visit) {
+    if (!document.body) return false;
+    // Bail out before reading styles or forcing layout on large documents.
+    if (document.body.getElementsByTagName('*').item(192)) return true;
+    const layers = [],
+      cache = new WeakMap(),
+      seen = new WeakMap();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
+      acceptNode: (el) =>
+        hiddenTags.has(el.tagName.toUpperCase()) ||
+        el.matches('input,select,textarea,iframe,object,embed,[role=textbox]') ||
+        el.isContentEditable
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+    });
+    for (let el = document.body; el; el = walker.nextNode()) {
+      const parent = seen.get(el.parentElement);
+      const order = (parent?.counts.get(el.localName) || 0) + 1;
+      parent?.counts.set(el.localName, order);
+      const path = clip((parent ? parent.path + '/' : '') + segment(el, order), 512);
+      const css = getComputedStyle(el);
+      const z = css.zIndex === 'auto' ? (parent?.z ?? 0) : Number(css.zIndex) || 0;
+      const id = weakId(el);
+      seen.set(el, { id, counts: new Map(), path, z });
+      const visible = visibilityFields(domVisibility(el, cache));
+      // The rack is a full-screen pointer-transparent grouping surface.
+      // Keep its hierarchy row without hiding the board and belt underneath.
+      const grouped = window.reviewSandLayers?.describe(el)?.kind === '候桶架';
+      const rect = parent && visible.visible && !grouped ? el.getBoundingClientRect() : null;
+      const node = {
+        id,
+        parentId: parent?.id,
+        treeOrder: layers.length,
+        name: label(el),
+        path,
+        kind: 'dom',
+        components: componentNames(el),
+        ...visible,
+      };
+      if (rect?.width && rect.height) node.bounds = { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+      layers.push({ el, node, rect, z, transform: css.transform });
+    }
+    // Match ordinary z-index layers and document order. Complex stacking
+    // contexts, clipping and non-rectangular shapes remain approximate.
+    layers.sort((a, b) => a.z - b.z);
+    let partial = false;
+    for (let i = layers.length - 1; i >= 0; --i) {
+      const { el, node, rect, transform } = layers[i];
+      if (!partial && el.tagName === 'CANVAS' && node.bounds && canvas.frameNodes(el, node, rect, visit))
+        partial = true;
+      if (
+        !visit(node, node, {
+          inspect() {
+            node.scripts = window.reviewDOMScripts?.(el);
+            const local =
+              edits.get(el)?.current ||
+              (transform === 'none'
+                ? { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }
+                : readTransform(el).value);
+            Object.assign(node, local);
+          },
+        })
+      )
+        return true;
+    }
+    return partial;
   }
 
   function domNodes() {
@@ -146,6 +220,14 @@ export function createDomAdapter(layout) {
       gizmo: domGizmo(el, rect, value),
       bounds: { x: rect.x, y: rect.y, w: rect.width, h: rect.height },
     };
+  }
+
+  function preview(id) {
+    const el = domIndex.get(id);
+    if (!el) return inspectDom(id);
+    if (!el.isConnected || !domVisibility(el).visible) return null;
+    const rect = el.getBoundingClientRect();
+    return { name: label(el), bounds: { x: rect.x, y: rect.y, w: rect.width, h: rect.height } };
   }
 
   function visibilityReader() {
@@ -210,6 +292,7 @@ export function createDomAdapter(layout) {
 
   return {
     nodes: domNodes,
+    frameNodes,
     useWorldObjects(read) {
       worldObjects = read;
     },
@@ -218,6 +301,7 @@ export function createDomAdapter(layout) {
       return !!window.reviewSandLayers || canvas.active;
     },
     inspect: inspectDom,
+    preview,
     visibilityReader,
     pick,
     transform,

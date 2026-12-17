@@ -51,12 +51,12 @@ export function createPreview({
   let inspectAfterResize = 0;
   const viewport = createReviewViewport(() => {
     clearTimeout(inspectAfterResize);
-    if (!player.paused || !scene.selectedId) return;
+    if (!player.paused || scene.selectedId == null || tools.timeline?.active) return;
     // Bounds measured at the old game resolution can point at a different object.
     // A change of visual scale alone keeps all of the logical bounds valid.
     showBounds(null);
     inspectAfterResize = setTimeout(() => {
-      if (player.paused && scene.selectedId)
+      if (player.paused && scene.selectedId != null && !tools.timeline?.active)
         post('inspect', { id: scene.selectedId, ids: [...scene.selectedIds] });
     }, 80);
   });
@@ -69,7 +69,7 @@ export function createPreview({
     editing.slide = null;
     tools.worldControls?.update({ active: false });
     editing.gesture = null;
-    editing.transformTool = 'move';
+    editing.transformTool = 'hand';
     tools.gizmo?.cancel();
     tools.brush?.close();
     player.ready = player.paused = player.picking = editing.dirtyInputs = editing.busy = false;
@@ -101,8 +101,10 @@ export function createPreview({
     const ticket = ++loadTicket;
     if (review.active) {
       if (tools.timeline?.active) annotations.annotate();
+      if (tools.workbench?.projects?.bound) annotations.annotate();
       exitBrush();
       if (review.captureTimers.size) await settleAttachments(review.active);
+      tools.workbench?.projects?.beforeReload(review.active);
       if (ticket !== loadTicket) return false;
       review.active.endedAt = iso();
       review.active.draft = $('note-text').value;
@@ -153,9 +155,17 @@ export function createPreview({
     sizeFrame();
     player.iframe = mountFrame(name, doc, 'selection-box');
     fingerprint(bytes, session);
+    tools.workbench?.projects?.tagSession(session);
     addRecord('load', { text: '载入 ' + name });
     scheduleSave();
   }
 
-  return { loadSource, sizeFrame, closeGame, matchViewport: viewport.match, replay: replay.restore };
+  return {
+    loadSource,
+    sizeFrame,
+    closeGame,
+    matchViewport: viewport.match,
+    replay: replay.restore,
+    inspectFrame: replay.inspect,
+  };
 }

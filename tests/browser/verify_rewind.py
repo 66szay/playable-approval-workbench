@@ -52,7 +52,8 @@ def pause(page):
 def collect(demo):
     # The iframe may just have become interactive again. Wait for its first
     # composited frame at the restored logical resolution before clicking.
-    demo.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    # Test-only callbacks must not enter the game's scheduler trace.
+    demo.page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     demo.locator('#collect').click()
 
 
@@ -82,6 +83,11 @@ def check(browser, path, lite):
     assert original[0]['points'] == 1 and original[0]['alarms'] == 0
     loc('#pause-button').click()
     expect(loc('#pause-label')).to_have_text('暂停')
+    if lite:
+        # Chrome's input hit test can still refer to the inert surface until
+        # a new interactive frame is composited after the button updates.
+        expect(loc('#game-frame')).not_to_have_attribute('inert','')
+        game.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     game.evaluate('abandoned()')
     game.locator('#add').click()
     loc('#aspect-ratio').select_option('landscape')
@@ -134,9 +140,11 @@ def check(browser, path, lite):
     value.press('Tab')
     expect(loc('#params-status')).to_contain_text('已应用')
     seek(page, saved['ms'])
-    expect(loc('#timeline-restore')).to_be_disabled()
-    expect(loc('#timeline-restore-status')).to_contain_text('调整前')
-    loc('#timeline-live').click()
+    expect(loc('#timeline-restore')).to_be_enabled()
+    loc('#timeline-restore').click()
+    expect(loc('#timeline-screen')).to_be_hidden(timeout=20000)
+    expect(page.frame_locator('#game-frame').locator('#score')).to_have_text('2')
+    assert live_frame(page).evaluate("playableReviewParams.get('reward.points')")==2
     loc('#file-input').set_input_files({'name':'plain.html','mimeType':'text/html','buffer':b'<button>Go</button><input>'})
     expect(loc('#timeline-prev')).to_be_enabled()
     loc('#timeline-prev').click()
@@ -154,7 +162,7 @@ def check(browser, path, lite):
     assert not errors, errors
     page.close()
     return {'checkpoint':target,'dateAndRaf':True,'restoredTimer':True,'futureTimerRemoved':True,
-            'repeated':True,'crossOrientation':True,'demo':True,'editedFrameBlocked':True,'fallback':True}
+            'repeated':True,'crossOrientation':True,'demo':True,'preEditRestored':True,'fallback':True}
 
 
 if __name__ == '__main__':

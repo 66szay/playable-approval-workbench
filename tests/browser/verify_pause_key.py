@@ -27,7 +27,13 @@ GAME = b"""<!doctype html><style>
   collect.onclick = () => collect.textContent = String(+collect.textContent + 1);
   const dialog = document.querySelector('dialog');
   document.querySelector('#open').onclick = () => dialog.showModal();
-  document.querySelector('#dismiss').onclick = () => dialog.close();
+  // Keep all editable fields visible while testing key guards. Once that
+  // form is closed the fixture enters a locally redrawable gameplay state.
+  // Visible editable controls deliberately only record a trace.
+  document.querySelector('#dismiss').onclick = () => {
+    dialog.close();
+    for(const el of document.querySelectorAll('input,textarea,[contenteditable]')) el.style.display='none';
+  };
   for (const type of ['keydown', 'keyup']) addEventListener(type, event => {
     if (event.code === 'KeyP') keys.push(type);
   }, true);

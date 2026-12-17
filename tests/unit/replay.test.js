@@ -82,6 +82,31 @@ test('a full event log leaves earlier samples usable and marks later samples as 
   assert.throws(() => replay.makePlan(2, 1, 2));
 });
 
+test('a read-only inspection carries one target and only its prefix, leaving other frames available', (t) => {
+  const { replay, clock } = runtime(t);
+  for (const serial of [1, 2, 3]) {
+    replay.beforeFrame(serial);
+    replay.afterFrame();
+    replay.capture({ serial });
+  }
+  clock.paused = true;
+  const probe = replay.makePlan(2, 1, 3, true);
+  assert.equal(probe.inspectOnly, true);
+  assert.deepEqual(
+    probe.frames.map(([id]) => id),
+    [2],
+  );
+  assert.deepEqual(
+    probe.rows.map((r) => r.stamp),
+    [1, 2],
+  );
+  assert.deepEqual(
+    replay.makePlan(3, 1, 3).frames.map(([id]) => id),
+    [1, 2, 3],
+  );
+  assert.equal(replay.canInspect({ serial: 2, generation: 1 }), false);
+});
+
 test('calendar reads during startup and successive timer callbacks remain independently bounded', (t) => {
   const { replay, clock } = runtime(t);
   replay.calendar(1800);

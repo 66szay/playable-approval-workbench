@@ -54,14 +54,16 @@ function link(gl, resources, batch, picking) {
     program,
     observer: gl.getUniformLocation(program, 'prwObserver'),
     base: gl.getUniformLocation(program, 'prwBase'),
-    uniforms: batch.uniforms.map((u) => ({ ...u, loc: gl.getUniformLocation(program, u.name) })),
+    uniforms: batch.uniforms.map((u) => gl.getUniformLocation(program, u.name)),
   };
 }
 
-function use(gl, shader, matrix, first) {
+function use(gl, shader, matrix, first, uniforms) {
   gl.useProgram(shader.program);
-  for (const { type, loc, value } of shader.uniforms) {
+  for (let i = 0; i < uniforms.length; i++) {
+    const loc = shader.uniforms[i];
     if (!loc) continue;
+    const { type, value } = uniforms[i];
     let matched = false;
     for (const [base, vec2, kind] of [
       [gl.FLOAT, gl.FLOAT_VEC2, 'f'],
@@ -163,16 +165,34 @@ function measure(gl, canvas, frame, batch, geometry, buffer, probe) {
   return { models, projection };
 }
 
-export function createInstanceRenderer(gl, canvas, frame, resources) {
+// For history we already have the original clip-space position. Map it to
+// the exact recorded rectangle, retaining Z/W for depth and perspective.
+export function historyProjection(frame, viewport) {
+  const r = frame.layout,
+    [x, y, w, h] = viewport;
+  return new DOMMatrix()
+    .translate(-1, 1)
+    .scale(2 / (r.viewportWidth || innerWidth), -2 / (r.viewportHeight || innerHeight))
+    .translate(r.x, r.y)
+    .scale(r.width / r.sourceWidth, r.height / r.sourceHeight)
+    .multiply(frame.matrix)
+    .translate(x + w / 2, frame.height - y - h / 2)
+    .scale(w / 2, -h / 2);
+}
+
+export function createInstanceRenderer(gl, canvas, frame, resources, programs, size) {
   const buffers = new Map();
-  const feedback = resources('Buffer');
-  const probe = resources('Buffer');
-  gl.bindBuffer(gl.ARRAY_BUFFER, probe);
-  gl.bufferData(
-    gl.ARRAY_BUFFER,
-    new Float32Array([0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1]),
-    gl.STATIC_DRAW,
-  );
+  let feedback, probe;
+  if (!frame.layout) {
+    feedback = resources('Buffer');
+    probe = resources('Buffer');
+    gl.bindBuffer(gl.ARRAY_BUFFER, probe);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1]),
+      gl.STATIC_DRAW,
+    );
+  }
   function upload(data, target) {
     if (buffers.has(data)) return gl.bindBuffer(target, buffers.get(data));
     const buffer = resources('Buffer');
@@ -182,21 +202,44 @@ export function createInstanceRenderer(gl, canvas, frame, resources) {
   }
   const models = [],
     draws = [];
+  let base = 1;
   for (const batch of frame.batches) {
-    const base = models.length + 1;
     const geometry = prepareGeometry(gl, batch, resources, upload);
-    const color = link(gl, resources, batch, false);
-    const pick = link(gl, resources, batch, true);
-    use(gl, color, new DOMMatrix(), base);
-    const result = measure(gl, canvas, frame, batch, geometry, feedback, probe);
-    models.push(...result.models);
-    draws.push({ batch, base, geometry, color, pick, projection: result.projection });
+    const signature =
+      programs &&
+      [
+        batch.vertex,
+        batch.fragment,
+        batch.attributes.map((a) => a.name + ':' + a.location).join(','),
+        batch.uniforms.map((u) => u.name + ':' + u.type).join(','),
+      ].join('\0');
+    let shaders = programs?.get(signature);
+    if (!shaders) {
+      shaders = { color: link(gl, resources, batch, false), pick: link(gl, resources, batch, true) };
+      programs?.set(signature, shaders);
+    }
+    let projection;
+    if (frame.layout) {
+      projection = { screen: historyProjection(frame, batch.viewport) };
+    } else {
+      use(gl, shaders.color, new DOMMatrix(), base, batch.uniforms);
+      const result = measure(gl, canvas, frame, batch, geometry, feedback, probe);
+      models.push(...result.models);
+      projection = result.projection;
+    }
+    draws.push({ batch, base, geometry, ...shaders, projection });
+    base += batch.instances;
   }
-  if (!draws.length || gl.getError() !== gl.NO_ERROR) throw Error('无法还原当前模型的渲染数据');
-  const lens = createLens(
-    draws[0].projection,
-    models.map((m) => m.center),
-  );
+  // The historical pass checks GL errors after its draw. Do not force a
+  // second synchronous validation just before submitting that same geometry.
+  if (!draws.length || (!frame.layout && gl.getError() !== gl.NO_ERROR))
+    throw Error('无法还原当前模型的渲染数据');
+  const lens = frame.layout
+    ? null
+    : createLens(
+        draws[0].projection,
+        models.map((m) => m.center),
+      );
   let framebuffer, pixels, width, height;
   function target() {
     if (!framebuffer) {
@@ -217,10 +260,12 @@ export function createInstanceRenderer(gl, canvas, frame, resources) {
     return framebuffer;
   }
   const scale = Math.min(2, 1600 / Math.max(innerWidth, innerHeight));
-  width = gl.canvas.width = Math.max(1, Math.round(innerWidth * scale));
-  height = gl.canvas.height = Math.max(1, Math.round(innerHeight * scale));
+  width = size?.width || Math.max(1, Math.round(innerWidth * scale));
+  height = size?.height || Math.max(1, Math.round(innerHeight * scale));
+  if (gl.canvas.width !== width) gl.canvas.width = width;
+  if (gl.canvas.height !== height) gl.canvas.height = height;
   function render(view, picking = false) {
-    const matrix = lens.matrix(view || lens.initial);
+    const matrix = lens?.matrix(view || lens.initial);
     gl.bindFramebuffer(gl.FRAMEBUFFER, picking ? target() : null);
     gl.viewport(0, 0, width, height);
     if (picking) gl.clearColor(0, 0, 0, 0);
@@ -238,7 +283,13 @@ export function createInstanceRenderer(gl, canvas, frame, resources) {
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(b.depthTest ? b.depthFunc : gl.LESS);
       gl.depthMask(true);
-      use(gl, picking ? draw.pick : draw.color, matrix.multiply(projection.screen), base);
+      use(
+        gl,
+        picking ? draw.pick : draw.color,
+        matrix ? matrix.multiply(projection.screen) : projection.screen,
+        base,
+        b.uniforms,
+      );
       if (b.indices) gl.drawElementsInstanced(b.mode, b.count, b.indexType, b.offset, b.instances);
       else gl.drawArraysInstanced(b.mode, b.first, b.count, b.instances);
     }
@@ -249,5 +300,5 @@ export function createInstanceRenderer(gl, canvas, frame, resources) {
       return pixels;
     }
   }
-  return { render, models, initial: lens.initial, width, height };
+  return { render, models, initial: lens?.initial, width, height };
 }

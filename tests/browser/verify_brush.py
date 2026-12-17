@@ -93,6 +93,7 @@ def test_brush(page, html):
     replay.add_init_script("localStorage.setItem('playable-review.workspace.v1',"+
                            json.dumps(json.dumps({'version':1,'sessions':[archive]}))+")")
     replay.goto(html.resolve().as_uri())
+    replay.locator('[data-pj=empty]').click()
     replay.get_by_text('查看画笔标记',exact=True).click()
     canvas=replay.locator('canvas.brush-preview')
     expect(canvas).to_be_visible()

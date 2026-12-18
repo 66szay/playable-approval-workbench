@@ -4,13 +4,17 @@
 import { viewMatrix } from './webgl-camera.js';
 
 function toScreen(canvas, frame, viewport) {
-  const rect = canvas.getBoundingClientRect();
+  const rect = frame.layout || canvas.getBoundingClientRect();
+  const height = rect.viewportHeight || innerHeight;
   const [x, y, w, h] = viewport;
   return new DOMMatrix()
-    .translate(-innerWidth / innerHeight, 1)
-    .scale(2 / innerHeight, -2 / innerHeight)
+    .translate(-(rect.viewportWidth || innerWidth) / height, 1)
+    .scale(2 / height, -2 / height)
     .translate(rect.x, rect.y)
-    .scale(rect.width / canvas.width, rect.height / canvas.height)
+    .scale(
+      rect.width / (rect.sourceWidth || canvas.width),
+      rect.height / (rect.sourceHeight || canvas.height),
+    )
     .multiply(frame.matrix)
     .translate(x + w / 2, frame.height - y - h / 2)
     .scale(w / 2, -h / 2);

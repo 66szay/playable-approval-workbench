@@ -155,7 +155,14 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       ? [world.observer]
       : currentScene()
           .getComponentsInChildren('cc.Camera')
-          .filter((c) => c.enabledInHierarchy && c.camera && !c.targetTexture && c.camera.window?.swapchain)
+          .filter(
+            (c) =>
+              c.enabledInHierarchy &&
+              c.node.activeInHierarchy &&
+              c.camera &&
+              !c.targetTexture &&
+              c.camera.window?.swapchain,
+          )
           .sort((a, b) => b.priority - a.priority);
     return { rect, rotated, cameras };
   }
@@ -231,6 +238,19 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : undefined;
   }
 
+  function projectedMask(n, ui, view, bounds) {
+    if (
+      bounds &&
+      !view.rotated &&
+      Math.abs(n.worldRotation.w) > 0.9999 &&
+      bounds.x > 0 &&
+      bounds.y > 0 &&
+      bounds.x + bounds.w < innerWidth &&
+      bounds.y + bounds.h < innerHeight
+    )
+      return spriteMask(ui);
+  }
+
   // Project while this exact camera, sprite and mesh still exist. Only store
   // screen extents and draw order, never references to renderers or textures.
   function historyBounds(rows, ref) {
@@ -263,17 +283,8 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       if (!bounds) continue;
       const hit = { i, layer, ui: !!ui, bounds };
       try {
-        if (ui) {
-          if (
-            !view.rotated &&
-            Math.abs(n.worldRotation.w) > 0.9999 &&
-            bounds.x > 0 &&
-            bounds.y > 0 &&
-            bounds.x + bounds.w < innerWidth &&
-            bounds.y + bounds.h < innerHeight
-          )
-            hit.mask = spriteMask(ui);
-        } else {
+        if (ui) hit.mask = projectedMask(n, ui, view, bounds);
+        else {
           hit.pose = meshPose(n, model, ref);
           if (hit.pose) hit.rays = rays[layer] ||= captureRays(view.cameras[layer], view);
         }
@@ -512,8 +523,15 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
         if (!ui) continue;
         if (rayEnd) consider(node, uiPlaneHit(ui, ray, rayEnd));
         else if (ui.hitTest(point, camera.camera.systemWindowId)) {
+          if (history?.edited && !history.masks.has(node.uuid)) {
+            // A parent or camera edit can move an otherwise unchanged sprite.
+            // Reproject only the UI candidates touched by a pointer.
+            const bounds = nodeBox(node, view, true);
+            const mask = projectedMask(node, renderer, view, bounds);
+            history.masks.set(node.uuid, { bounds, mask });
+          }
           const hit = history?.masks?.get(node.uuid);
-          if (hit) {
+          if (hit?.mask) {
             const b = hit.bounds;
             if (!containsPixel(hit.mask, (x - b.x) / b.w, (y - b.y) / b.h)) continue;
           }
@@ -531,7 +549,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     return null;
   }
 
-  function createHistoryPicker(rows, hits) {
+  function createHistoryPicker(rows, hits, edited = false) {
     const scene = currentScene(),
       entries = new Map(),
       labels = new Map();
@@ -542,16 +560,25 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       if (rows) {
         for (const row of rows) {
           const node = row.node.deref();
-          if (!node?.isValid || !node.activeInHierarchy) continue;
-          entries.set(row.label.data.id, node);
-          labels.set(row.label.data.id, row.label.data);
+          if (!node?.isValid) continue;
+          const data = row.label.data;
+          entries.set(data.id, node);
+          // Keep hidden rows addressable for the inspector and the eye tool.
+          // The original label is frozen and may be shared by adjacent frames.
+          labels.set(
+            data.id,
+            edited && !node.activeInHierarchy ? { ...data, active: false, ...visibilityOf(node) } : data,
+          );
         }
       } else walk(scene, (node) => entries.set(node.uuid, node));
     }
     const history = {
       view: valid() && viewInfo(),
       active: Array.from(entries.values()).filter((n) => n.activeInHierarchy),
-      masks: hits && new Map(hits.filter((h) => h.mask).map((h) => [rows[h.i].label.data.id, h])),
+      edited,
+      masks: edited
+        ? new Map()
+        : hits && new Map(hits.filter((h) => h.mask).map((h) => [rows[h.i].label.data.id, h])),
     };
     function labelFor(node, id) {
       if (!labels.has(id)) {

@@ -88,26 +88,24 @@ def test_scene(browser, kind, out):
     eye = loc("#tree-list .primary-selection .tree-visibility")
     expect(loc("#transform-form")).to_be_hidden()
     expect(loc("#history-inspection :is(input, form)")).to_have_count(0)
-    if kind == "three":
-        expect(eye).to_be_enabled()
-        expect(move).to_be_enabled()
-        move.click()
-        expect(loc("#timeline-screen .rv-handle[data-tool=move]").first).to_be_visible()
-        expect(loc("#history-fields")).to_contain_text("局部位置")
-        properties = loc("#history-fields").inner_text()
-        # In this camera view the X and Z handles overlap.
-        original_y = record["target"]["transform"]["position"][1]
-        drag_axis(page, "move", "y", 0, -20)
-        expect(loc("#history-fields")).to_have_text(properties, use_inner_text=True)
-        change = read_export(page)["sessions"][0]["records"][-1]
-        assert change["kind"] == "annotation" and change["historyAction"] == "transform"
-        assert change["before"]["position"][1] == original_y
-        assert change["after"]["position"][1] > original_y
-        assert change["recordedFrame"] == early["serial"]
-        loc("#pick-button").click()
-    else:
-        expect(move).to_be_disabled()
-        expect(eye).to_be_disabled()
+    expect(eye).to_be_enabled()
+    expect(move).to_be_enabled()
+    move.click()
+    expect(loc("#timeline-screen .rv-handle[data-tool=move]").first).to_be_visible()
+    expect(loc("#history-fields")).to_contain_text("局部位置" if kind == "three" else "渲染位置")
+    properties = loc("#history-fields").inner_text()
+    # In this camera view the X and Z handles overlap.
+    original_y = record["target"]["transform"]["position"][1]
+    drag_axis(page, "move", "y", 0, -20)
+    expect(loc("#history-fields")).to_have_text(properties, use_inner_text=True)
+    change = read_export(page)["sessions"][0]["records"][-1]
+    assert change["kind"] == "annotation" and change["historyAction"] == "transform"
+    assert change["before"]["position"][1] == original_y
+    assert change["after"]["position"][1] > original_y
+    assert change["recordedFrame"] == early["serial"]
+    if kind != "three":
+        assert change["target"]["transformSpace"] == "render"
+    loc("#pick-button").click()
     page.screenshot(path=out / (kind + ".png"))
     loc("#timeline-live").click()
     expect(loc("#timeline-screen")).to_be_hidden()
@@ -120,7 +118,7 @@ def test_scene(browser, kind, out):
         "warmSeek": summary(warm),
         "pick": summary(readings),
         "node": record["target"],
-        "transformAnnotation": kind == "three",
+        "transformAnnotation": True,
         "meanAbsoluteError": delta,
         "futureDifference": future_delta,
         "errors": errors,

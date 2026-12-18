@@ -7,6 +7,7 @@ import { sanitizeFrameNode } from './full/frame-index.js';
 import { queryHistory } from './full/history-query.js';
 import { captureProjection, previewProjection } from './adapters/preview-3d.js';
 import { retirementBatch, sampleInterval } from './state-budget.js';
+import { applyFrameEdits } from './full/frame-edits.js';
 
 const MB = 1024 * 1024;
 
@@ -183,8 +184,16 @@ export function createStateRecorder({
       // timeline visit. Retain its pose across seeks within this driver.
       active = { driver: item.driver, method: item.method, resumeCamera: scene?.suspendCamera() };
     }
-    if (active.id === id) return item.method;
+    if (active.id === id) {
+      if (active.edited) {
+        if (!item.driver.edit([])) throw Error('无法恢复原始回放画面');
+        active.edited = false;
+        scene?.resetHistoryPicker();
+      }
+      return item.method;
+    }
     active.id = id;
+    active.edited = false;
     active.recorded = null;
     active.imageOnly = false;
     try {
@@ -260,10 +269,15 @@ export function createStateRecorder({
         return;
       }
       const method = show(id, picture);
+      const editable = !!(method && inspectFrame && !active.imageOnly && active.driver.edit);
+      const editableIds = editable ? active.driver.editableIds?.() : undefined;
+      if (active) active.editable = editable && (editableIds ? new Set(editableIds) : true);
       send('stateView', {
         requestId,
         serial: id,
         method,
+        editable,
+        editableIds,
         picture: active?.imageOnly || method === 'cocos' ? picture : undefined,
         projected: !!active?.recorded,
         unindexed: active?.imageOnly && !active.recorded,
@@ -274,6 +288,18 @@ export function createStateRecorder({
     if (!clock.paused || !active || !Number.isSafeInteger(id) || active.id !== id)
       throw Error('历史状态已经切换');
     if (active.imageOnly && !active.recorded) throw Error('该画面没有可查询的历史场景');
+    if (action === 'edit') {
+      if (!active.editable || active.imageOnly || !samples.has(id)) throw Error('当前帧仅支持批注');
+      const scene = getScene();
+      const result = applyFrameEdits(active, p.edits, scene);
+      let nodes = result.nodes;
+      if (result.applied && !nodes && p.ids?.length) {
+        const reader = active.driver === cocos ? cocos : scene.historyReader(active.method);
+        nodes = queryHistory(reader, { action: 'inspect', ids: p.ids });
+      }
+      send('stateView', { requestId, serial: id, applied: result.applied, nodes });
+      return;
+    }
     if (action === 'tree' || action === 'inspect') {
       const reader =
         active.driver === flat
@@ -332,7 +358,7 @@ export function createStateRecorder({
           picture,
         );
       } else if (!window.rv?.__reviewRewind) {
-        const state = flat.capture();
+        const state = flat.capture(info.objectData);
         const picture = !state && !direct && !window.cc?.game && capturePicture(false);
         store(info, flat, state || (picture && { state: null, bytes: 96 }), '2d', picture);
       }

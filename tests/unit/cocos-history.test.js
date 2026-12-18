@@ -24,6 +24,9 @@ function fixture(t) {
       get activeInHierarchy() {
         return this._activeInHierarchy;
       },
+      get active() {
+        return this._active;
+      },
       set active(_) {
         throw Error('Unexpected lifecycle change');
       },
@@ -229,4 +232,89 @@ test('Cocos rejects changed scenes, geometry, viewports and render errors withou
   assert.equal(history.show(state), false);
   window.cc.ENGINE_VERSION = '2.4.5';
   assert.equal(history.capture(), null);
+});
+
+test('Cocos preview edits inherit visibility, refresh the picker and restore both baselines', async (t) => {
+  const { history, director, scene, actor, extra, hud, label } = fixture(t);
+  // Use the actual Cocos hierarchy reader with a small engine fixture.
+  await import('../../src/runtime/adapters/cocos.js');
+  const cc = window.cc;
+  cc.Quat = class {
+    static fromEuler(q, x, y, z) {
+      return Object.assign(q, { x, y, z, w: 1 });
+    }
+  };
+  cc.game.canvas.style = {};
+  cc.game.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 320, height: 640 });
+  director.root.device = {};
+  director.pause = () => (director.paused = true);
+  scene.getComponentsInChildren = () => [];
+  scene.children.pop();
+  actor.children.push(extra);
+  extra.parent = actor;
+  label.enabledInHierarchy = true;
+  const pooled = { node: extra, enabled: true };
+  scene.renderScene.models.push(pooled);
+  for (const [name, node] of Object.entries({ scene, actor, extra, hud })) {
+    node.uuid = node.name = name;
+    node.position = node._lpos;
+    node.scale = node._lscale;
+    node.eulerAngles = node._lrot;
+    Object.defineProperty(node, 'worldPosition', {
+      get: () => ({ x: (node.parent?.worldPosition.x || 0) + node._lpos.x, y: 0, z: 0 }),
+    });
+  }
+  actor._lpos.x = 2;
+  extra._lpos.x = 5;
+  const first = history.capture().state;
+  actor._lpos.x = 11;
+  const second = history.capture().state;
+  actor._lpos.x = 19;
+  window.reviewCocos.pause(true);
+  assert.equal(history.edit([]), false);
+  assert.equal(history.show(first), true);
+  assert.deepEqual(history.inspect('extra').worldPosition, [7, 0, 0]);
+  assert.equal(
+    history.edit([{ id: 'actor', position: [9, 2, 4], rotation: [0, 0, 30], scale: [2, 1, 1] }]),
+    true,
+  );
+  assert.deepEqual(history.inspect('extra').worldPosition, [14, 0, 0]);
+  assert.deepEqual(history.inspect('actor').rotation, [0, 0, 30]);
+  assert.deepEqual(history.inspect('actor').scale, [2, 1, 1]);
+  assert.deepEqual(first.rows[1].position, [2, 0, 0]);
+  assert.equal(history.edit([{ id: 'actor', localVisible: false }]), true);
+  assert.deepEqual(history.inspect('actor').position, [2, 0, 0]);
+  assert.equal(history.inspect('actor').localVisible, false);
+  assert.equal(history.inspect('extra').localVisible, true);
+  assert.equal(history.inspect('extra').hiddenByParent, true);
+  assert.equal(history.nodes().find((n) => n.id === 'extra').visible, false);
+  assert.equal(first.rows[2].label.data.visible, true);
+  assert.equal(pooled.enabled, false);
+  assert.equal(history.edit([{ id: 'extra', position: [1, NaN, 0] }]), false);
+  assert.equal(history.edit([{ id: 'deleted', localVisible: false }]), false);
+  assert.equal(pooled.enabled, false);
+  assert.equal(history.edit([{ id: 'actor', localVisible: true }]), true);
+  assert.equal(pooled.enabled, true);
+  assert.equal(history.inspect('extra').visible, true);
+  assert.equal(history.edit([{ id: 'actor', position: [4, 0, 0] }]), true);
+  const draw = director.root.frameMove;
+  director.root.frameMove = function () {
+    this.frameMove = draw;
+    throw Error('render');
+  };
+  assert.equal(history.edit([{ id: 'actor', position: [8, 0, 0] }]), false);
+  assert.equal(history.inspect('actor').position[0], 4);
+  assert.equal(history.edit([]), true);
+  assert.equal(history.inspect('actor').position[0], 2);
+  assert.equal(history.edit([{ id: 'extra', localVisible: false }]), true);
+  assert.equal(history.show(second), true);
+  assert.equal(history.inspect('actor').position[0], 11);
+  assert.equal(history.inspect('extra').visible, true);
+  assert.equal(history.edit([{ id: 'actor', localVisible: false, position: [22, 0, 0] }]), true);
+  assert.equal(history.leave(), true);
+  assert.equal(actor._lpos.x, 19);
+  assert.equal(actor.activeInHierarchy, true);
+  assert.equal(pooled.enabled, true);
+  assert.equal(director.root._frameCount, 9);
+  assert.equal(history.edit([]), false);
 });

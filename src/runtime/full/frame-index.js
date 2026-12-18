@@ -40,7 +40,7 @@ function publicState(state) {
   return count ? result : undefined;
 }
 
-// Keep just the finite projected axes needed for a 3D annotation. Never
+// Keep just the finite projected axes needed for a transformed object. Never
 // serialize the game inspector's object or an arbitrary nested array.
 function projection(gizmo) {
   const pair = (v) =>
@@ -115,7 +115,7 @@ export function sanitizeFrameNode(node, entry = node) {
     (node === entry ? undefined : Object.getOwnPropertyDescriptor(entry, 'reviewState'));
   const state = publicState(descriptor?.value);
   if (state) result.reviewState = state;
-  if (result.worldPosition) {
+  if (result.worldPosition || result.kind === 'dom') {
     const gizmo = projection(Object.getOwnPropertyDescriptor(node, 'gizmo')?.value);
     if (gizmo) result.gizmo = gizmo;
   }
@@ -185,6 +185,18 @@ export function captureFrameIndex(scene, viewport) {
     }
     for (const row of rows) if (row.hit && !keep(row)) partial = true;
     for (const row of rows) if (!row.hit && !keep(row)) partial = true;
+    // Optional DOM handles use only the space left after all hit regions and
+    // ancestors are reserved. Never displace an object to store its axes.
+    for (const { node, details } of rows) {
+      if (used + 256 > 32 * 1024) break;
+      if (node?.kind !== 'dom' || !node.bounds || !details?.project) continue;
+      const gizmo = projection(details.project());
+      if (!gizmo) continue;
+      const size = 2 * (JSON.stringify(gizmo).length + 9);
+      if (used + size > 32 * 1024) continue;
+      node.gizmo = gizmo;
+      used += size;
+    }
     const nodes = rows
       .reverse()
       .map((row) => row.node)

@@ -1,3 +1,5 @@
+import { renderPose, renderDelta, renderDetails } from './render-transform.js';
+
 // A conservative path for hand-written 3D renderers: one static geometry
 // layout, one program, explicit perspective projection and a cleared default
 // framebuffer. A changed pipeline invalidates the pass instead of guessing.
@@ -73,6 +75,49 @@ function modelView(values) {
   );
 }
 
+// Only a single unambiguous affine model or model-view uniform can be
+// transformed independently. A projection alone doesn't identify a model.
+export function drawTransform(values) {
+  let model, view;
+  for (const [key, { method, args }] of values) {
+    const combined = /^(mv|modelview|worldview)$/.test(key);
+    const lens = /^(v|view)$/.test(key);
+    if (!combined && !lens && !/^(m|model|world)$/.test(key)) continue;
+    const m = args[2];
+    if (
+      method !== 'uniformMatrix4fv' ||
+      args[1] ||
+      m?.length !== 16 ||
+      !m.every(Number.isFinite) ||
+      m[3] !== 0 ||
+      m[7] !== 0 ||
+      m[11] !== 0 ||
+      m[15] !== 1
+    )
+      return;
+    if (lens) {
+      if (view) return;
+      view = m;
+    } else {
+      if (model) return;
+      model = { key, combined, center: [m[12], m[13], m[14]] };
+    }
+  }
+  if (model && !(model.combined && view)) return { ...model, view };
+}
+
+function editDraw(draw, source, patch) {
+  const { center, key } = source;
+  const pose = renderPose(center, patch);
+  const field = draw.values.get(key);
+  const delta = renderDelta(center, pose);
+  const matrix = delta.multiply(new DOMMatrix(field.args[2])).toFloat32Array();
+  if (!matrix.every(Number.isFinite)) throw Error('无效的绘制变换');
+  const values = new Map(draw.values);
+  values.set(key, { ...field, args: [field.args[0], false, matrix] });
+  return { ...draw, values, pose };
+}
+
 function outline(row, box, view) {
   const { min, max } = row.geometry;
   const matrix = row.projection.multiply(view).multiply(row.modelView);
@@ -136,7 +181,7 @@ function watch(gl, skip) {
     captured = 0;
   let resources = 0,
     historical = null;
-  let previewGeometry, previewRevision;
+  let previewGeometry, previewRevision, original, transforms;
   function wrap(method, after) {
     const base = gl[method];
     if (!base) return;
@@ -313,6 +358,7 @@ function watch(gl, skip) {
           if (!shape) continue;
           const name = 'WebGL 绘制项 ' + (i + 1),
             id = 'webgl:' + i;
+          const localVisible = draw.pose?.localVisible !== false;
           const node = {
             id,
             name,
@@ -320,12 +366,14 @@ function watch(gl, skip) {
             parentId: parent.id,
             path: parent.path + '/' + name,
             components: ['WebGL', draw.method],
-            visible: parent.visible,
-            localVisible: true,
+            visible: parent.visible && localVisible,
+            localVisible,
             hiddenByParent: !parent.visible,
           };
           index.set(id, {
             node,
+            transform: historical && transforms?.get(id),
+            pose: draw.pose,
             modelView: modelView(draw.values),
             geometry: shape,
             projection: new DOMMatrix(draw.values.get(key).args[2]),
@@ -339,13 +387,24 @@ function watch(gl, skip) {
     inspect(id, index = rows) {
       const row = index.get(id);
       if (!row) return;
-      return { ...row.node, bounds: outline(row, canvas.getBoundingClientRect(), view) };
+      const rect = canvas.getBoundingClientRect();
+      const bounds = row.node.visible ? outline(row, rect, view) : undefined;
+      const result = { ...row.node, bounds };
+      if (row.transform) {
+        const { center, view: parent } = row.transform;
+        const pose = row.pose || renderPose(center);
+        const projection = parent ? row.projection.multiply(new DOMMatrix(parent)) : row.projection;
+        Object.assign(result, renderDetails(pose, projection, rect));
+        result.components = [...result.components, '渲染空间相对变换'];
+      }
+      return result;
     },
     pick(x, y, index = rows) {
       if (!index.size) return;
       const rect = canvas.getBoundingClientRect();
       let selected = null;
       for (const [id, row] of index) {
+        if (!row.node.visible) continue;
         const b = outline(row, rect, view);
         if (b && x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h) selected = id;
       }
@@ -363,12 +422,26 @@ function watch(gl, skip) {
         components: ['canvas'],
         visible: true,
       };
-      const nodes = [root];
-      objects.append(root, nodes, 10000, index);
+      let current, nodes;
+      function refresh() {
+        if (current === historical) return;
+        current = historical;
+        nodes = [root];
+        objects.append(root, nodes, 10000, index);
+      }
       return {
-        nodes: () => nodes,
-        inspect: (id) => (id === root.id ? root : objects.inspect(id, index)),
-        pick: (x, y) => objects.inspect(objects.pick(x, y, index), index) || null,
+        nodes() {
+          refresh();
+          return nodes;
+        },
+        inspect(id) {
+          refresh();
+          return id === root.id ? root : objects.inspect(id, index);
+        },
+        pick(x, y) {
+          refresh();
+          return objects.inspect(objects.pick(x, y, index), index) || null;
+        },
       };
     },
   };
@@ -429,13 +502,48 @@ function watch(gl, skip) {
       },
       show(state) {
         if (state.resources !== resources || state.mask !== mask) return false;
-        historical = state.list;
+        original = state;
+        historical = original.list;
+        transforms = new Map();
+        for (const [i, draw] of historical.entries()) {
+          const transform = drawTransform(draw.values);
+          if (transform) transforms.set('webgl:' + i, { i, ...transform });
+        }
         driver.draw(null);
         return true;
       },
+      editableIds() {
+        return transforms ? [...transforms.keys()] : [];
+      },
+      edit(edits) {
+        if (!original || original.resources !== resources || original.mask !== mask || !Array.isArray(edits))
+          return false;
+        const next = original.list.slice();
+        const previous = historical;
+        try {
+          for (const patch of edits) {
+            const source = transforms.get(patch?.id);
+            if (!source || next[source.i] !== original.list[source.i]) return false;
+            next[source.i] = editDraw(next[source.i], source, patch);
+          }
+          historical = next;
+          driver.draw(null);
+          return true;
+        } catch {
+          if (historical !== previous) {
+            historical = previous;
+            try {
+              driver.draw(null);
+            } catch {
+              // The game may have released its WebGL context while paused.
+            }
+          }
+          return false;
+        }
+      },
       leave() {
         if (!historical) return;
-        historical = null;
+        original = historical = transforms = null;
         driver.draw(null);
       },
     },
@@ -466,6 +574,7 @@ function watch(gl, skip) {
       try {
         gl.clear(mask);
         for (const draw of historical || draws) {
+          if (draw.pose?.localVisible === false) continue;
           apply(draw.values, view);
           gl[draw.method](...draw.args);
         }

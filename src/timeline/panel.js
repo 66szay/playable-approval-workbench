@@ -204,9 +204,12 @@ export function createTimeline({
           webgl: 'WebGL 状态',
           unavailable: '无法重绘',
         };
-        const method = cursor.picture
-          ? '录制帧 #' + cursor.serial
-          : labels[view.method] || '状态 #' + cursor.serial;
+        const method =
+          view.edited && view.ready(cursor)
+            ? '修改预览 #' + cursor.serial
+            : cursor.picture
+              ? '录制帧 #' + cursor.serial
+              : labels[view.method] || '状态 #' + cursor.serial;
         $('timeline-frame').textContent =
           (snapped ? '就近 · ' : '') + method + (frame.approximate ? ' · 局部简化' : '');
         if (snapped)

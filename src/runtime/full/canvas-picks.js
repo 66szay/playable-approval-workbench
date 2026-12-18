@@ -1,4 +1,5 @@
 import { clip } from './protocol.js';
+import { lastDraw } from './state-2d-ids.js';
 
 // A plain 2D canvas has no retained scene tree. Keep a bounded list of recent
 // draw bounds for the pause inspector. Never retain image sources, change the
@@ -19,8 +20,14 @@ export function createCanvasPicks(domVisibility) {
       proto[method] = function (...args) {
         const result = Reflect.apply(native, this, args);
         try {
+          lastDraw.delete(this);
           const el = this.canvas;
-          if (el.isConnected && !window.reviewSandLayers && !window.playableReviewScene) {
+          if (
+            el.isConnected &&
+            !window.reviewSandLayers &&
+            !window.playableReviewScene &&
+            (!el.getRootNode || el.getRootNode() === document)
+          ) {
             let state = states.get(el);
             if (!state || state.width !== el.width || state.height !== el.height) {
               state = { width: el.width, height: el.height, items: [] };
@@ -61,7 +68,9 @@ export function createCanvasPicks(domVisibility) {
         state.items.length = 0;
     } else {
       if (state.items.length === limit) state.items.shift();
-      state.items.push({ id: 'draw:' + ++serial, name, method, ...bounds });
+      const item = { id: 'draw:' + ++serial, name, method, ...bounds };
+      state.items.push(item);
+      lastDraw.set(ctx, item);
     }
     if (paused) changed?.();
   }
@@ -171,6 +180,11 @@ export function createCanvasPicks(domVisibility) {
     const items = recent(el);
     for (let i = items.length - 1; i >= 0; --i) {
       const node = describe(parent, items[i], i + 1);
+      // Local edit offsets are expressed in canvas CSS pixels. A paint has no
+      // retained transform of its own. Keep live canvas inspection read-only.
+      node.position = [0, 0, 0];
+      node.rotation = [0, 0, 0];
+      node.scale = [1, 1, 1];
       node.treeOrder = i;
       node.bounds = bounds(el, rect, items[i]);
       if (!visit(node)) return true;

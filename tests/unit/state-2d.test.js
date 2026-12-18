@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createState2D } from '../../src/runtime/full/state-2d.js';
+import { createDomAdapter } from '../../src/runtime/full/dom-adapter.js';
+import { captureFrameIndex } from '../../src/runtime/full/frame-index.js';
 
 // Deliberately no pixel readback or serialization APIs on these objects.
 function fixture(t) {
@@ -71,7 +73,12 @@ function fixture(t) {
     getTransform() {
       return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
     }
-    setTransform() {}
+    setTransform(...matrix) {
+      this.base = matrix;
+    }
+    transform(...matrix) {
+      this.calls.push(['transform', this.base, matrix]);
+    }
     beginPath() {}
     arc(...args) {
       this.calls.push(['arc', ...args]);
@@ -202,6 +209,158 @@ test('static image references validate source identity, reject changed images an
 });
 
 const svg = (tag) => document.createElementNS('http://www.w3.org/2000/svg', tag);
+
+function editing(t) {
+  const f = fixture(t);
+  const { body, canvas } = f;
+  // The fixture has an untransformed viewport and square CSS axes, but a
+  // high-DPI canvas stretched differently on the two axes.
+  globalThis.DOMMatrix = class {
+    m11 = 1;
+    m22 = 1;
+    m12 = 0;
+    m13 = 0;
+    m21 = 0;
+    m23 = 0;
+    rotate() {
+      return this;
+    }
+    transformPoint(p) {
+      return p;
+    }
+  };
+  globalThis.DOMPoint = class {
+    constructor(x, y) {
+      Object.assign(this, { x, y });
+    }
+  };
+  globalThis.NodeFilter = { SHOW_ELEMENT: 1 };
+  t.after(() => {
+    delete globalThis.NodeFilter;
+    delete globalThis.DOMMatrix;
+    delete globalThis.DOMPoint;
+  });
+  const proto = Object.getPrototypeOf(body);
+  Object.defineProperty(proto, 'tagName', {
+    get() {
+      return this.localName.toUpperCase();
+    },
+  });
+  proto.getBoundingClientRect = function () {
+    const [x, y] = this.pose?.position || [0, 0];
+    return { x, y, width: parseFloat(this.style.width) || 20, height: parseFloat(this.style.height) || 10 };
+  };
+  canvas.style = { width: '100px', height: '100px', transformOrigin: '50px 50px' };
+  const icon = svg('svg'),
+    shape = svg('rect');
+  icon.append(shape);
+  body.append(icon);
+  body.append(document.createElement('button'));
+  document.createTreeWalker = () => {
+    const list = [canvas, icon, shape, body.children[2]];
+    for (const item of list) item.parentElement = item === shape ? icon : body;
+    return { nextNode: () => list.shift() };
+  };
+  const layout = (window.__reviewDOMLayout = {
+    edits: new WeakMap(),
+    domVisibility: (el) => ({ visible: !el.hidden, localVisible: !el.hidden, hiddenByParent: false }),
+    visibilityFields: (s) => s,
+    setDomVisible: (el, value) => (el.hidden = !value),
+    transformDom: (el, values) => (el.pose = values),
+  });
+  const active = createDomAdapter(layout);
+  const driver = createState2D();
+  const sample = () => {
+    const index = captureFrameIndex({ kind: 'dom', active }, { width: 200, height: 300 });
+    return driver.capture(JSON.stringify(index)).state;
+  };
+  return { ...f, driver, sample, shape, button: body.children[2], id: active.idFor };
+}
+
+test('2D edits target only the displayed DOM / SVG copies and replace the entire prior edit set', (t) => {
+  const { driver, sample, ctx, id, shape, button, root } = editing(t);
+  ctx.fillRect(1, 2, 3, 4);
+  const state = sample();
+  const original = JSON.stringify(state);
+  const iconId = id(shape),
+    buttonId = id(button);
+  assert.equal(driver.show(state), true);
+  const [, copy, token] = root.firstChild.shadow.firstChild.firstChild.children;
+  assert.ok(driver.editableIds().includes(iconId));
+  const change = [
+    { id: iconId, position: [15, 25, 0], rotation: [0, 0, 90] },
+    { id: buttonId, localVisible: false },
+  ];
+  const { nodes } = driver.edit(change);
+  assert.deepEqual(nodes.find((n) => n.id === iconId).bounds, { x: 15, y: 25, w: 20, h: 10 });
+  assert.equal(nodes.find((n) => n.id === buttonId).visible, false);
+  assert.equal(token.hidden, true);
+  assert.equal(copy.firstChild.pose.rotation[2], 90);
+  assert.equal(copy.firstChild.style.transformOrigin, 'center');
+  assert.equal(driver.edit([{ id: iconId, position: [NaN, 0, 0] }]), false);
+  assert.equal(driver.edit([{ id: 'unknown' }]), false);
+  assert.equal(token.hidden, true);
+  driver.edit([{ id: iconId, scale: [2, 3, 1] }]);
+  assert.deepEqual(copy.firstChild.pose.position, [0, 0, 0]);
+  assert.deepEqual(copy.firstChild.pose.scale, [2, 3, 1]);
+  assert.equal(token.hidden, false);
+  driver.edit([]);
+  assert.deepEqual(copy.firstChild.pose.scale, [1, 1, 1]);
+  assert.equal(JSON.stringify(state), original);
+  assert.equal(button.hidden, undefined);
+  assert.equal(shape.pose, undefined);
+  driver.leave();
+  assert.deepEqual(driver.editableIds(), []);
+  assert.equal(driver.edit(change), false);
+});
+
+test('canvas edits use the actual draw id, survive a later clear and update CSS hit bounds', (t) => {
+  const { driver, sample, ctx, canvas, id, root } = editing(t);
+  ctx.fillRect(0, 0, 200, 300);
+  ctx.fillRect(20, 60, 40, 30);
+  ctx.beginPath();
+  ctx.arc(130, 150, 10, 0, 2 * Math.PI);
+  ctx.fill();
+  const state = sample();
+  ctx.clearRect(0, 0, 200, 300);
+  ctx.fillRect(20, 60, 40, 30);
+  const later = sample();
+  const count = ctx.calls.length;
+  assert.ok(driver.show(state));
+  const drawIds = () => driver.editableIds().filter((key) => key.startsWith('draw:'));
+  assert.deepEqual(drawIds(), ['draw:1', 'draw:2']);
+  const copy = root.firstChild.shadow.firstChild.firstChild.firstChild.ctx;
+  copy.calls.length = 0;
+  const { nodes } = driver.edit([
+    { id: 'draw:1', position: [20, 10, 0], rotation: [0, 0, 90], scale: [1.5, 2, 1] },
+    { id: 'draw:2', localVisible: false },
+  ]);
+  assert.deepEqual(
+    copy.calls.map((c) => c[0]),
+    ['fillRect', 'transform', 'fillRect'],
+  );
+  assert.deepEqual(
+    copy.calls[1][1].map((n) => +n.toFixed(6)),
+    [0, 2.25, -1.333333, 0, 180, 15],
+  );
+  assert.deepEqual(nodes.find((n) => n.id === 'draw:1').bounds, { x: 30, y: 20, w: 20, h: 30 });
+  assert.equal(nodes.find((n) => n.id === 'draw:2').visible, false);
+  copy.calls.length = 0;
+  driver.edit([{ id: 'draw:2', position: [3, 4, 0] }]);
+  assert.deepEqual(
+    copy.calls.map((c) => c[0]),
+    ['fillRect', 'fillRect', 'transform', 'arc', 'transform', 'fill'],
+  );
+  assert.deepEqual(copy.calls[2][1], [1, 0, -0, 1, 6, 12]);
+  const hidden = driver.edit([{ id: id(canvas), localVisible: false }]);
+  assert.ok(hidden.nodes.find((n) => n.id === 'draw:1').hiddenByParent);
+  const reset = driver.edit([]);
+  assert.deepEqual(reset.nodes.find((n) => n.id === 'draw:1').bounds, { x: 10, y: 20, w: 20, h: 10 });
+  assert.equal(ctx.calls.length, count);
+  assert.ok(driver.show(later));
+  assert.deepEqual(drawIds(), ['draw:3']);
+  assert.equal(driver.edit([{ id: 'draw:1', localVisible: false }]), false);
+});
 
 test('SVG geometry, static text and inherited paint survive without event or script replay', (t) => {
   const { ctx, body, root } = fixture(t);

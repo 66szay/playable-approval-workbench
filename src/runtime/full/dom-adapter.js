@@ -1,6 +1,8 @@
 import { clip } from './protocol.js';
 import { domGizmo } from './dom-gizmo.js';
 import { createCanvasPicks } from './canvas-picks.js';
+import { elementIds } from './state-2d-ids.js';
+import { recordedDomGizmo } from './state-2d-edit.js';
 
 const hiddenTags = new Set(['SCRIPT', 'STYLE', 'META', 'LINK', 'TEMPLATE', 'NOSCRIPT', 'BASE', 'TITLE']);
 
@@ -118,7 +120,14 @@ export function createDomAdapter(layout) {
       const css = getComputedStyle(el);
       const z = css.zIndex === 'auto' ? (parent?.z ?? 0) : Number(css.zIndex) || 0;
       const id = weakId(el);
-      seen.set(el, { id, counts: new Map(), path, z });
+      elementIds.set(el, id);
+      const transformed =
+        parent?.transformed ||
+        (css.rotate && css.rotate !== 'none') ||
+        (css.scale && css.scale !== 'none') ||
+        (css.zoom && css.zoom !== '1' && css.zoom !== 'normal') ||
+        (css.transform && css.transform !== 'none' && !css.transform.startsWith('matrix(1, 0, 0, 1, '));
+      seen.set(el, { id, counts: new Map(), path, z, transformed });
       const visible = visibilityFields(domVisibility(el, cache));
       // The rack is a full-screen pointer-transparent grouping surface.
       // Keep its hierarchy row without hiding the board and belt underneath.
@@ -135,18 +144,24 @@ export function createDomAdapter(layout) {
         ...visible,
       };
       if (rect?.width && rect.height) node.bounds = { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
-      layers.push({ el, node, rect, z, transform: css.transform });
+      let project = transformed;
+      if (!project && node.bounds && css.transformOrigin) {
+        const [x, y] = css.transformOrigin.split(/\s+/).map(parseFloat);
+        project = Math.abs(x - rect.width / 2) > 0.5 || Math.abs(y - rect.height / 2) > 0.5;
+      }
+      layers.push({ el, node, rect, z, transform: css.transform, project });
     }
     // Match ordinary z-index layers and document order. Complex stacking
     // contexts, clipping and non-rectangular shapes remain approximate.
     layers.sort((a, b) => a.z - b.z);
     let partial = false;
     for (let i = layers.length - 1; i >= 0; --i) {
-      const { el, node, rect, transform } = layers[i];
+      const { el, node, rect, transform, project } = layers[i];
       if (!partial && el.tagName === 'CANVAS' && node.bounds && canvas.frameNodes(el, node, rect, visit))
         partial = true;
       if (
         !visit(node, node, {
+          project: project ? () => recordedDomGizmo(el, rect, node) : undefined,
           inspect() {
             node.scripts = window.reviewDOMScripts?.(el);
             const local =

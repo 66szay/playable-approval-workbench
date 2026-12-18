@@ -1,4 +1,5 @@
 import { projectedHits } from './cocos-projection.js';
+import { historyOverrides } from './history-overrides.js';
 
 // Presentation state for an already paused Creator 3.x Web scene. No game
 // components are serialized. A sample must never keep a removed scene alive.
@@ -109,6 +110,11 @@ export function createCocosHistory() {
     previous = new WeakMap();
   let live, picker, shown, previousModels;
   const undo = [];
+  // Entries below this offset restore the original live game. Entries above
+  // it undo just the temporary changes to the displayed historical pose.
+  let baseDepth = 0,
+    ids,
+    overrides;
   function ref(item) {
     if (!item) return null;
     let value = refs.get(item);
@@ -325,17 +331,23 @@ export function createCocosHistory() {
     }
   }
 
-  function restore() {
+  function revertTo(depth) {
     let ok = true;
-    while (undo.length) {
+    while (undo.length > depth) {
       try {
         undo.pop()();
       } catch {
         ok = false;
       }
     }
-    shown = picker = null;
+    picker = null;
     return ok;
+  }
+
+  function restore() {
+    shown = ids = overrides = null;
+    baseDepth = 0;
+    return revertTo(0);
   }
 
   function leave() {
@@ -372,7 +384,8 @@ export function createCocosHistory() {
         viewport(cc.game.canvas).some((n, i) => n !== state.size[i])
       )
         throw Error('viewport');
-      if (shown === state) return true;
+      if (shown === state && !overrides?.size) return true;
+      if (!restore()) throw Error('restore');
       // A pooled UI can be inactive even when the original objects survive.
       // Restoring private visibility flags cannot re-enable a renderer. Reject
       // incompatible poses before modifying any of the paused scene.
@@ -387,7 +400,6 @@ export function createCocosHistory() {
           throw Error('changed UI');
       }
       live ||= backup(scene);
-      if (!restore()) throw Error('restore');
       const visible = new Set();
       for (const row of state.rows) {
         apply(row, live.rows.get(row.node));
@@ -444,6 +456,7 @@ export function createCocosHistory() {
       }
       drawPausedScene(director);
       shown = state;
+      baseDepth = undo.length;
       return true;
     } catch {
       leave();
@@ -451,15 +464,91 @@ export function createCocosHistory() {
     }
   }
 
+  function renderEdits(changes) {
+    if (!revertTo(baseDepth)) throw Error('restore');
+    if (changes?.size) {
+      // Capture visits parents first. Propagate visibility without changing
+      // any child's local active flag or invoking component lifecycle hooks.
+      const hidden = new Set();
+      for (const row of shown.rows) {
+        const patch = changes.get(row.label?.data.id);
+        const inherited = hidden.has(row.parent);
+        if (!patch && !inherited) continue;
+        const active = patch?.localVisible ?? row.active;
+        const visible = active && !inherited;
+        const pose = {
+          ...row,
+          active,
+          visible,
+          position: patch?.position ?? row.position,
+          scale: patch?.scale ?? row.scale,
+        };
+        if (patch?.rotation) {
+          const { Quat } = window.cc;
+          const q = Quat.fromEuler(new Quat(), ...patch.rotation);
+          pose.rotation = [q.x, q.y, q.z, q.w];
+        }
+        apply(pose, row);
+        if (!visible) {
+          hidden.add(row.node);
+          // The render camera is independent from the Camera component.
+          const camera = row.camera?.deref()?.camera;
+          if (camera?.enabled) {
+            undo.push(() => (camera.enabled = true));
+            camera.enabled = false;
+          }
+        }
+      }
+      // Changing private node flags does not remove models from RenderScene.
+      if (hidden.size) {
+        for (const key of shown.models) {
+          const model = key.deref();
+          if (model?.enabled && hidden.has(ref(model.node))) {
+            undo.push(() => (model.enabled = true));
+            model.enabled = false;
+          }
+        }
+      }
+    }
+    drawPausedScene(window.cc.director);
+  }
+
+  function edit(edits) {
+    if (
+      !shown ||
+      !ready() ||
+      !window.cc.director.isPaused() ||
+      shown.scene.deref() !== window.cc.director.getScene() ||
+      viewport(window.cc.game.canvas).some((n, i) => n !== shown.size[i])
+    )
+      return false;
+    ids ||= new Set(shown.rows.flatMap((row) => (row.label ? [row.label.data.id] : [])));
+    const next = historyOverrides(edits, ids);
+    if (!next) return false;
+    try {
+      renderEdits(next);
+      overrides = next;
+      return true;
+    } catch {
+      try {
+        renderEdits(overrides);
+      } catch {
+        leave();
+      }
+      return false;
+    }
+  }
+
   function reader() {
     if (!shown || !window.cc.director.isPaused() || shown.scene.deref() !== window.cc.director.getScene())
       return null;
-    return (picker ||= window.reviewCocos.createHistoryPicker(shown.rows, shown.hits));
+    return (picker ||= window.reviewCocos.createHistoryPicker(shown.rows, shown.hits, !!overrides?.size));
   }
 
   return {
     capture,
     show,
+    edit,
     leave,
     get active() {
       return !!shown;

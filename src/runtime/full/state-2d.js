@@ -1,6 +1,8 @@
 // Per-game drawing state. Nothing here samples rendered pixels or retains a
 // game subtree. Commands and CSS are plain local data, image handles are weak.
 import { preview2D } from './state-2d-preview.js';
+import { elementIds, lastDraw } from './state-2d-ids.js';
+import { createPresentationEdits } from './state-2d-edit.js';
 
 const MAX_BYTES = 128 * 1024;
 const MAX_OPERATIONS = 512;
@@ -203,6 +205,10 @@ function commands(enabled, images) {
     if (s.invalid) return;
     if (s.ops.length >= MAX_OPERATIONS || args.length > 9) unsupported();
     const command = { key, args, matrix, style: styleOf(ctx, key) };
+    // The full adapter's draw observer runs synchronously inside our wrapper.
+    // Each hit is immutable and carries its own original canvas pixel bounds.
+    const hit = lastDraw.get(ctx);
+    if (hit?.method === key) command.hit = hit;
     if (key === 'drawImage') {
       command.image = images.save(args[0]);
       command.args = args.slice(1);
@@ -234,6 +240,7 @@ function commands(enabled, images) {
     // serializing every single operation on the game's animation hot path.
     command.bytes =
       336 + command.args.length * 8 + (command.dash?.length || 0) * 8 + (command.path?.length || 0) * 192;
+    if (command.hit) command.bytes += 112 + 2 * command.hit.name.length;
     for (const v of command.args) if (typeof v === 'string') command.bytes += v.length * 2;
     for (const k in command.style) {
       const v = command.style[k];
@@ -300,23 +307,31 @@ function commands(enabled, images) {
   };
 }
 
-function paint(canvas, data, images, width = data.width, height = data.height) {
+function paint(canvas, data, images, width = data.width, height = data.height, edits) {
+  // Check weak image handles before clearing a currently displayed canvas.
+  if (edits) for (const op of data.ops) if (op.image) images.load(op.image);
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d', { alpha: data.alpha });
   if (!ctx) unsupported();
   const sx = width / data.width,
     sy = height / data.height;
-  const apply = ([a, b, c, d, e, f]) => ctx.setTransform(a * sx, b * sy, c * sx, d * sy, e * sx, f * sy);
+  function apply([a, b, c, d, e, f], edit) {
+    if (!edit) return ctx.setTransform(a * sx, b * sy, c * sx, d * sy, e * sx, f * sy);
+    ctx.setTransform(...edit);
+    ctx.transform(a, b, c, d, e, f);
+  }
   for (const op of data.ops) {
+    const edit = op.hit && edits?.get(op.hit.id);
+    if (edit === null) continue;
     if (op.path) {
       ctx.beginPath();
       for (const step of op.path) {
-        apply(step.matrix);
+        apply(step.matrix, edit);
         ctx[step.key](...step.args);
       }
     }
-    apply(op.matrix);
+    apply(op.matrix, edit);
     Object.assign(ctx, op.style);
     if (op.dash) ctx.setLineDash(op.dash);
     if (op.image) ctx.drawImage(images.load(op.image), ...op.args);
@@ -415,6 +430,7 @@ function captureSvg(root, style, budget) {
     if (!Object.hasOwn(svgGeometry, tag) || el.isContentEditable || el.matches('[role=textbox]'))
       return omit();
     const row = { svg: true, tag, attrs: {}, style: depth ? {} : style, children: [] };
+    if (elementIds.has(el)) row.id = elementIds.get(el);
     budget.bytes += 160;
     for (const name of svgGeometry[tag]) {
       const value = el.getAttribute(name);
@@ -491,6 +507,7 @@ function captureTree(read, images) {
     )
       unsupported();
     const row = { style: {}, children: [] };
+    if (elementIds.has(el)) row.id = elementIds.get(el);
     bytes += 160;
     for (const key of properties) {
       const value = css[key];
@@ -544,7 +561,7 @@ function captureTree(read, images) {
   };
 }
 
-function build(row, images, preview = false) {
+function build(row, images, preview = false, register) {
   if (typeof row === 'string') return document.createTextNode(row);
   const el = row.svg
     ? document.createElementNS(svgNamespace, row.tag)
@@ -561,8 +578,9 @@ function build(row, images, preview = false) {
     el.getContext('2d').drawImage(image, 0, 0);
   }
   Object.assign(el.style, row.style);
+  if (row.id) register?.(row, el);
   if (preview && (row.drawing || row.image)) el.style.opacity = '0';
-  for (const child of row.children) el.append(build(child, images, preview));
+  for (const child of row.children) el.append(build(child, images, preview, register));
   if (preview && el.querySelector?.('canvas')) {
     // Keep placeholders for layout without obscuring the command layers.
     el.style.backgroundColor = 'transparent';
@@ -572,17 +590,20 @@ function build(row, images, preview = false) {
 }
 
 export function createState2D({ enabled = () => true } = {}) {
-  let host, shadow;
+  let host, shadow, presentation;
   const images = staticImages();
   const read = commands(enabled, images);
   function leave() {
     host?.remove();
-    host = shadow = null;
+    host = shadow = presentation = null;
   }
-  function capture() {
+  function capture(objectData) {
     try {
       if (host || !enabled()) return null;
-      return captureTree(read, images);
+      const sample = captureTree(read, images);
+      // Reuse the serialized index already accounted for by state-recorder.
+      if (sample && typeof objectData === 'string') sample.state.objectData = objectData;
+      return sample;
     } catch {
       return null;
     }
@@ -595,7 +616,10 @@ export function createState2D({ enabled = () => true } = {}) {
       view.style.height = state.height + 'px';
       view.style.transform = 'scale(' + innerWidth / state.width + ',' + innerHeight / state.height + ')';
       view.style.backgroundColor = state.background;
-      const body = build(state.body, images);
+      presentation = createPresentationEdits(state, view, (el, drawing, edits) =>
+        paint(el, drawing, images, drawing.width, drawing.height, edits),
+      );
+      const body = build(state.body, images, false, presentation?.register);
       if (state.background === 'rgba(0, 0, 0, 0)') view.style.backgroundColor = body.style.backgroundColor;
       view.append(body);
       if (!host) {
@@ -619,6 +643,8 @@ export function createState2D({ enabled = () => true } = {}) {
     capture,
     show,
     leave,
+    editableIds: () => presentation?.ids() || [],
+    edit: (edits) => presentation?.edit(edits) || false,
     preview: (state, w, h) => preview2D(state, w, h, images, paint, build),
     get active() {
       return !!host?.isConnected;

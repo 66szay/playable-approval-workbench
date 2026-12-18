@@ -192,9 +192,29 @@ export function threeObjects(canvas, scene, lens) {
     // Read the rendered matrix as-is. Do not update a paused scene's transforms
     // or expose editable local vectors on the live inspector's draw items.
     const rotation = mesh.rotation;
+    let box;
+    if (node.visible && mesh.isMesh && mesh.geometry) box = bounds(mesh, lens(), canvas);
+    else if (node.visible && mesh.isGroup) {
+      // A transformed group has no geometry of its own. Use its visible
+      // descendants in the same presentation to size the selection outline.
+      mesh.traverseVisible((child) => {
+        if (!child.isMesh || !child.geometry || !index.get('three:' + child.id)?.node.visible) return;
+        const b = bounds(child, lens(), canvas);
+        if (!b) return;
+        if (!box) box = b;
+        else {
+          const x = Math.min(box.x, b.x),
+            y = Math.min(box.y, b.y);
+          box.w = Math.max(box.x + box.w, b.x + b.w) - x;
+          box.h = Math.max(box.y + box.h, b.y + b.h) - y;
+          box.x = x;
+          box.y = y;
+        }
+      });
+    }
     return {
       ...node,
-      bounds: node.visible && mesh.isMesh && mesh.geometry ? bounds(mesh, lens(), canvas) : undefined,
+      bounds: box,
       position: mesh.position.toArray(),
       rotation: [rotation.x, rotation.y, rotation.z].map((angle) => (angle * 180) / Math.PI),
       rotationOrder: rotation.order,

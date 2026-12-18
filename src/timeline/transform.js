@@ -121,9 +121,10 @@ export function createHistoryTransforms({
   }
   function controls() {
     const bar = $('history-edit-bar');
-    bar.hidden = !frame || (!primary() && !stack.length);
+    bar.hidden = !frame || (!nodes.length && !stack.length);
     if (bar.hidden) return;
-    const available = supported() && nodes.every((n) => supported(n.id));
+    const available = supported() && (!nodes.length || targets.some((n) => supported(n.id)));
+    const mixed = available && nodes.some((n) => !supported(n.id));
     const changed = [...proposals.keys(), ...visibility().keys()].some(supported);
     compare.disabled = !supported() || !changed;
     compare.textContent = comparing ? '查看修改' : '查看原画';
@@ -139,13 +140,15 @@ export function createHistoryTransforms({
     $('history-edit-hint').textContent = comparing
       ? '正在查看录制原画，切回修改后可继续编辑。'
       : !available
-        ? '当前对象无法重绘。可用的操作只记录批注。'
-        : changed
-          ? '换帧或返回现场会清除预览，保留批注。'
-          : !canEdit() || (!displayed(primary()).bounds && !displayed(primary()).gizmo)
-            ? '点左侧层级的眼睛切换显隐。此对象没有变换手柄。'
-            : (frame.localState === 'webgl' ? '渲染空间 · ' : '') +
-              '按 W 移动、E 旋转、R 缩放。点层级眼睛切换显隐。';
+        ? '此对象仅保留录制信息，可记录状态或提交数值建议。'
+        : mixed
+          ? '选区包含仅批注对象，拖动只会影响可编辑对象。'
+          : changed
+            ? '换帧或返回现场会清除预览，保留批注。'
+            : !canEdit() || (!displayed(primary()).bounds && !displayed(primary()).gizmo)
+              ? '点左侧层级的眼睛切换显隐。此对象没有变换手柄。'
+              : (frame.localState === 'webgl' ? '渲染空间 · ' : '') +
+                '按 W 移动、E 旋转、R 缩放。点层级眼睛切换显隐。';
     const fields = { position: '位置', rotation: '旋转°', scale: '缩放' };
     const updated = primary() && (draft?.at(-1) || proposals.get(primary().id));
     const text = $('history-edit-vector');
@@ -236,10 +239,13 @@ export function createHistoryTransforms({
     }
     frame = next;
     nodes = selection;
-    targets = nodes;
-    if (nodes.length > 1) {
-      const roots = topLevelSelected(model());
-      targets = nodes.filter((node) => roots.has(node.id));
+    targets = frame?.localState === 'cocos' ? nodes.filter((n) => supported(n.id)) : nodes;
+    if (targets.length > 1) {
+      const roots = topLevelSelected({
+        selectedIds: new Set(targets.map((n) => n.id)),
+        nodeIndex: model().nodeIndex,
+      });
+      targets = targets.filter((node) => roots.has(node.id));
     }
     if (!canEdit()) tool = 'hand';
     controls();

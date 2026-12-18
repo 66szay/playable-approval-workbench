@@ -36,6 +36,14 @@ python -B -X utf8 tests/browser/verify_projects.py --previous "$previous/distrib
 
 ## 状态回放和历史对象
 
+房车白天关使用以下命令验证首次维修后回拨的对象兼容性。将 `$rv` 指向本地 Cocos 版本的「房车旅行-白天.html」。完整浏览器套件指定 `--rv` 时也会执行。
+
+```powershell
+python -B -X utf8 tests/browser/verify_rv_partial_edits.py --game $rv --out evidence/rv-partial/verified
+```
+
+脚本通过实际鼠标操作拾取轮胎、交付、首次合成三次并使用工具。完成维修后查找含已销毁拖尾的历史点，按出现的特效路径选帧，节点数约 704，随采样时刻变化。检查拖尾和背包图标的历史批注、从画面选中车身、拖动中的像素变化、显隐、撤销和导出。最后核对录制原画、返回后的暂停时钟、关键场景节点和玩法字段，并继续行走。
+
 单帧编辑回归直接读取当前完整版，使用以下脚本。
 
 ```powershell

@@ -186,6 +186,13 @@ export function createFrameInspector({
       return;
     }
     $('history-stamp').textContent = timecode(frame.ms) + ' · #' + frame.serial + ' · 历史批注';
+    const notice = $('history-compatibility');
+    notice.hidden = !screen.dataset.partialCount;
+    if (!notice.hidden)
+      notice.textContent =
+        '本帧有 ' +
+        screen.dataset.partialCount +
+        ' 个对象仅可批注。修改预览会略去无法重绘的内容，原画仍保留。';
     status.textContent = message || hint();
     $('history-abort').hidden = !busy;
     $('history-save').hidden = !node || busy;
@@ -200,6 +207,7 @@ export function createFrameInspector({
     if (!frame) return;
     const { width, height } = frame.viewport;
     for (const selected of nodes) {
+      if (view.edited && screen.dataset.partialCount && !edits.supported(selected.id)) continue;
       const item = edits.displayed(selected);
       const primary = selected === nodes.at(-1);
       const b = item.bounds;
@@ -318,6 +326,11 @@ export function createFrameInspector({
     sync();
   }
 
+  function hitSource(node) {
+    if (screen.dataset.projected || (screen.dataset.partialCount && node && !edits.supported(node.id)))
+      return 'recorded-projection';
+    return 'state-hit';
+  }
   async function query(append = false, toggle = false) {
     if (!canQuery() || !ready || busy || !point) return;
     if (frame.stateOnly) {
@@ -337,7 +350,7 @@ export function createFrameInspector({
                 .map((n) => sanitizeFrameNode(n))
                 .filter(Boolean)
             : [];
-        choose(node, screen.dataset.projected ? 'recorded-projection' : 'state-hit', append, toggle);
+        choose(node, hitSource(node), append, toggle);
       } catch (e) {
         if (signal.aborted) return;
         busy = false;
@@ -467,7 +480,7 @@ export function createFrameInspector({
     layer = (layer + 1) % hits.length;
     choose(
       index?.nodes.find((n) => n.id === hits[layer].id) || hits[layer],
-      screen.dataset.projected ? 'recorded-projection' : 'recorded-bounds',
+      index ? 'recorded-bounds' : hitSource(hits[layer]),
     );
   };
   $('history-query').onclick = () => {

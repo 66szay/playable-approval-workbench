@@ -92,8 +92,9 @@ function cocosBoxes(state, rows) {
   }
   if (!cameras.length) return;
   cameras.sort((a, b) => b.priority - a.priority);
-  for (const ref of state.models) {
-    const model = ref.deref(),
+  for (const binding of state.models) {
+    if (!binding.parts) continue;
+    const model = binding.model.deref(),
       bounds = model?.worldBounds,
       node = model?.node;
     if (!node || !bounds?.center || !bounds.halfExtents) continue;

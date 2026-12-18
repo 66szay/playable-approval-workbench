@@ -55,6 +55,7 @@ export function createStateView({ request, post, changed, missed }) {
     queued = ready = null;
     delete screen.dataset.picture;
     delete screen.dataset.projected;
+    delete screen.dataset.partialCount;
     delete screen.dataset.unindexed;
     delete screen.dataset.rendered;
     delete screen.dataset.method;
@@ -131,6 +132,8 @@ export function createStateView({ request, post, changed, missed }) {
         if (result.projected) screen.dataset.projected = 'true';
       }
       if (result.unindexed) screen.dataset.unindexed = 'true';
+      if (Number.isSafeInteger(result.partialCount) && result.partialCount > 0)
+        screen.dataset.partialCount = String(result.partialCount);
       editable = !!result.editable && (result.editableIds ? new Set(result.editableIds) : true);
       if (!frame.objectIndex && typeof result.objectData === 'string' && result.objectData.length <= 16384)
         frame.objectIndex = { text: result.objectData, temporary: true };

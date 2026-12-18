@@ -549,7 +549,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     return null;
   }
 
-  function createHistoryPicker(rows, hits, edited = false) {
+  function createHistoryPicker(rows, hits, edited = false, skipped) {
     const scene = currentScene(),
       entries = new Map(),
       labels = new Map();
@@ -559,6 +559,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       // spawned live objects must not become selectable from an earlier frame.
       if (rows) {
         for (const row of rows) {
+          if (skipped?.has(row.node)) continue;
           const node = row.node.deref();
           if (!node?.isValid) continue;
           const data = row.label.data;

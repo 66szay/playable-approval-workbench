@@ -65,6 +65,7 @@ def cases(args, out):
             yield f'rv-{name}', f'verify_{name}.py', '--game', args.rv.resolve()
         yield 'replay-cocos', 'verify_cocos_replay.py', '--game', args.rv.resolve(), '--out', out / 'replay-cocos'
         yield 'state-cocos', 'verify_state_cocos.py', '--game', args.rv.resolve(), '--out', out / 'state-cocos'
+        yield 'rv-partial-edits', 'verify_rv_partial_edits.py', '--game', args.rv.resolve(), '--out', out / 'rv-partial-edits'
         yield 'scrub-cocos', 'verify_no_replay_scrub.py', '--game', args.rv.resolve(), '--out', out / 'scrub-cocos'
     if args.cake:
         yield 'replay-cake', 'verify_cocos_replay.py', '--cake', args.cake.resolve(), '--out', out / 'replay-cake'

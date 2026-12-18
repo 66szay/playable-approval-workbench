@@ -271,6 +271,8 @@ export function createStateRecorder({
       const method = show(id, picture);
       const editable = !!(method && inspectFrame && !active.imageOnly && active.driver.edit);
       const editableIds = editable ? active.driver.editableIds?.() : undefined;
+      const partialCount = editable ? active.driver.partialCount || 0 : 0;
+      if (active) active.projectOriginal = !!(picture && partialCount && active.driver === cocos);
       if (active) active.editable = editable && (editableIds ? new Set(editableIds) : true);
       send('stateView', {
         requestId,
@@ -278,6 +280,7 @@ export function createStateRecorder({
         method,
         editable,
         editableIds,
+        partialCount,
         picture: active?.imageOnly || method === 'cocos' ? picture : undefined,
         projected: !!active?.recorded,
         unindexed: active?.imageOnly && !active.recorded,
@@ -314,8 +317,9 @@ export function createStateRecorder({
     if (action === 'pick') {
       const { x, y } = p;
       if (![x, y].every(Number.isFinite)) throw Error('无效坐标');
-      if (active.recorded) {
-        const hits = active.recorded.pickAll(x, y).map((n) => sanitizeFrameNode(n));
+      if (active.recorded || (active.projectOriginal && !active.edited)) {
+        const candidates = active.recorded ? active.recorded.pickAll(x, y) : cocos.pickOriginal(x, y);
+        const hits = candidates.map((n) => sanitizeFrameNode(n)).filter(Boolean);
         send('stateView', { requestId, serial: id, node: hits[0], hits });
         return;
       }

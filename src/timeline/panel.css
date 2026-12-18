@@ -516,6 +516,7 @@ body[data-replay] #timeline-image { cursor: pointer; }
 }
 #history-inspection { font-size: 12px; overflow-wrap: anywhere; }
 #history-status { color: var(--muted); line-height: 1.65; margin: 0 0 10px; }
+#history-compatibility { margin: 0 0 10px; padding-left: 8px; border-left: 2px solid var(--accent); color: var(--muted); line-height: 1.5; }
 #history-name { font-size: 15px; }
 #history-edit-bar {
   margin: 0 0 12px;

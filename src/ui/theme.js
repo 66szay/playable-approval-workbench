@@ -144,6 +144,7 @@
   icon('[data-tool=rotate]', 'M20 10a8 8 0 1 0-1.5 7M20 4v6h-6');
   icon('[data-tool=scale]', 'M14 4h6v6m0-6-8 8m-2 8H4v-6m0 6 5-5');
   icon('#brush-button', 'm14 6 4 4M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1Z');
+  icon('#object-note-button', 'M4 4h16v13H9l-5 4ZM9 10.5h6M12 7.5v6');
   icon('#restart-button', 'M3 11a9 9 0 1 1 2 7M3 5v6h6M11 9l5 3-5 3Z');
   icon('#switch-game', 'M4 7h16l-4-4M20 17H4l4 4');
   icon('#close-game', 'M6 6l12 12M6 18 18 6');

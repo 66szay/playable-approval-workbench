@@ -1,3 +1,5 @@
+import { pictureSize } from './picture.js';
+
 // Keep the most recently painted back buffer, including on frames where only
 // a 2D HUD changes. Do not request preserveDrawingBuffer on the game's behalf.
 export function trackWebGL(isRecording) {
@@ -65,9 +67,7 @@ export function trackWebGL(isRecording) {
       if (surface.context.isContextLost?.()) continue;
       try {
         const copy = surface.image || document.createElement('canvas');
-        const scale = Math.min(1, 640 / Math.max(source.width, source.height));
-        const w = Math.max(1, Math.round(source.width * scale));
-        const h = Math.max(1, Math.round(source.height * scale));
+        const { width: w, height: h } = pictureSize(source.width, source.height);
         if (copy.width !== w || copy.height !== h) {
           copy.width = w;
           copy.height = h;
@@ -186,7 +186,7 @@ function domImage(hasCanvas, firstCanvas, background = false) {
 export async function paintRecording(ctx, gl, width, height, options = {}) {
   const w = ctx.canvas.width,
     h = ctx.canvas.height;
-  ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   const colors = [
     getComputedStyle(document.body).backgroundColor,
     getComputedStyle(document.documentElement).backgroundColor,
@@ -202,12 +202,20 @@ export async function paintRecording(ctx, gl, width, height, options = {}) {
     const image = gl.image(el);
     if (!image || (el.localName === 'video' && el.readyState < 2)) continue;
     const box = el.getBoundingClientRect();
+    // Snap shared edges once. A full-bleed layer can be a fraction of a CSS
+    // pixel shorter than innerHeight at 125% DPI and still fill the iframe.
+    const x = Math.round((box.left * w) / width);
+    const y = Math.round((box.top * h) / height);
+    const right = Math.abs(box.right - width) < 1 ? w : Math.round((box.right * w) / width);
+    const bottom = Math.abs(box.bottom - height) < 1 ? h : Math.round((box.bottom * h) / height);
     ctx.globalAlpha = Number(style.opacity);
     ctx.fillStyle = style.backgroundColor;
-    ctx.fillRect(box.left, box.top, box.width, box.height);
-    ctx.drawImage(image, box.left, box.top, box.width, box.height);
+    ctx.fillRect(x, y, right - x, bottom - y);
+    ctx.imageSmoothingEnabled = !['pixelated', 'crisp-edges'].includes(style.imageRendering);
+    ctx.drawImage(image, x, y, right - x, bottom - y);
     painted++;
   }
+  ctx.imageSmoothingEnabled = true;
   ctx.globalAlpha = 1;
   if (options.layers && !painted) throw Error('缺少可读的画布');
   try {
@@ -226,10 +234,10 @@ export async function paintRecording(ctx, gl, width, height, options = {}) {
       await Promise.all([overlay.decode(), back && back.decode()]);
       if (back) {
         ctx.globalCompositeOperation = 'destination-over';
-        ctx.drawImage(back, 0, 0, width, height);
+        ctx.drawImage(back, 0, 0, w, h);
         ctx.globalCompositeOperation = 'source-over';
       }
-      ctx.drawImage(overlay, 0, 0, width, height);
+      ctx.drawImage(overlay, 0, 0, w, h);
       return painted ? 'composite' : 'dom';
     }
   } catch {
@@ -238,7 +246,7 @@ export async function paintRecording(ctx, gl, width, height, options = {}) {
     ctx.globalCompositeOperation = 'destination-over';
     for (const color of colors) {
       ctx.fillStyle = color;
-      ctx.fillRect(0, 0, width, height);
+      ctx.fillRect(0, 0, w, h);
     }
     ctx.globalCompositeOperation = 'source-over';
   }

@@ -39,6 +39,7 @@ CENTRES = {
     "delta": (0.75, 0.73),
     "fresh": (0.75, 0.25),
 }
+LIVE_DRAFT_X = "41"
 
 
 def point(page, surface, name):
@@ -86,89 +87,84 @@ def live_state(game):
     })""")
 
 
-def verify_history_edits(page, target, live_field, out):
+def check_history_properties(page):
+    loc = page.locator
+    expect(loc("#history-inspection :is(form, input)")).to_have_count(0)
+    expect(loc("#history-inspection")).not_to_contain_text("局部变换")
+    expect(loc("#inspect-content #transform-form")).to_have_count(1)
+    expect(loc("#transform-form")).to_be_hidden()
+    expect(loc("#transform-position-x")).to_have_value(LIVE_DRAFT_X)
+    for label, value in [("局部位置", "0 0 0"), ("旋转 °", "0 0 0"), ("缩放", "1 1 1")]:
+        field = loc(f'#history-fields dt:text-is("{label}") + dd')
+        expect(field).to_be_visible()
+        expect(field).to_have_text(value)
+
+
+def verify_history_edits(page, target, out):
     loc = page.locator
     tree_item(page, "alpha").click()
     selected(page, "alpha")
-    field = loc("#transform-position-x")
-    expect(field).to_have_count(1)
-    expect(loc("#history-inspection #transform-position-x")).to_be_visible()
-    assert live_field.evaluate("e => e===document.querySelector('#transform-position-x')")
-    expect(field).to_have_value("0")
-    expect(loc("#undo-transform")).to_be_disabled()
-    field.fill("12")
-    loc("#apply-transform").click()
-    expect(field).to_have_value("12")
-    expect(loc("#undo-transform")).to_be_enabled()
-
-    step = loc("#transform-step")
-    step.fill("0.25")
-    slider = loc("#transform-fields input[type=range][data-field=position][data-axis=x]")
-    expect(slider).to_be_enabled()
-    slider.scroll_into_view_if_needed()
-    box = slider.bounding_box()
-    y = box["y"] + box["height"] / 2
-    page.mouse.move(box["x"] + 0.5 * box["width"], y)
-    page.mouse.down()
-    page.mouse.move(box["x"] + 0.76 * box["width"], y, steps=5)
-    ticks = int(slider.input_value())
-    assert ticks > 0
-    slid = 12 + 0.25 * ticks
-    assert float(field.input_value()) == slid
-    page.mouse.up()
-    expect(slider).to_have_value("0")
-    assert float(field.input_value()) == slid
-    page.keyboard.press("Control+z")
-    expect(field).to_have_value("12")
-
+    check_history_properties(page)
     loc("#history-name").click()
     for key, tool in (("e", "rotate"), ("r", "scale"), ("w", "move")):
         page.keyboard.press(key)
         expect(loc(f'button[data-tool="{tool}"]')).to_have_attribute("aria-pressed", "true")
         expect(loc(f'#timeline-screen .rv-handle[data-tool="{tool}"]').first).to_be_visible()
     handle = loc("#timeline-screen .rv-handle[data-tool=move][data-axis=x] .rv-hit-area")
-    expect(handle).to_be_visible()
-    box = handle.bounding_box()
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    page.mouse.move(x, y)
-    page.mouse.down()
-    page.mouse.move(x + 22, y, steps=7)
-    page.mouse.up()
-    moved = float(field.input_value())
-    assert moved > 12, moved
+
+    def drag_x(distance):
+        expect(handle).to_be_visible()
+        box = handle.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + distance, y, steps=7)
+        page.mouse.up()
+        check_history_properties(page)
+
+    def proposed_x():
+        loc("#history-propose").click()
+        fields = loc("#history-edit-transforms [data-field=position][data-axis=x]")
+        values = [float(field.input_value()) for field in fields.all()]
+        loc("#history-edit-cancel").click()
+        return values
+
+    drag_x(22)
+    (moved,) = proposed_x()
+    assert moved > 0, moved
     if out:
         page.screenshot(path=out / "move.png")
-    page.keyboard.press("Control+z")
-    expect(field).to_have_value("12")
     page.keyboard.press("q")
     expect(loc("#pick-button")).to_have_attribute("aria-pressed", "true")
     expect(handle).to_be_hidden()
 
-    # The eye and grouped input must produce historical annotations only.
+    # Gizmo suggestions accumulate independently of the read-only recorded properties.
     row = loc("#tree-list .tree-row").filter(has=page.get_by_text("button#alpha", exact=True))
     row.hover()
     row.locator(".tree-visibility").click()
     selected(page, "alpha")
     tree_item(page, "charlie").click(modifiers=["Control"])
     selected(page, "alpha", "charlie")
-    expect(field).to_have_value("0")
-    field.fill("5")
-    loc("#apply-transform").click()
-    expect(field).to_have_value("5")
+    page.keyboard.press("w")
+    drag_x(13)
+    grouped, delta = proposed_x()
+    assert delta > 0 and grouped == moved + delta
     page.keyboard.press("Control+z")
-    expect(field).to_have_value("0")
+    assert proposed_x() == [moved, 0]
+    page.keyboard.press("Control+z")
+    page.keyboard.press("Control+z")
+    assert proposed_x() == [0, 0]
+    check_history_properties(page)
 
     records = read_export(page)["sessions"][0]["records"]
     assert not any(r["kind"] in ("transform", "visibility", "undo") for r in records)
     actions = [r for r in records if r.get("historyAction")]
     assert [r["historyAction"] for r in actions] == [
         "transform",
-        "transform",
-        "undo",
-        "transform",
-        "undo",
         "visibility",
         "transform",
+        "undo",
+        "undo",
         "undo",
     ], actions
     for action in actions:
@@ -176,17 +172,18 @@ def verify_history_edits(page, target, live_field, out):
         assert action["recordedFrame"] == target["serial"] and action["elapsedMs"] == target["ms"]
         assert action["target"]["history"]["recordedFrame"] == target["serial"]
         assert "screenshot" not in action
-    for i, (before, after) in enumerate([(0, 12), (12, slid), (slid, 12), (12, moved), (moved, 12)]):
+    for i, before, after in [(0, 0, moved), (5, moved, 0)]:
         assert actions[i]["target"]["name"] == "button#alpha"
         assert actions[i]["before"]["position"] == [before, 0, 0]
         assert actions[i]["after"]["position"] == [after, 0, 0]
-    for i in [2, 4, 7]:
-        assert actions[i]["undoOf"] == actions[i - 1]["id"]
-    assert actions[5]["target"]["name"] == "button#alpha"
-    assert actions[5]["before"]["localVisible"] and not actions[5]["after"]["localVisible"]
+    for action, undo in zip(actions[:3], reversed(actions[3:])):
+        assert undo["undoOf"] == action["id"]
+    assert actions[1]["target"]["name"] == "button#alpha"
+    assert actions[1]["before"]["localVisible"] and not actions[1]["after"]["localVisible"]
+    assert not actions[4]["before"]["localVisible"] and actions[4]["after"]["localVisible"]
     for i, expected in [
-        (6, {"button#alpha": (12, 17), "button#charlie": (0, 5)}),
-        (7, {"button#alpha": (17, 12), "button#charlie": (5, 0)}),
+        (2, {"button#alpha": (moved, grouped), "button#charlie": (0, delta)}),
+        (3, {"button#alpha": (grouped, moved), "button#charlie": (delta, 0)}),
     ]:
         assert {r["name"] for r in actions[i]["targets"]} == set(expected)
         actual = {
@@ -195,9 +192,9 @@ def verify_history_edits(page, target, live_field, out):
         }
         assert actual == expected, actual
     return {
-        "sharedForm": True,
+        "readOnlyProperties": True,
+        "liveDraftPreserved": True,
         "shortcuts": "WERQ",
-        "sliderX": slid,
         "handleX": moved,
         "actionOrder": [r["historyAction"] for r in actions],
         "multiSelectionUndo": True,
@@ -272,6 +269,7 @@ def verify(page, out=None):
     live_id = tree_item(page, "delta").get_attribute("data-node-id")
     live_field = loc("#transform-position-x").element_handle()
     expect(loc("#inspect-content #transform-position-x")).to_have_value("0")
+    live_field.fill(LIVE_DRAFT_X)  # Leave a live draft distinct from the historical values.
     live_step = loc("#transform-step").input_value()
     live_pixel = screenshot(page, "#game-frame", out, "paused")
     assert live_pixel[0] < 140 and live_pixel[1] > 200, live_pixel
@@ -293,6 +291,7 @@ def verify(page, out=None):
     point(page, "#timeline-image", "bravo")
     expect(loc("#history-name")).to_have_text("button#bravo")
     expect(loc("#history-fields")).to_contain_text("对象 ID")
+    check_history_properties(page)
     selected(page, "bravo")
     expect(tree_item(page, "fresh")).to_have_count(0)
     historical_id = tree_item(page, "bravo").get_attribute("data-node-id")
@@ -345,7 +344,7 @@ def verify(page, out=None):
         assert str(row["target"]["id"]) == historical_id
     assert {n["name"] for n in notes[1]["targets"]} == {"button#alpha", "button#charlie", "button#delta"}
     assert notes[-1]["text"] == "Removed button in the earlier frame"
-    edits = verify_history_edits(page, target, live_field, out)
+    edits = verify_history_edits(page, target, out)
 
     loc("#timeline-live").click()
     expect(loc("#history-inspection")).to_be_hidden()
@@ -357,7 +356,9 @@ def verify(page, out=None):
     assert live_field.evaluate(
         "e => e===document.querySelector('#inspect-content #transform-position-x')"
     )
-    expect(loc("#transform-position-x")).to_have_value("0")
+    expect(loc("#transform-form")).to_be_visible()
+    expect(loc("#transform-position-x")).to_have_value(LIVE_DRAFT_X)
+    live_field.fill("0")
     expect(loc("#transform-step")).to_have_value(live_step)
     expect(loc("#undo-transform")).to_be_disabled()
     search.fill("")

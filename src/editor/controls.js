@@ -132,7 +132,11 @@ export function createControls({ state, canTransformSelection, changeMode, annot
     $('pause-button').firstElementChild.textContent = player.paused ? '▶' : 'Ⅱ';
     $('refresh-tree').disabled = !player.ready || player.capabilities.tree === false || editing.busy;
     $('clear-selection').disabled = (historical ? !count : scene.selectedId == null) || editing.busy;
-    $('attach-object').disabled = historical ? !count : !scene.selected;
+    const hasSelection = historical ? count > 0 : !!scene.selected;
+    $('attach-object').disabled = !hasSelection;
+    const objectNote = $('object-note-button');
+    objectNote.hidden = !player.ready || !review.active || !hasSelection;
+    objectNote.disabled = editing.busy || !!historical?.busy;
     tools.brush?.sync(
       player.ready && !editing.busy && player.capabilities.pause !== false,
       player.paused,

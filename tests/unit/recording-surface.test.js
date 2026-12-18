@@ -84,7 +84,10 @@ for (const preserved of [true, false]) {
     assert.equal(await sample(canvas), 600);
     assert.equal(copies(), preserved ? 0 : 600);
     assert.equal(gl.image(canvas) === canvas, preserved);
-    if (!preserved) assert.equal(gl.image(canvas).width, 640);
+    if (!preserved) {
+      assert.equal(gl.image(canvas).width, canvas.width);
+      assert.equal(gl.image(canvas).height, canvas.height);
+    }
   });
 }
 

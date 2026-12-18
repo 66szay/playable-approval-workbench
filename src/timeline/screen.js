@@ -1,4 +1,5 @@
 import { $, element } from '../ui/dom.js';
+import { previewScale } from '../ui/viewport.js';
 
 // Keep the live iframe mounted at its original size. A past frame can have
 // a completely different aspect ratio. Ink must use the historical viewport.
@@ -24,15 +25,12 @@ export function createScreen() {
   let view, url;
   function layout() {
     if (!view) return;
-    const ratio = Math.min(
-      picture.tagName === 'IMG' ? Infinity : 1,
-      well.clientWidth / view.width,
-      well.clientHeight / view.height,
-    );
+    const ratio = previewScale(well, view.width, view.height);
     screen.style.width = view.width * ratio + 'px';
     screen.style.height = view.height * ratio + 'px';
   }
   new ResizeObserver(layout).observe(well);
+  well.addEventListener('preview-scale', layout);
   function show(frame) {
     if (!view) {
       document.body.dataset.replay = '';
@@ -60,6 +58,7 @@ export function createScreen() {
     view = null;
     delete document.body.dataset.replay;
     delete document.body.dataset.stateTimeline;
+    well.dispatchEvent(new Event('preview-live'));
     $('pause-button').setAttribute('aria-keyshortcuts', 'P');
     $('pause-button').title = '暂停或继续试玩 · P';
     $('timeline-play').removeAttribute('aria-keyshortcuts');

@@ -1,11 +1,13 @@
 import { exportJSON } from '../storage/exports.js';
 import { $, element } from '../ui/dom.js';
 import { reviewBrush } from './brush.js';
+import { stateTarget } from './object-note.js';
 import { iso, clone } from '../host/values.js';
 import { vectors, editable } from '../editor/vectors.js';
 import { limits } from './metrics.js';
 import { exportBundle, makeSummary, formatEdit } from './format.js';
 import { recordedCapture, recordedNote } from '../timeline/history.js';
+import { validAttachment } from '../runtime/picture.js';
 
 export function createAnnotations({
   state,
@@ -26,14 +28,6 @@ export function createAnnotations({
   function recordState(node) {
     if (tools.timeline.current && tools.timeline.inspection.nodes.includes(node)) annotate(null, node);
   }
-  function historyTarget(node) {
-    const { position, rotation, scale, gizmo, ...details } = node;
-    return {
-      ...clone(details),
-      transform: editable(node) ? vectors(node) : null,
-      ...(!editable(node) ? clone({ position, rotation, scale }) : {}),
-    };
-  }
   function historyEdit(action, nodes, details) {
     const frame = tools.timeline.current;
     if (
@@ -44,7 +38,7 @@ export function createAnnotations({
     )
       return;
     tools.timeline.mark();
-    const targets = nodes.map(historyTarget);
+    const targets = nodes.map(stateTarget);
     const target = targets.at(-1);
     const change = details.changes?.at(-1) || details;
     const visibility = typeof details.after?.localVisible === 'boolean';
@@ -80,23 +74,12 @@ export function createAnnotations({
     if ((!text && !drawing) || !review.active) return;
     const recorded = tools.timeline.mark();
     const attach = stateNode || $('attach-object').checked;
-    const historical = recorded && attach ? tools.timeline.inspection.nodes.map(historyTarget) : [];
+    const historical = recorded && attach ? tools.timeline.inspection.nodes.map(stateTarget) : [];
     const target = recorded ? historical.at(-1) || null : attach ? objectRef(scene.selected) : null;
     if (!recorded && target) {
       target.transform = editable(scene.selected) ? vectors(scene.selected) : null;
       target.bounds = clone(scene.selected.bounds) || null;
     }
-    const session = review.active,
-      recentEvents = session.events
-        .filter((e) => e.supersededBy == null && (!recorded || e.elapsedMs <= recorded.ms))
-        .slice(-8)
-        .map((e) => ({
-          kind: e.kind,
-          name: e.name,
-          detail: clone(e.detail),
-          elapsedMs: e.elapsedMs,
-          frame: e.frame,
-        }));
     const targets = recorded
       ? historical.length > 1
         ? historical
@@ -108,25 +91,69 @@ export function createAnnotations({
             bounds: clone(node.bounds) || null,
           }))
         : null;
+    saveAnnotation({
+      text,
+      target,
+      targets,
+      drawing,
+      recorded,
+      context: recorded
+        ? recordedNote(recorded)
+        : {
+            viewport: { width: player.iframe.clientWidth, height: player.iframe.clientHeight },
+            frameSource: 'latest-sample',
+          },
+    });
+    tools.brush?.clear();
+    $('note-text').value = '';
+    review.active.draft = '';
+    finishNote(stateNode ? '历史对象状态已记录' : drawing ? '画笔标记已记录' : '批注已记录');
+  }
+  function saveObjectNote(text, { targets, recorded, context, capture }) {
+    if (recorded) tools.timeline.mark();
+    saveAnnotation({
+      text,
+      target: targets.at(-1),
+      targets,
+      recorded,
+      context,
+      capture,
+      objectNote: true,
+    });
+    finishNote('对象批注已记录');
+  }
+  function saveAnnotation({ text, target, targets, drawing, recorded, context, capture, objectNote }) {
+    const session = review.active,
+      recentEvents = session.events
+        .filter(
+          (e) => e.supersededBy == null && (context.elapsedMs == null || e.elapsedMs <= context.elapsedMs),
+        )
+        .slice(-8)
+        .map((e) => ({
+          kind: e.kind,
+          name: e.name,
+          detail: clone(e.detail),
+          elapsedMs: e.elapsedMs,
+          frame: e.frame,
+        }));
     const record = addRecord('annotation', {
       text,
       target,
-      ...(targets ? { targets } : {}),
+      ...(targets?.length > 1 ? { targets } : {}),
       recentEvents,
-      viewport: { width: player.iframe.clientWidth, height: player.iframe.clientHeight },
-      frameSource: 'latest-sample',
-      ...(recorded ? recordedNote(recorded) : {}),
+      ...context,
+      ...(objectNote ? { objectNote } : {}),
       ...(drawing ? { drawing } : {}),
     });
     if (recorded?.stateOnly && !recorded.picture) {
       record.screenshotOmitted = 'state-only';
-    } else if (recorded) {
+    } else if (recorded || capture) {
       const requestId = record.id;
       review.captureTimers.set(
         requestId,
         setTimeout(() => review.captureTimers.delete(requestId), 6000),
       );
-      recordedCapture(recorded)
+      (capture || recordedCapture(recorded))
         .then((image) => attachCapture({ ...image, requestId }))
         .catch(() => attachCapture({ requestId }));
     } else if (player.ready) {
@@ -149,16 +176,15 @@ export function createAnnotations({
       review.captureTimers.set(record.id, timeout);
       post('capture', { requestId: record.id });
     }
-    tools.brush?.clear();
-    $('note-text').value = '';
-    review.active.draft = '';
+  }
+  function finishNote(message) {
     review.browseId = review.active.id;
     review.filter = 'review';
     renderSessions();
     renderJournal();
     syncControls();
     saveNow();
-    toast(stateNode ? '历史对象状态已记录' : drawing ? '画笔标记已记录' : '批注已记录');
+    toast(message);
   }
   function exitBrush() {
     if (!tools.brush?.active) return;
@@ -180,13 +206,7 @@ export function createAnnotations({
     const session = review.active,
       row = session.records.find((r) => r.id === p.requestId);
     try {
-      if (
-        !row ||
-        typeof p.image !== 'string' ||
-        p.image.length > 400000 ||
-        !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.image)
-      )
-        return;
+      if (!row || !validAttachment(p.image)) return;
       row.screenshot = row.drawing
         ? await reviewBrush.composite(p, row.drawing)
         : { scope: 'canvas', dataUrl: p.image, width: p.width, height: p.height };
@@ -252,6 +272,7 @@ export function createAnnotations({
 
   return {
     annotate,
+    saveObjectNote,
     recordState,
     historyEdit,
     exitBrush,

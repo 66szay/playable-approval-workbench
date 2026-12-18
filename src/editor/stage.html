@@ -30,7 +30,24 @@
       <button id="brush-save" class="accent-quiet" type="button" disabled="">记录画笔</button>
     </div>
   </div>
+  <dialog id="object-note-dialog" aria-labelledby="object-note-title" aria-describedby="object-note-time object-note-targets">
+    <form class="note-composer">
+      <div class="section-title">
+        <h2 id="object-note-title">对象批注<span id="object-note-count"></span></h2>
+        <span id="object-note-time" class="context-badge" aria-live="polite"></span>
+      </div>
+      <div id="object-note-targets"></div>
+      <label class="sr-only" for="object-note-text">对象批注内容</label>
+      <textarea id="object-note-text" rows="4" maxlength="12000" placeholder="描述所选对象在这一帧的问题或期望效果…" autofocus required></textarea>
+      <div class="note-actions">
+        <span class="quiet">Ctrl / ⌘ + Enter 保存</span>
+        <button id="object-note-cancel" type="button">取消</button>
+        <button id="object-note-save" class="accent" type="submit" disabled>保存批注</button>
+      </div>
+    </form>
+  </dialog>
   <div id="stage-well" class="stage-well">
+    <button id="object-note-button" type="button" aria-label="对象批注" aria-haspopup="dialog" aria-expanded="false" aria-controls="object-note-dialog" title="对象批注 · 点击展开" hidden></button>
     <div id="world-tools" role="toolbar" aria-label="编辑器相机导航" hidden="">
       <button type="button" data-nav="orbit" aria-pressed="true" title="左键拖动环绕 · 单击选中 · Ctrl/⌘ 单击增减对象 · Shift 单击追加">环绕</button>
       <button type="button" data-nav="pan" aria-pressed="false" title="拖动平移 · 也可按住 Shift、右键或中键拖动 · 点击视口后可用方向键平移">

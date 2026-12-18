@@ -1,6 +1,6 @@
 import { $, element } from '../ui/dom.js';
 import { reviewBrush } from './brush.js';
-import { fmtTime, shortTime, kindLabel, describe, eventDetail } from './format.js';
+import { fmtTime, shortTime, recordLabel, describe, eventDetail } from './format.js';
 
 export function createJournal({ state, chartState }) {
   const { review } = state;
@@ -81,7 +81,7 @@ export function createJournal({ state, chartState }) {
           ? '性能'
           : review.filter === 'events'
             ? row.kind
-            : kindLabel[row.kind] || row.kind;
+            : recordLabel(row);
       item.append(element('span', 'tag', type));
       const desc = element('div', 'journal-detail');
       if (review.filter === 'performance')
@@ -95,7 +95,7 @@ export function createJournal({ state, chartState }) {
         review.filter === 'performance' ? row.source || '' : '',
       ].filter(Boolean);
       if (context.length) desc.append(element('small', '', context.join(' · ')));
-      if (row.target?.history) {
+      if (row.target?.history || row.objectNote) {
         const details = element('details');
         details.append(element('summary', '', '查看对象状态'));
         for (const target of row.targets || [row.target]) {

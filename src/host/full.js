@@ -20,6 +20,7 @@ import { createJournal } from '../review/journal.js';
 import { createDrafts } from '../review/drafts.js';
 import { createRecords } from '../review/records.js';
 import { createAnnotations } from '../review/annotations.js';
+import { bindObjectNote } from '../review/object-note.js';
 import { createControls } from '../editor/controls.js';
 import { createHierarchy } from '../editor/hierarchy.js';
 import { createInspector } from '../editor/inspector.js';
@@ -450,6 +451,7 @@ function wire() {
   });
   $('undo-transform').addEventListener('click', () => editTransform(true));
   $('add-note').addEventListener('click', annotate);
+  bindObjectNote({ state, request, pauseForEdit, objectRef, toast, save: annotations.saveObjectNote });
   $('history-select').addEventListener('change', (e) => {
     review.browseId = e.target.value;
     renderJournal();

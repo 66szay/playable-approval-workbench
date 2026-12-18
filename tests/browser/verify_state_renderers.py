@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from review_test_support import ROOT, WORKBENCH, live_frame, read_export
+from review_test_support import ROOT, WORKBENCH, drag_axis, live_frame, read_export
 from verify_html_replay import fixture, point, restore, resume, state
 from verify_state_2d import MEASURE, OBSERVE, summary
 from verify_world_camera import difference
@@ -86,25 +86,28 @@ def test_scene(browser, kind, out):
     selected = loc("#tree-list .primary-selection .tree-item")
     expect(selected).to_have_attribute("data-node-id", record["target"]["id"])
     eye = loc("#tree-list .primary-selection .tree-visibility")
+    expect(loc("#transform-form")).to_be_hidden()
+    expect(loc("#history-inspection :is(input, form)")).to_have_count(0)
     if kind == "three":
         expect(eye).to_be_enabled()
         expect(move).to_be_enabled()
         move.click()
         expect(loc("#timeline-screen .rv-handle[data-tool=move]").first).to_be_visible()
-        field = loc("#transform-position-x")
-        original_x = float(field.input_value())
-        field.fill(str(original_x + 1))
-        loc("#apply-transform").click()
+        expect(loc("#history-fields")).to_contain_text("局部位置")
+        properties = loc("#history-fields").inner_text()
+        # In this camera view the X and Z handles overlap.
+        original_y = record["target"]["transform"]["position"][1]
+        drag_axis(page, "move", "y", 0, -20)
+        expect(loc("#history-fields")).to_have_text(properties, use_inner_text=True)
         change = read_export(page)["sessions"][0]["records"][-1]
         assert change["kind"] == "annotation" and change["historyAction"] == "transform"
-        assert change["before"]["position"][0] == original_x
-        assert change["after"]["position"][0] == original_x + 1
+        assert change["before"]["position"][1] == original_y
+        assert change["after"]["position"][1] > original_y
         assert change["recordedFrame"] == early["serial"]
         loc("#pick-button").click()
     else:
         expect(move).to_be_disabled()
         expect(eye).to_be_disabled()
-        expect(loc("#transform-form")).to_be_hidden()
     page.screenshot(path=out / (kind + ".png"))
     loc("#timeline-live").click()
     expect(loc("#timeline-screen")).to_be_hidden()

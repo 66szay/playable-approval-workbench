@@ -1,4 +1,5 @@
 import { $ } from '../ui/dom.js';
+import { validPicture } from '../runtime/picture.js';
 
 // The state viewer has no way to run the game's input trace. Only the
 // explicit restore action in panel.js may instantiate a replacement game.
@@ -87,18 +88,23 @@ export function createStateView({ request, post, changed, missed }) {
         return;
       }
       const shot = result.picture;
-      if (shot?.blob instanceof Blob && shot.blob.type === 'image/jpeg' && shot.blob.size <= 295000) {
+      if (shot && validPicture(shot)) {
         const bitmap = decoded.get(frame) || (await createImageBitmap(shot.blob));
-        if (token !== revision || bitmap.width > 800 || bitmap.height > 800) {
+        if (token !== revision || bitmap.width !== shot.width || bitmap.height !== shot.height) {
           bitmap.close();
           if (token !== revision) return;
-          throw Error('录制画面过大');
+          throw Error('录制画面尺寸不符');
         }
         decoded.delete(frame);
         decoded.set(frame, bitmap);
-        if (decoded.size > 4) {
+        // Limit decoded RGBA memory as well as the count on dense displays.
+        let pixels = 0;
+        for (const item of decoded.values()) pixels += item.width * item.height;
+        while (decoded.size > 4 || pixels > 8 * 1024 * 1024) {
           const oldest = decoded.keys().next().value;
-          decoded.get(oldest).close();
+          const item = decoded.get(oldest);
+          pixels -= item.width * item.height;
+          item.close();
           decoded.delete(oldest);
         }
         if (canvas.width !== bitmap.width) canvas.width = bitmap.width;

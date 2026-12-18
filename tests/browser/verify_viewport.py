@@ -145,6 +145,23 @@ def check(html, game=None):
         screen = visual()
         large_scale = screen['width']/1920
         assert 0 < large_scale < 1 and abs(screen['height'] - 1080*large_scale) < .1
+        native = page.locator('#viewport-native')
+        native.click()
+        expect(native).to_have_attribute('aria-pressed', 'true')
+        assert visual()['width'] == 1920 and visual()['height'] == 1080
+        stage = page.locator('#stage-well')
+        stage.evaluate('w=>w.scrollTo(460,246)')
+        # Wait for Chrome to present the iframe's new hit-test regions.
+        page.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))')
+        assert stage.evaluate('w=>w.scrollLeft===460 && w.scrollTop===246')
+        original = visual()
+        page.mouse.click(original['x']+653,original['y']+486)
+        expect(frame.locator('body')).to_have_attribute('data-hit', '653,486')
+        frame.locator('body').evaluate('el=>delete el.dataset.hit')
+        native.click()
+        page.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))')
+        assert logical() == [1920,1080] and abs(visual()['width'] - screen['width']) < .1
+        assert stage.evaluate('w=>!w.scrollLeft && !w.scrollTop')
         page.mouse.click(screen['x']+screen['width']*hit[0],screen['y']+screen['height']*hit[1])
         expect(frame.locator('body')).to_have_attribute('data-hit',re.compile(r'\d+,\d+'))
         coords = [int(n) for n in frame.locator('body').get_attribute('data-hit').split(',')]
@@ -194,7 +211,7 @@ def check(html, game=None):
         assert not errors, errors
         result = {'browser':browser.version,'sha256':hashlib.sha256(html.read_bytes()).hexdigest(),
                   'presets':True,'customGameResolution':[1920,1080],'largePreviewScale':large_scale,
-                  'scaledGameClick':coords,'selectedOverlayAfterResize':True,'mouseAndTouchHandles':8,
+                  'scaledGameClick':coords,'nativeSizeScrolledClick':True,'selectedOverlayAfterResize':True,'mouseAndTouchHandles':8,
                   'panelBounds':True,'mobile':True,'invalidInputPreservesResolution':True,'pageErrors':errors}
         if game:
             result['cocos'] = check_camera(page,game)

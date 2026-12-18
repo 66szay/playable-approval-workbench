@@ -1,3 +1,5 @@
+import { attachment, pictureSize } from '../runtime/picture.js';
+
 // The overlay has exactly the same CSS box as the iframe. A stroke is stored in
 // viewport fractions so it also fits resized previews and exported screenshots.
 export const reviewBrush = (() => {
@@ -303,9 +305,10 @@ export const reviewBrush = (() => {
     const canvas = document.createElement('canvas'),
       viewport = capture.viewport || drawing.viewport;
     const r = capture.canvasRect || { x: 0, y: 0, w: viewport.width, h: viewport.height };
-    const size = sizePreview(
-      viewport,
-      Math.min(640, Math.max(viewport.width, viewport.height, capture.width, capture.height)),
+    const size = pictureSize(
+      viewport.width,
+      viewport.height,
+      Math.max(1, capture.width / viewport.width, capture.height / viewport.height),
     );
     canvas.width = size.width;
     canvas.height = size.height;
@@ -316,11 +319,12 @@ export const reviewBrush = (() => {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(image, r.x * sx, r.y * sy, r.w * sx, r.h * sy);
     paintDrawing(ctx, drawing, canvas.width, canvas.height);
+    const shot = attachment(canvas);
     return {
       scope: 'canvas-with-viewport-ink',
-      dataUrl: canvas.toDataURL('image/jpeg', 0.85),
-      width: canvas.width,
-      height: canvas.height,
+      dataUrl: shot.image,
+      width: shot.width,
+      height: shot.height,
       viewport: { ...viewport },
       canvasRect: { ...r },
     };

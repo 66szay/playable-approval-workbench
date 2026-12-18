@@ -7,7 +7,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from review_test_support import WORKBENCH, live_frame, read_export
+from review_test_support import WORKBENCH, drag_axis, live_frame, read_export
 from verify_cocos_replay import RV, contacts_at, walk
 
 
@@ -104,22 +104,27 @@ def inspect_history_tree(page, player_id, out):
     expect(loc('#history-name')).to_have_text('Player')
     expect(loc('#history-path')).to_have_text(player.get_attribute('title'))
     expect(loc('#history-components')).to_contain_text('CampPlayerController')
-    expect(loc('#history-fields')).to_contain_text('世界位置')
+    for label in ['局部位置', '旋转 °', '缩放', '世界位置']:
+        expect(loc('#history-fields')).to_contain_text(label)
+    expect(loc('#history-inspection :is(form, input)')).to_have_count(0)
+    expect(loc('#transform-form')).to_be_hidden()
+    properties = loc('#history-fields').inner_text()
     expect(loc('.history-box')).to_have_attribute('data-node-id', player_id)
     expect(loc('#pick-button')).to_have_attribute('aria-pressed','true')
     page.keyboard.press('w')
     expect(loc('#timeline-screen .rv-handle[data-tool=move][data-axis=x]')).to_be_visible()
-    field = loc('#transform-position-x')
-    original = float(field.input_value())
-    field.fill(str(original + 1))
-    loc('#apply-transform').click()
+    drag_axis(page, 'move', 'x', 20, 0)
+    expect(loc('#history-fields')).to_have_text(properties, use_inner_text=True)
     loc('#history-propose').click()
     proposed = loc('#history-edit-transforms [data-field=position][data-axis=x]')
-    assert float(proposed.input_value()) == original + 1
-    assert float(proposed.get_attribute('title').split()[-1]) == original
+    original = float(proposed.get_attribute('title').split()[-1])
+    suggestion = float(proposed.input_value())
+    assert suggestion != original
     loc('#history-edit-cancel').click()
-    loc('#undo-transform').click()
-    assert float(field.input_value()) == original
+    page.keyboard.press('Control+z')
+    loc('#history-propose').click()
+    assert float(proposed.input_value()) == original
+    loc('#history-edit-cancel').click()
     page.keyboard.press('q')
     expect(loc('#pick-button')).to_have_attribute('aria-pressed','true')
     expect(loc('button[data-tool=move]')).to_have_attribute('aria-pressed','false')
@@ -131,6 +136,7 @@ def inspect_history_tree(page, player_id, out):
     expect(loc('#history-values')).to_be_hidden()
     expect(loc('#clear-selection')).to_be_disabled()
     expect(loc('#tree-search')).to_have_value('CampPlayerController')
+    return suggestion
 
 
 def verify(page, args):
@@ -169,7 +175,7 @@ def verify(page, args):
     after_first_seek = frame.evaluate(clock)
     assert frame.evaluate(RV)['position'] == past['position']
     assert loc('#timeline-image').evaluate("el=>el.tagName==='DIV'")
-    inspect_history_tree(page, player_id, args.out)
+    suggestion = inspect_history_tree(page, player_id, args.out)
     rect = loc('#timeline-image').bounding_box()
     for i in range(10):
         contact = contacts[i % len(contacts)]
@@ -187,7 +193,7 @@ def verify(page, args):
     records = read_export(page)['sessions'][0]['records']
     tree_note = next(r for r in records if (r.get('target') or {}).get('history', {}).get('source') == 'hierarchy')
     assert tree_note['historyAction'] == 'transform' and tree_note['kind'] == 'annotation'
-    assert tree_note['after']['position'][0] == tree_note['before']['position'][0] + 1
+    assert tree_note['after']['position'][0] == suggestion
     assert any(r.get('historyAction') == 'undo' and r['undoOf'] == tree_note['id'] for r in records)
     player = tree_note['target']
     assert player['id'] == player_id and tree_note['recordedFrame'] == first['serial']

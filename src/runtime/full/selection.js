@@ -79,7 +79,9 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
         elapsedMs: reading.elapsedMs,
         paused: clock.paused,
         metrics: reading,
-        node: p.id != null ? scene.active.inspect(p.id) : null,
+        ...(Array.isArray(p.ids)
+          ? { nodes: p.ids.map((id) => scene.active.inspect(id)) }
+          : { node: p.id != null ? scene.active.inspect(p.id) : null }),
       });
     },
     transform(p) {

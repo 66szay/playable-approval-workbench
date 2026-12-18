@@ -69,7 +69,7 @@ function render(edition) {
     'ui/viewport',
     'ui/update',
     'ui/layout',
-    ...(!full ? ['ui/lite'] : []),
+    full ? 'review/object-note' : 'ui/lite',
     'packages/panel',
     'channels/dialog',
     'approval/dialog',

@@ -198,7 +198,11 @@ export function createStateRecorder({
     active.imageOnly = false;
     try {
       scene?.resetHistoryPicker();
-      if (item.state && (!resized || item.driver === flat) && item.driver.show(item.state))
+      if (
+        item.state &&
+        (!resized || item.driver === flat) &&
+        item.driver.show(item.state, item.driver === cocos ? shot : undefined)
+      )
         return item.method;
     } catch {
       // A replaced sprite, destroyed object or different scene is expected.
@@ -281,6 +285,7 @@ export function createStateRecorder({
         editable,
         editableIds,
         partialCount,
+        replicaCount: editable ? active.driver.replicaCount || 0 : 0,
         picture: active?.imageOnly || method === 'cocos' ? picture : undefined,
         projected: !!active?.recorded,
         unindexed: active?.imageOnly && !active.recorded,
@@ -300,7 +305,12 @@ export function createStateRecorder({
         const reader = active.driver === cocos ? cocos : scene.historyReader(active.method);
         nodes = queryHistory(reader, { action: 'inspect', ids: p.ids });
       }
-      send('stateView', { requestId, serial: id, applied: result.applied, nodes });
+      const patch = result.applied && active.driver === cocos ? cocos.changes() : null;
+      send(
+        'stateView',
+        { requestId, serial: id, applied: result.applied, nodes, patch },
+        patch ? [patch] : [],
+      );
       return;
     }
     if (action === 'tree' || action === 'inspect') {
@@ -362,7 +372,7 @@ export function createStateRecorder({
           picture,
         );
       } else if (!window.rv?.__reviewRewind) {
-        const state = flat.capture(info.objectData);
+        const state = flat.capture(info.objectData, scene?.kind === 'custom' || !!window.playableReviewScene);
         const picture = !state && !direct && !window.cc?.game && capturePicture(false);
         store(info, flat, state || (picture && { state: null, bytes: 96 }), '2d', picture);
       }

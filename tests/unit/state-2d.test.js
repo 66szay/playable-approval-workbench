@@ -210,6 +210,35 @@ test('static image references validate source identity, reject changed images an
 
 const svg = (tag) => document.createElementNS('http://www.w3.org/2000/svg', tag);
 
+test('manifest DOM saves only inline bitmap backgrounds, CSS grid precision and auto centering', (t) => {
+  const { body, ctx } = fixture(t);
+  const driver = createState2D();
+  ctx.fillRect(0, 0, 200, 300);
+  const inline = 'url("data:image/webp;base64,AAAA")';
+  Object.assign(body.style, {
+    backgroundImage: inline,
+    marginLeft: '0px',
+    width: '25.2812px',
+    transform: 'matrix(1, 0, 0, 1, 152.344, 0)',
+  });
+  body.computedStyleMap = () => ({ get: () => ({ value: 'auto' }) });
+  const saved = driver.capture('', true);
+  const css = saved.state.body.style;
+  assert.equal(css.marginLeft, 'auto');
+  assert.equal(css.width, '25.28125px');
+  assert.equal(css.transform, 'matrix(1, 0, 0, 1, 152.34375, 0)');
+  assert.equal(driver.capture('', true).state.body.style, css);
+  for (const value of [
+    'url("https://example.invalid/x")',
+    'url("data:image/svg+xml;base64,AAAA")',
+    inline + ', url("file:///untrusted")',
+  ]) {
+    body.style.backgroundImage = value;
+    assert.equal(driver.capture('', true), null);
+  }
+  assert.equal(css.backgroundImage, inline);
+});
+
 function editing(t) {
   const f = fixture(t);
   const { body, canvas } = f;

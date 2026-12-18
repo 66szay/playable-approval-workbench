@@ -1,5 +1,5 @@
 // These small masks and camera bases outlive individual sprites, pooled nodes
-// and camera changes. No texture or mesh is kept alive by the recording.
+// and camera changes. The projection index does not own textures or meshes.
 const masks = new WeakMap();
 const side = 16;
 export function spriteMask(ui) {

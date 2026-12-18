@@ -30,7 +30,7 @@ function decode(block) {
     const data = JSON.parse(block.text);
     if (Array.isArray(data.nodes)) {
       const nodes = data.nodes
-        .slice(0, 64)
+        .slice(0, 192)
         .map((n) => sanitizeFrameNode(n))
         .filter(Boolean);
       if (nodes.length) {
@@ -190,9 +190,7 @@ export function createFrameInspector({
     notice.hidden = !screen.dataset.partialCount;
     if (!notice.hidden)
       notice.textContent =
-        '本帧有 ' +
-        screen.dataset.partialCount +
-        ' 个对象仅可批注。修改预览会略去无法重绘的内容，原画仍保留。';
+        '本帧有 ' + screen.dataset.partialCount + ' 个对象缺少可重绘的资源，仅可批注。可随时切回录制原画。';
     status.textContent = message || hint();
     $('history-abort').hidden = !busy;
     $('history-save').hidden = !node || busy;

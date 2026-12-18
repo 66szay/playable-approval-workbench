@@ -135,7 +135,11 @@ export function createStateView({ request, post, changed, missed }) {
       if (Number.isSafeInteger(result.partialCount) && result.partialCount > 0)
         screen.dataset.partialCount = String(result.partialCount);
       editable = !!result.editable && (result.editableIds ? new Set(result.editableIds) : true);
-      if (!frame.objectIndex && typeof result.objectData === 'string' && result.objectData.length <= 16384)
+      if (
+        !frame.objectIndex &&
+        typeof result.objectData === 'string' &&
+        result.objectData.length <= 96 * 1024
+      )
         frame.objectIndex = { text: result.objectData, temporary: true };
       canvas.hidden = !frame.picture;
       ready = frame;
@@ -201,16 +205,33 @@ export function createStateView({ request, post, changed, missed }) {
       // A timeout does not imply that the renderer skipped the command.
       post('stateView', { action: 'edit', serial, edits: [] });
     }
-    if (editTask !== task || ready !== frame) return;
+    if (editTask !== task || ready !== frame) {
+      result.patch?.close?.();
+      return;
+    }
     editTask = null;
     if (!result.applied) {
       pendingEdit = null;
       editable = false;
     }
     const edited = !!result.applied && edits.length > 0;
-    // Retain the decoded recording and its blob for comparison and exports.
-    // Only remove the opaque overlay after a successful live redraw.
-    canvas.hidden = edited || !frame.picture;
+    // Always composite from the immutable recording, never a previous edit.
+    // This preserves unrelated pixels even for non-reconstructible effects.
+    const base = decoded.get(frame),
+      patch = result.patch;
+    const composite =
+      edited &&
+      base &&
+      patch instanceof ImageBitmap &&
+      patch.width === base.width &&
+      patch.height === base.height;
+    if (base && (!edited || composite)) {
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(base, 0, 0);
+      if (composite) ctx.drawImage(patch, 0, 0);
+    }
+    patch?.close?.();
+    canvas.hidden = (edited && !composite) || !frame.picture;
     const toggled = screen.hasAttribute('data-edited') !== edited;
     screen.toggleAttribute('data-edited', edited);
     if (!pendingEdit) delete screen.dataset.editPending;

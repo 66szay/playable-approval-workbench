@@ -665,3 +665,120 @@ test('a failed pool attachment rolls back its registration without losing other 
   assert.equal(pooled.scene, null);
   assert.equal(pooled.enabled, false);
 });
+
+test('deleted UI branch reconstructs packed sprites in order without waking scripts or leaving sort jobs', async (t) => {
+  const { history, scene, director, add } = await sceneFixture(t);
+  const cc = window.cc;
+  const parent = add('board', scene);
+  const item = add('item', parent);
+  const neighbor = add('neighbor', scene);
+  const texture = { isValid: true };
+  const frame = {
+    _original: { _texture: texture, _x: 5, _y: 6 },
+    rect: { x: 1024, y: 128, width: 90, height: 93 },
+    originalSize: { width: 96, height: 96 },
+    offset: { x: 2, y: 3 },
+  };
+  const queue = new Map([[scene.uuid, scene]]);
+  const created = [];
+  cc.UITransform = class {
+    static priorityChangeNodeMap = queue;
+    setContentSize(width, height) {
+      this._contentSize = { width, height };
+    }
+    setAnchorPoint(x, y) {
+      this.anchorPoint = { x, y };
+    }
+  };
+  cc.SpriteFrame = class {
+    reset(info) {
+      Object.assign(this, info);
+    }
+  };
+  cc.Sprite = class {
+    _renderFlag = true;
+    renderData = { vertDirty: false };
+    updateRenderer() {}
+  };
+  cc.Node = class {
+    constructor(name) {
+      const node = add('preview-' + name, null);
+      node._children = [];
+      node._uiProps = {};
+      Object.defineProperties(node, {
+        parent: {
+          get() {
+            return this._parent;
+          },
+        },
+        children: {
+          get() {
+            return this._children;
+          },
+        },
+      });
+      node.addComponent = (Type) => {
+        if (Type === cc.UITransform) return (node._uiProps._uiTransformComp = new Type());
+        if (Type !== cc.Sprite) throw Error('unexpected script');
+        return (node._uiProps._uiComp = new Type());
+      };
+      node._destroyImmediate = this._destroyImmediate;
+      created.push(node);
+      return node;
+    }
+    _destroyImmediate() {
+      assert.equal(this.parent, null);
+      assert.equal(this.children.length, 0);
+      this.isValid = false;
+    }
+  };
+  director._nodeActivator = {
+    activateNode(node) {
+      queue.set(node.parent.uuid, node.parent);
+    },
+  };
+  const sprite = new cc.Sprite();
+  sprite._spriteFrame = frame;
+  item._uiProps = {
+    _uiTransformComp: { _contentSize: { width: 38, height: 39 }, anchorPoint: { x: 0.1, y: 0.8 } },
+    _uiComp: sprite,
+    localOpacity: 0.72,
+  };
+  parent._lpos.x = 3;
+  item._lpos.x = 8;
+  const state = history.capture().state;
+  frame.rect.width = 120;
+  frame._original = null;
+  item.isValid = parent.isValid = false;
+  scene.children.splice(scene.children.indexOf(parent), 1);
+  const before = (scene._children = scene.children);
+  Object.defineProperty(scene, 'children', {
+    get() {
+      return this._children;
+    },
+  });
+  window.reviewCocos.pause(true);
+  assert.ok(history.show(state));
+  assert.equal(history.replicaCount, 2);
+  assert.equal(history.partialCount, 0);
+  const [board, icon] = created;
+  assert.deepEqual(scene.children.slice(-2), [board, neighbor]);
+  assert.deepEqual(board.children, [icon]);
+  assert.equal(history.inspect('item').worldPosition[0], 11);
+  const ui = icon._uiProps._uiComp,
+    saved = ui._spriteFrame;
+  assert.deepEqual(saved.rect, { x: 5, y: 6, width: 90, height: 93 });
+  assert.equal(saved.texture, texture);
+  assert.equal(saved.packable, false);
+  assert.equal(icon._uiProps.localOpacity, 0.72);
+  assert.deepEqual(icon._uiProps._uiTransformComp.anchorPoint, { x: 0.1, y: 0.8 });
+  assert.ok(history.edit([{ id: 'board', position: [14, 0, 0] }]));
+  assert.equal(history.inspect('item').worldPosition[0], 22);
+  assert.ok(ui.renderData.vertDirty);
+  assert.ok(history.edit([{ id: 'item', localVisible: false }]));
+  assert.equal(icon.activeInHierarchy, false);
+  assert.ok(history.leave());
+  assert.equal(scene.children, before);
+  assert.ok(created.every((node) => !node.isValid));
+  assert.deepEqual([...queue], [[scene.uuid, scene]]);
+});

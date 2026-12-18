@@ -34,7 +34,7 @@ export function createHistory({
     const data = frame.objectData;
     delete frame.objectData;
     delete frame.objectIndex;
-    if (typeof data === 'string' && data.length > 0 && data.length <= 16 * 1024) {
+    if (typeof data === 'string' && data.length > 0 && data.length <= 96 * 1024) {
       const block = last?.objectIndex?.text === data ? last.objectIndex : { text: data, count: 0 };
       frame.objectIndex = block;
       if (!block.count++) indexBytes += data.length * 2;

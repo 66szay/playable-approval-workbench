@@ -1,5 +1,5 @@
-// Per-game drawing state. Nothing here samples rendered pixels or retains a
-// game subtree. Commands and CSS are plain local data, image handles are weak.
+// Per-game drawing state. Never retain a live DOM subtree. Embedded raster
+// assets and small mixed-renderer layers stay local to the sandbox.
 import { preview2D } from './state-2d-preview.js';
 import { elementIds, lastDraw } from './state-2d-ids.js';
 import { createPresentationEdits } from './state-2d-edit.js';
@@ -339,17 +339,20 @@ function paint(canvas, data, images, width = data.width, height = data.height, e
   }
 }
 
-// Only presentation properties are used. No HTML, classes, attributes, URLs,
-// form values or application event listeners are replayed.
+// Rebuild presentation properties only, never markup, handlers or form values.
 const properties = (
-  'display position top right bottom left width height boxSizing margin padding ' +
+  'display position top right bottom left width height boxSizing ' +
+  'marginTop marginRight marginBottom marginLeft paddingTop paddingRight paddingBottom paddingLeft ' +
   'overflow zIndex opacity visibility transform transformOrigin translate rotate scale ' +
   'borderTop borderBottom borderLeft borderRight borderRadius boxShadow ' +
   'backgroundColor backgroundImage backgroundSize backgroundPosition backgroundRepeat ' +
   'color fontFamily fontWeight fontStyle fontSize lineHeight letterSpacing textAlign textShadow ' +
   'whiteSpace wordBreak textTransform direction writingMode verticalAlign objectFit objectPosition ' +
   'flexDirection flexWrap alignContent alignItems justifyContent justifyItems alignSelf justifySelf ' +
-  'order gridTemplateColumns gridTemplateRows gridColumn gridRow gap filter mixBlendMode'
+  'order gridTemplateColumns gridTemplateRows gridColumn gridRow gap filter mixBlendMode ' +
+  'flexGrow flexShrink flexBasis isolation appearance clipPath maskImage maskPosition maskSize ' +
+  'maskComposite maskRepeat maskMode maskOrigin maskClip backgroundAttachment backgroundClip ' +
+  'backgroundOrigin transformBox transformStyle perspective perspectiveOrigin'
 ).split(' ');
 const baseline = {
   position: 'static',
@@ -383,6 +386,26 @@ const baseline = {
   justifyItems: 'normal',
   alignSelf: 'auto',
   justifySelf: 'auto',
+  flexGrow: '0',
+  flexShrink: '1',
+  flexBasis: 'auto',
+  isolation: 'auto',
+  appearance: 'none',
+  clipPath: 'none',
+  maskImage: 'none',
+  maskPosition: '0% 0%',
+  maskSize: 'auto',
+  maskRepeat: 'repeat',
+  maskComposite: 'add',
+  maskMode: 'match-source',
+  maskOrigin: 'border-box',
+  maskClip: 'border-box',
+  backgroundAttachment: 'scroll',
+  backgroundClip: 'border-box',
+  backgroundOrigin: 'padding-box',
+  transformBox: 'view-box',
+  transformStyle: 'flat',
+  perspective: 'none',
 };
 
 // SVG is rebuilt from inert geometry, never from serialized markup. Keep a
@@ -481,13 +504,86 @@ function captureSvg(root, style, budget) {
   return copy(root, null, 0);
 }
 
-function captureTree(read, images) {
+// Only the browser's canonical serialization of inline bitmap URLs is
+// accepted. No fetched URLs, HTML, executable stylesheets or SVG documents.
+const inlineBackground =
+  /^url\("data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+"\)(?:, url\("data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+"\))*$/i;
+
+// Unround CSSOM's six significant figures only within its rounding error.
+// Otherwise e.g. 25.28125px is serialized as 25.2812px and becomes 25.265625px
+// in Chromium layout. This can move the edge of a whole column by a pixel.
+function layoutNumber(value) {
+  const number = Number(value);
+  const exact = Math.round(number * 64) / 64;
+  return Math.abs(exact - number) <= 0.00051 ? String(exact) : value;
+}
+function layoutValue(key, value) {
+  if (key === 'transform' && value.startsWith('matrix(1, 0, 0, 1, ')) {
+    return value.replace(
+      /(-?[\d.]+), (-?[\d.]+)\)$/,
+      (_, x, y) => layoutNumber(x) + ', ' + layoutNumber(y) + ')',
+    );
+  }
+  if (
+    /^(width|height|top|right|bottom|left|padding\w+|margin\w+|gridTemplate\w+)$/.test(key) &&
+    value.includes('.')
+  )
+    return value.replace(/(-?\d+\.\d+)px/g, (_, n) => layoutNumber(n) + 'px');
+  return value;
+}
+
+function captureTree(read, images, previous, mixed) {
   const svg = { visited: 0, bytes: 0, drawn: false, approximate: false };
+  const limit = mixed ? 2 * 1024 * 1024 : MAX_BYTES;
+  const assets = new Set();
+  const sources = new Map();
   let count = 0,
     pixels = 0,
     bytes = 0;
+  function style(css, old, isSvg = false, element) {
+    const next = {};
+    let cost = 0,
+      same = !!old,
+      keys = 0;
+    let typed;
+    for (const key of properties) {
+      let value = css[key];
+      if (!value || value === baseline[key]) continue;
+      // Chromium can report 0px for the physical sides of margin-inline:auto
+      // on a centered grid. Keep the authored keyword in the inert layout.
+      if (value === '0px' && key.startsWith('margin') && element?.computedStyleMap) {
+        typed ||= element.computedStyleMap();
+        if (typed.get('margin-' + key.slice(6).toLowerCase())?.value === 'auto') value = 'auto';
+      }
+      if (key === 'backgroundImage' && value.length <= 2 * 1024 * 1024 && inlineBackground.test(value)) {
+        // Share immutable data URLs across captures. Never include these in
+        // the object index or in the exported review.
+        if (!assets.has(value) && value !== old?.[key]) bytes += value.length;
+        assets.add(value);
+      } else if (value.length > 1024 || resource.test(value)) {
+        if (!isSvg) unsupported();
+        svg.approximate = true;
+        continue;
+      } else {
+        if (mixed) value = layoutValue(key, value);
+        cost += 16 + 2 * value.length;
+      }
+      same &&= old[key] === value;
+      next[key] = old?.[key] === value ? old[key] : value;
+      keys++;
+    }
+    if (same && Object.keys(old).length === keys) return old;
+    bytes += cost;
+    return next;
+  }
+  function decoration(el, pseudo, old) {
+    if (!mixed) return;
+    const css = getComputedStyle(el, pseudo);
+    if (css.display === 'none' || css.visibility === 'hidden' || css.content !== '""') return;
+    return { tag: 'div', style: style(css, old?.style), children: [] };
+  }
   function copy(el) {
-    if (++count > 192 || bytes + svg.bytes > MAX_BYTES) unsupported();
+    if (++count > (mixed ? 1024 : 192) || bytes + svg.bytes > limit) unsupported();
     if (el.nodeType === 3) {
       bytes += 16 + 2 * el.length;
       if (el.data.trim()) svg.drawn = true;
@@ -506,20 +602,10 @@ function captureTree(read, images) {
       el.matches('select,input,textarea,iframe,object,embed,video,math,[role=textbox]')
     )
       unsupported();
-    const row = { style: {}, children: [] };
+    const old = previous.get(el);
+    const row = { style: style(css, old?.style, el.namespaceURI === svgNamespace, el), children: [] };
     if (elementIds.has(el)) row.id = elementIds.get(el);
     bytes += 160;
-    for (const key of properties) {
-      const value = css[key];
-      if (!value || value === baseline[key]) continue;
-      if (value.length > 1024 || resource.test(value)) {
-        if (el.namespaceURI !== svgNamespace) unsupported();
-        svg.approximate = true;
-        continue;
-      }
-      row.style[key] = value;
-      bytes += 16 + 2 * value.length;
-    }
     if (el.namespaceURI === svgNamespace) return captureSvg(el, row.style, svg);
     if (el.localName === 'canvas' || el.localName === 'img') {
       const rect = el.getBoundingClientRect?.();
@@ -530,21 +616,53 @@ function captureTree(read, images) {
     }
     if (el.localName === 'canvas') {
       row.drawing = read(el);
-      if (!row.drawing) unsupported();
+      if (!row.drawing && mixed && el.width && el.height && bytes + el.width * el.height * 4 <= limit) {
+        // A DOM game can mix e.g. Spine canvas portraits with a CSS board.
+        // A layer without replayable commands must not discard the board.
+        const copy = new OffscreenCanvas(el.width, el.height);
+        copy.getContext('2d').drawImage(el, 0, 0);
+        row.raster = copy;
+        bytes += el.width * el.height * 4;
+      } else if (!row.drawing) unsupported();
       pixels += el.width * el.height;
-      bytes += row.drawing.bytes;
-      if (row.drawing.ops.length) svg.drawn = true;
+      bytes += row.drawing?.bytes || 0;
+      if (row.raster || row.drawing.ops.length) svg.drawn = true;
     } else if (el.localName === 'img') {
-      row.image = images.save(el);
+      if (
+        mixed &&
+        el.complete &&
+        el.naturalWidth &&
+        /^data:image\/(?:png|jpeg|webp|avif);base64,/i.test(el.currentSrc)
+      ) {
+        // The game can replace or remove this img at any time. A detached
+        // bitmap source retains the original independently of that element.
+        const src = el.currentSrc;
+        if (sources.has(src)) row.source = sources.get(src);
+        else if (src === old?.source?.src) row.source = old.source;
+        else {
+          if (src.length > limit) unsupported();
+          row.source = new Image();
+          row.source.src = src;
+          bytes += src.length;
+        }
+        sources.set(src, row.source);
+      } else row.image = images.save(el);
       pixels += el.naturalWidth * el.naturalHeight;
       svg.drawn = true;
     } else {
       row.tag = ['br', 'button'].includes(el.localName) ? el.localName : 'div';
+      const before = decoration(el, '::before', old?.before);
+      const after = decoration(el, '::after', old?.after);
+      if (before) row.children.push(before);
       for (let child = el.firstChild; child; child = child.nextSibling) {
         const item = copy(child);
         if (item != null) row.children.push(item);
       }
+      if (after) row.children.push(after);
+      previous.set(el, { style: row.style, before, after });
+      return row;
     }
+    previous.set(el, { style: row.style, source: row.source });
     return row;
   }
   if (!document.body || window.scrollX || window.scrollY) return null;
@@ -553,7 +671,7 @@ function captureTree(read, images) {
   const body = copy(document.body);
   bytes += svg.bytes;
   if (svg.approximate && !svg.drawn) return null;
-  if (!body || bytes > MAX_BYTES || pixels > MAX_PIXELS) return null;
+  if (!body || bytes > limit || pixels > MAX_PIXELS) return null;
   return {
     state: { width: innerWidth, height: innerHeight, background: root.backgroundColor, body },
     bytes,
@@ -565,21 +683,28 @@ function build(row, images, preview = false, register) {
   if (typeof row === 'string') return document.createTextNode(row);
   const el = row.svg
     ? document.createElementNS(svgNamespace, row.tag)
-    : document.createElement(row.drawing || row.image ? 'canvas' : row.tag);
+    : document.createElement(
+        row.source && !preview
+          ? 'img'
+          : row.drawing || row.image || row.raster || row.source
+            ? 'canvas'
+            : row.tag,
+      );
   if (row.svg)
     for (const name of svgGeometry[row.tag]) {
       if (row.attrs[name]) el.setAttribute(name, row.attrs[name]);
     }
   if (row.drawing && !preview) paint(el, row.drawing, images);
-  else if (row.image && !preview) {
-    const image = images.load(row.image);
-    el.width = image.naturalWidth;
-    el.height = image.naturalHeight;
+  else if (row.source && !preview) el.src = row.source.src;
+  else if ((row.image || row.raster) && !preview) {
+    const image = row.raster || images.load(row.image);
+    el.width = image.naturalWidth || image.width;
+    el.height = image.naturalHeight || image.height;
     el.getContext('2d').drawImage(image, 0, 0);
   }
   Object.assign(el.style, row.style);
-  if (row.id) register?.(row, el);
-  if (preview && (row.drawing || row.image)) el.style.opacity = '0';
+  if (row.id != null) register?.(row, el);
+  if (preview && (row.drawing || row.image || row.raster || row.source)) el.style.opacity = '0';
   for (const child of row.children) el.append(build(child, images, preview, register));
   if (preview && el.querySelector?.('canvas')) {
     // Keep placeholders for layout without obscuring the command layers.
@@ -592,15 +717,16 @@ function build(row, images, preview = false, register) {
 export function createState2D({ enabled = () => true } = {}) {
   let host, shadow, presentation;
   const images = staticImages();
+  const previous = new WeakMap();
   const read = commands(enabled, images);
   function leave() {
     host?.remove();
     host = shadow = presentation = null;
   }
-  function capture(objectData) {
+  function capture(objectData, mixed = false) {
     try {
       if (host || !enabled()) return null;
-      const sample = captureTree(read, images);
+      const sample = captureTree(read, images, previous, mixed);
       // Reuse the serialized index already accounted for by state-recorder.
       if (sample && typeof objectData === 'string') sample.state.objectData = objectData;
       return sample;

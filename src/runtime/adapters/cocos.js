@@ -192,10 +192,11 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     return Boolean(node.layer & camera.visibility);
   }
 
-  function nodeBox(node, view, ownOnly = false) {
+  function nodeBox(node, view, ownOnly = false, history) {
     const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
     const cc = window.cc;
     function add(n) {
+      if (history && history.idOf(n) == null) return;
       const cam = view.cameras.find((c) => visibleTo(n, c));
       if (!cam) return;
       const ui = n.getComponent('cc.UITransform');
@@ -238,7 +239,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : undefined;
   }
 
-  function projectedMask(n, ui, view, bounds) {
+  function projectedMask(n, ui, view, bounds, recordedMask) {
     if (
       bounds &&
       !view.rotated &&
@@ -248,7 +249,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       bounds.x + bounds.w < innerWidth &&
       bounds.y + bounds.h < innerHeight
     )
-      return spriteMask(ui);
+      return spriteMask(ui) || recordedMask;
   }
 
   // Project while this exact camera, sprite and mesh still exist. Only store
@@ -354,7 +355,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     return n && view ? { name: n.name, bounds: nodeBox(n, view) } : null;
   }
 
-  function inspectNode(n, view, label = describe(n)) {
+  function inspectNode(n, view, label = describe(n), history) {
     const camera = n.getComponent('cc.Camera');
     const key = camera?.projection === 0 ? 'orthoHeight' : 'fov';
     return {
@@ -364,7 +365,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       rotation: vec(n.eulerAngles),
       scale: vec(n.scale),
       lens: camera ? { key, value: camera[key] } : undefined,
-      bounds: view ? nodeBox(n, view) : undefined,
+      bounds: view ? nodeBox(n, view, false, history) : undefined,
       gizmo: gizmoProjection(n, view),
     };
   }
@@ -507,8 +508,9 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       }
       // Sibling draw order is forward depth-first, hit-test topmost painted UI first.
       for (let i = active.length - 1; i >= 0; i--) {
-        const node = active[i],
-          props = node._uiProps,
+        const node = active[i];
+        if (history && (!node.isValid || !node.activeInHierarchy)) continue;
+        const props = node._uiProps,
           renderer = props?.uiComp;
         if (
           !visibleTo(node, camera) ||
@@ -523,63 +525,86 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
         if (!ui) continue;
         if (rayEnd) consider(node, uiPlaneHit(ui, ray, rayEnd));
         else if (ui.hitTest(point, camera.camera.systemWindowId)) {
-          if (history?.edited && !history.masks.has(node.uuid)) {
+          const id = history ? history.idOf(node) : node.uuid;
+          if (id == null) continue;
+          if (history?.edited && !history.masks.has(id)) {
             // A parent or camera edit can move an otherwise unchanged sprite.
             // Reproject only the UI candidates touched by a pointer.
             const bounds = nodeBox(node, view, true);
-            const mask = projectedMask(node, renderer, view, bounds);
-            history.masks.set(node.uuid, { bounds, mask });
+            const mask = projectedMask(node, renderer, view, bounds, history.replicaMasks?.get(id));
+            history.masks.set(id, { bounds, mask });
           }
-          const hit = history?.masks?.get(node.uuid);
+          const hit = history?.masks?.get(id);
           if (hit?.mask) {
             const b = hit.bounds;
             if (!containsPixel(hit.mask, (x - b.x) / b.w, (y - b.y) / b.h)) continue;
           }
-          return node.uuid;
+          return id;
         }
       }
       for (const model of scene.renderScene?.models || []) {
         const node = model.node;
         if (!node?.activeInHierarchy || !model.enabled || !model.worldBounds || !visibleTo(node, camera))
           continue;
+        // A replaced model can still occupy the original UUID. Reject it
+        // before depth sorting so it cannot occlude a historical replica.
+        if (history && (!node.isValid || history.idOf(node) == null)) continue;
         consider(node, modelHit(ray, model));
       }
-      if (best) return best.uuid;
+      if (best) return history ? history.idOf(best) : best.uuid;
     }
     return null;
   }
 
-  function createHistoryPicker(rows, hits, edited = false, skipped) {
+  function createHistoryPicker(rows, hits, edited = false, skipped, replicas) {
     const scene = currentScene(),
       entries = new Map(),
-      labels = new Map();
+      labels = new Map(),
+      replicaIds = replicas?.size ? new WeakMap() : null,
+      replicaMasks = edited && replicaIds ? new Map() : null;
     const valid = () => paused && !world?.observer && scene === currentScene() && ready();
     if (valid()) {
       // A local presentation only knows sampled nodes. In particular, newly
       // spawned live objects must not become selectable from an earlier frame.
       if (rows) {
         for (const row of rows) {
-          if (skipped?.has(row.node)) continue;
-          const node = row.node.deref();
+          if (skipped?.has(row.node) || !row.label) continue;
+          const replica = replicas?.get(row.node);
+          const node = replica || row.node.deref();
           if (!node?.isValid) continue;
           const data = row.label.data;
           entries.set(data.id, node);
+          if (replica) replicaIds.set(node, data.id);
           // Keep hidden rows addressable for the inspector and the eye tool.
           // The original label is frozen and may be shared by adjacent frames.
           labels.set(
             data.id,
-            edited && !node.activeInHierarchy ? { ...data, active: false, ...visibilityOf(node) } : data,
+            !node.activeInHierarchy ? { ...data, active: false, ...visibilityOf(node) } : data,
           );
         }
       } else walk(scene, (node) => entries.set(node.uuid, node));
+    }
+    const masks = new Map();
+    if (rows && hits && (!edited || replicaMasks)) {
+      for (const hit of hits) {
+        const row = rows[hit.i];
+        if (!hit.mask || !row?.label) continue;
+        const id = row.label.data.id;
+        if (!entries.has(id)) continue;
+        if (!edited) masks.set(id, hit);
+        else if (replicas.has(row.node)) replicaMasks.set(id, hit.mask);
+      }
     }
     const history = {
       view: valid() && viewInfo(),
       active: Array.from(entries.values()).filter((n) => n.activeInHierarchy),
       edited,
-      masks: edited
-        ? new Map()
-        : hits && new Map(hits.filter((h) => h.mask).map((h) => [rows[h.i].label.data.id, h])),
+      masks,
+      replicaMasks,
+      idOf(node) {
+        const id = replicaIds?.get(node) ?? node.uuid;
+        return entries.get(id) === node ? id : null;
+      },
     };
     function labelFor(node, id) {
       if (!labels.has(id)) {
@@ -593,12 +618,17 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       (id) => {
         const node = entries.get(id);
         if (!node?.isValid) return null;
-        return inspectNode(node, history.view, labelFor(node, id));
+        return inspectNode(node, history.view, labelFor(node, id), history);
       },
       (x, y) => pick(x, y, history),
     );
     let list;
-    const query = (x, y) => (valid() && history.view ? details.pick(x, y) : null);
+    const query = (x, y) => {
+      if (!valid() || !history.view) return null;
+      const item = details.pick(x, y);
+      const node = entries.get(item?.id);
+      return node?.isValid && node.activeInHierarchy ? item : null;
+    };
     query.inspect = (id) => (valid() && entries.get(id)?.isValid ? details.inspect(id) : null);
     query.nodes = () =>
       valid() ? (list ||= Object.freeze(Array.from(entries, ([id, node]) => labelFor(node, id)))) : [];

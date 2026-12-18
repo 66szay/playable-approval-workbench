@@ -113,7 +113,15 @@ function applyElement(layout, { node, el, row }, edit, previous) {
       el.style.transformBox = changed ? 'fill-box' : row.style.transformBox || '';
       el.style.transformOrigin = changed ? 'center' : row.style.transformOrigin || '';
     }
-    if (desired && !row.svg && row.style.display === 'inline' && !row.drawing && !row.image)
+    if (
+      desired &&
+      !row.svg &&
+      row.style.display === 'inline' &&
+      !row.drawing &&
+      !row.image &&
+      !row.source &&
+      !row.raster
+    )
       el.style.display = changed ? 'inline-block' : 'inline';
     layout.transformDom(el, values);
   }

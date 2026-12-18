@@ -158,13 +158,18 @@ export function captureFrameIndex(scene, viewport) {
       return true;
     });
 
+    // A manifest may describe a whole board as one DOM layer. Leave room
+    // for its individually selectable children without expanding other logs.
+    const manifest = scene.kind === 'custom' && rows.some(({ raw }) => raw.kind === 'dom');
+    const limit = manifest ? 192 : 64;
+    const budget = manifest ? 192 * 1024 : 32 * 1024;
     function keep(row) {
       if (row.seen) return !!row.node;
       row.seen = true;
-      if (count >= 64) return false;
+      if (count >= limit) return false;
       const { raw, entry, details } = row;
       const parent = byId.get(raw.parentId ?? entry.parentId);
-      if (parent && (!keep(parent) || count >= 64)) return false;
+      if (parent && (!keep(parent) || count >= limit)) return false;
       // DOM handler discovery and matrix decomposition are deferred until
       // this node has a chance to fit in the bounded index.
       details?.inspect?.();
@@ -177,7 +182,7 @@ export function captureFrameIndex(scene, viewport) {
       if (!node.visible || !row.hit) delete node.bounds;
       if (!raw.path && !entry.path && parent) node.path = text(parent.node.path + '/' + node.name, 512);
       const size = 2 * (JSON.stringify(node).length + 1);
-      if (used + size > 32 * 1024) return false;
+      if (used + size > budget) return false;
       used += size;
       row.node = node;
       count++;
@@ -188,12 +193,12 @@ export function captureFrameIndex(scene, viewport) {
     // Optional DOM handles use only the space left after all hit regions and
     // ancestors are reserved. Never displace an object to store its axes.
     for (const { node, details } of rows) {
-      if (used + 256 > 32 * 1024) break;
+      if (used + 256 > budget) break;
       if (node?.kind !== 'dom' || !node.bounds || !details?.project) continue;
       const gizmo = projection(details.project());
       if (!gizmo) continue;
       const size = 2 * (JSON.stringify(gizmo).length + 9);
-      if (used + size > 32 * 1024) continue;
+      if (used + size > budget) continue;
       node.gizmo = gizmo;
       used += size;
     }

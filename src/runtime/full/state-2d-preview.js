@@ -22,7 +22,7 @@ export async function preview2D(state, width, height, images, paint, build) {
       }
       opacity *= Number(row.style.opacity ?? 1);
       if (!opacity || row.style.visibility === 'hidden') return;
-      if (row.image || row.drawing) {
+      if (row.image || row.drawing || row.raster || row.source) {
         if (row.box?.w > 0 && row.box.h > 0) layers.push({ row, opacity });
         return;
       }
@@ -48,7 +48,8 @@ export async function preview2D(state, width, height, images, paint, build) {
         ctx.fillStyle = row.style.backgroundColor;
         ctx.fillRect(...dest);
       }
-      if (row.image) ctx.drawImage(images.load(row.image), ...dest);
+      if (row.image || row.raster || row.source)
+        ctx.drawImage(row.source || row.raster || images.load(row.image), ...dest);
       else {
         const surface = new OffscreenCanvas(pw, ph);
         paint(surface, row.drawing, images, pw, ph);

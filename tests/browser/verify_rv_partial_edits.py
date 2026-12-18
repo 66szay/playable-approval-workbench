@@ -1,10 +1,12 @@
-"""Offline daytime RV regression for editable Cocos frames with missing UI and FX."""
+"""Real RV repairs, then edit inactive sprites, changed icons and destroyed FX on earlier frames."""
 
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 
+from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import expect, sync_playwright
 from review_test_support import WORKBENCH, live_frame, read_export
 from verify_cocos_replay import RV, hold, walk
@@ -14,6 +16,10 @@ from verify_world_camera import difference
 
 TRAIL = "Camper repair feedback/原料飞行拖尾"
 ICON = "Board/Grid/Slot11/Icon"
+UPGRADED = "Board/Grid/Slot13/Icon"
+BAG = "Board/Dispense/Icon"
+CELL = "Board/Grid/Slot6"
+COIN = "FX/MergeCoin-1-0"
 COACH = "SharedCoachwork"
 
 # Observe the normal public replies. Neither the game nor the packaged
@@ -25,7 +31,7 @@ OBSERVE = """() => {
     const d = data.payload;
     if (d.method) rvShows[d.serial] = {
       method:d.method, editable:d.editable, projected:d.projected,
-      partialCount:d.partialCount, picture:!!d.picture
+      partialCount:d.partialCount, replicaCount:d.replicaCount, picture:!!d.picture
     };
   });
 }"""
@@ -34,17 +40,23 @@ SCENE = """() => {
   const nodes = [cc.director.getScene()];
   const watched = {}, ids = [];
   for (const n of nodes) {
+    // Entering the timeline suspends and later recreates the editor camera.
+    if (n.name === '审阅台编辑器相机') continue;
     ids.push(n.uuid);
     nodes.push(...n.children);
-    if (!['SharedCoachwork','Board','GuidePage','CampBag','WorkshopBackdrop','Player'].includes(n.name) &&
-        !(n.name === 'Icon' && ['Slot11','Slot13'].includes(n.parent?.name))) continue;
+    if (!['SharedCoachwork','Board','GuidePage','CampBag','WorkshopBackdrop','Player','Slot6'].includes(n.name) &&
+        !(n.name === 'Icon' && ['Slot11','Slot13','Dispense'].includes(n.parent?.name))) continue;
     watched[n.name === 'Icon' ? n.parent.name : n.name] = {
       id:n.uuid, local:n.active, visible:n.activeInHierarchy, position:n.position,
       rotation:n.rotation, scale:n.scale, sprite:n.getComponent('cc.Sprite')?.spriteFrame?.uuid,
       models:n.components.filter(c=>c.model).map(c=>c.model.enabled)
     };
   }
-  return {watched, ids};
+  // A stale parent left in this queue crashes the next Director tick even
+  // though all of the editor's temporary nodes have left the visible tree.
+  const T = cc.UITransform || cc.js.getClassByName('cc.UITransform');
+  const pendingOrder = Array.from(T.priorityChangeNodeMap || [], ([key,n])=>[key,n.uuid,n.isValid]);
+  return {watched, ids, pendingOrder};
 }"""
 
 
@@ -110,10 +122,24 @@ def play_route(page, game, report):
         "a.ui.node.getChildByPath('Board').activeInHierarchy && a.ui.modal.fraction===1 && !a.ui.flights.size"
     )
     sample(page)
-    report["iconId"] = control(frame, ICON)["id"]
+    report["boardNodes"] = frame.evaluate(SCENE)["watched"]
+    report["contacts"] = {
+        path: control(frame, path)
+        for path in (
+            "Board",
+            BAG,
+            CELL,
+            ICON,
+            UPGRADED,
+            "Board/Close",
+            "Board/Grid/Slot23/Icon",
+            "Board/Grid/Slot18/Icon",
+        )
+    }
     board = mark("board")
     assert board["slots"][11] == board["slots"][13] == 0
     merge(11, 13)
+    mark("firstMerge")
     for _ in range(3):
         click("Board/Dispense")
         page.wait_for_timeout(440)
@@ -193,23 +219,26 @@ def records(page):
     return session["records"]
 
 
-def check_partial(page, row, path, out, name, report):
+def check_reconstructed(page, row, path, out, name, report):
     loc = page.locator
     show = report[name] = seek(page, row)
     baseline = pixels(page, out, name + "-original")
     node_id = select(page, path)
-    show["unavailable"] = {"id": node_id, "path": loc("#history-path").inner_text()}
-    expect(loc("#history-edit-label")).to_have_text("仅批注")
-    expect(loc("button[data-tool=move]")).to_be_disabled()
-    expect(loc("#history-compatibility")).to_contain_text(str(show["partialCount"]))
+    show["reconstructed"] = {"id": node_id, "path": loc("#history-path").inner_text()}
+    expect(loc("#history-edit-label")).to_have_text("单帧编辑")
+    expect(loc("button[data-tool=move]")).to_be_enabled()
     page.screenshot(path=out / (name + "-annotation.png"))
     loc("#history-save").click()
     note = next(r for r in reversed(records(page)) if r["kind"] == "annotation")
     assert note["recordedFrame"] == row["serial"] == note["target"]["history"]["recordedFrame"]
     assert note["target"]["id"] == node_id and note["target"]["path"].endswith("/" + path)
-    show["unavailable"]["note"] = note["id"]
+    show["reconstructed"]["note"] = note["id"]
     if path == ICON:
-        assert node_id == report["iconId"] and not report["liveNodes"]["Slot11"]["visible"]
+        assert node_id == report["contacts"][ICON]["id"] and not report["liveNodes"]["Slot11"]["visible"]
+        assert report["boardNodes"]["Slot13"]["sprite"] != report["liveNodes"]["Slot13"]["sprite"]
+        for key in ("Board", "Slot6", "Slot11", "Slot13", "Dispense"):
+            before, after = report["boardNodes"][key], report["liveNodes"][key]
+            assert before["id"] == after["id"] and before["visible"] and not after["visible"], key
     else:
         assert node_id not in report["liveIds"]
     show["editableId"] = select(page, COACH)
@@ -218,15 +247,15 @@ def check_partial(page, row, path, out, name, report):
     page.screenshot(path=out / (name + "-coach.png"))
     assert show["mode"] == "单帧编辑", show
     assert show["editableId"] == report["liveNodes"][COACH]["id"]
-    assert show["method"] == "cocos" and show["editable"] and show["partialCount"] > 0, show
-    expect(loc("#timeline-screen")).to_have_attribute("data-partial-count", str(show["partialCount"]))
+    assert show["method"] == "cocos" and show["editable"] and show["replicaCount"] > 0, show
+    if show["partialCount"]:
+        expect(loc("#timeline-screen")).to_have_attribute("data-partial-count", str(show["partialCount"]))
+        expect(loc("#history-compatibility")).to_contain_text(str(show["partialCount"]))
     expect(loc(".history-box")).to_have_attribute("data-node-id", show["editableId"])
     return baseline
 
 
 def pick_coach(page, out, report):
-    """Use the actual screen picker, including its recorded overlap order."""
-    loc = page.locator
     node_id = report["repair"]["editableId"]
     # The paused engine can suggest a visible point, but only a successful
     # pointer selection and the resulting exported ID count as a hit.
@@ -238,9 +267,17 @@ def pick_coach(page, out, report):
         }""",
         node_id,
     )
+    tried = report["screenHits"] = []
+    pick_screen(page, COACH, node_id, points, tried)
+    page.screenshot(path=out / "screen-coach.png")
+
+
+def pick_screen(page, target, node_id, points, tried):
+    """Only a real pointer hit counts. A tree query can't substitute for it."""
+    loc = page.locator
+    loc("#pick-button").click()
     screen = loc("#timeline-image")
     box = screen.bounding_box()
-    tried = report["screenHits"] = []
     for x, y in points:
         if loc("#history-values").is_visible():
             loc("#clear-selection").click()
@@ -257,11 +294,9 @@ def pick_coach(page, out, report):
             if path in layers:
                 break
             layers.append(path)
-            if path.endswith("/" + COACH):
+            if path.endswith("/" + target):
                 expect(loc(".history-box")).to_have_attribute("data-node-id", node_id)
-                expect(loc("#history-edit-label")).to_have_text("单帧编辑")
-                page.screenshot(path=out / "screen-coach.png")
-                print("screen hit", x, y, len(layers), node_id, flush=True)
+                print("screen hit", target, x, y, len(layers), node_id, flush=True)
                 return
             if loc("#history-next").is_hidden():
                 break
@@ -318,7 +353,157 @@ def check_gestures(page, out, report, original):
     report["exportedEdits"] = [{k: item[k] for k in ("historyAction", "before", "after")} for item in edits]
 
 
+def crop_delta(before, after, contact, shift=0, radius=11):
+    """Compare only game pixels around a recorded control, optionally after a parent move."""
+
+    def crop(data, dx):
+        with Image.open(io.BytesIO(data)) as image:
+            x = round(image.width * contact["x"] + dx)
+            y = round(image.height * contact["y"])
+            return image.convert("RGB").crop((x - radius, y - radius, x + radius, y + radius))
+
+    channels = ImageStat.Stat(ImageChops.difference(crop(before, 0), crop(after, shift))).mean
+    return round(sum(channels) / len(channels), 3)
+
+
+def check_neighbors(report, before, after, result, shift=0):
+    # A box moving over an empty preview cannot pass. These controls are
+    # independent of the moved item and all were disabled in the live game.
+    controls = ("Board/Close", "Board/Grid/Slot23/Icon", "Board/Grid/Slot18/Icon")
+    result["peers"] = {key: crop_delta(before, after, report["contacts"][key], shift) for key in controls}
+    assert max(result["peers"].values()) < 14, result
+
+
+def center(page):
+    screen = page.locator("#timeline-image").bounding_box()
+    box = page.locator(".history-box").bounding_box()
+    return {
+        "x": (box["x"] + box["width"] / 2 - screen["x"]) / screen["width"],
+        "y": (box["y"] + box["height"] / 2 - screen["y"]) / screen["height"],
+    }
+
+
+def check_ui(page, out, report, path, name, tool, dx, original, serial):
+    loc = page.locator
+    result = report["uiEdits"][name] = {"path": path, "tool": tool}
+    if path in (BAG, ICON, UPGRADED):
+        contact = report["contacts"][path]
+        node_id = contact["id"]
+        points = [
+            (contact["x"] + x, contact["y"] + y) for x, y in ((0, 0), (0.02, 0), (-0.02, 0), (0, -0.012))
+        ]
+        pick_screen(page, path, node_id, points, result.setdefault("hits", []))
+    else:
+        node_id = select(page, path)
+        if path == COIN:
+            assert node_id not in report["liveIds"], node_id
+        else:
+            assert node_id == report["contacts"][path]["id"]
+    result["id"] = node_id
+    expect(loc("#history-edit-label")).to_have_text("单帧编辑")
+    expect(loc(".history-box")).to_have_attribute("data-node-id", node_id)
+    start = result["start"] = center(page)
+    page.screenshot(path=out / (name + "-selected.png"))
+
+    def during():
+        expect(loc("#timeline-screen[data-edited]")).to_have_count(1)
+        dragged = pixels(page, out, name + "-drag")
+        result["dragDelta"] = crop_delta(original, dragged, start, radius=6 if path == COIN else 14)
+        assert result["dragDelta"] > 2, result
+
+    gesture(page, tool, dx, 0, during)
+    expect(loc("#history-edit-label")).to_have_text("修改预览")
+    changed = pixels(page, out, name + "-edited")
+    result["delta"] = crop_delta(original, changed, start, radius=6 if path == COIN else 14)
+    assert result["delta"] > 2, result
+    end = result["end"] = center(page)
+    if tool == "move" and path != "Board":
+        displacement = (end["x"] - start["x"]) * loc("#timeline-image").bounding_box()["width"]
+        assert abs(displacement - dx) < 2, result
+    # The board spans the viewport. Its clipped bounds cannot measure the
+    # gesture, so measure three widely separated child patches after translation.
+    check_neighbors(report, original, changed, result, dx if path == "Board" else 0)
+    if path == CELL:
+        result["childDelta"] = crop_delta(original, changed, report["contacts"][CELL], dx)
+        assert result["childDelta"] < 15, result
+    if path == ICON:
+        # Re-pick after displacement in the rebuilt UI, not on the original PNG.
+        pick_screen(page, path, node_id, [(end["x"], end["y"])], result.setdefault("editedHits", []))
+        expect(loc("#history-edit-label")).to_have_text("修改预览")
+    edited = next(r for r in reversed(records(page)) if r.get("historyAction") == "transform")
+    field = {"move": "position", "rotate": "rotation", "scale": "scale"}[tool]
+    assert edited["recordedFrame"] == serial and edited["target"]["id"] == node_id
+    assert edited["before"][field] != edited["after"][field]
+    result["export"] = {k: edited[k] for k in ("id", "before", "after")}
+    if "hits" in result:
+        assert edited["target"]["history"]["source"] != "hierarchy"
+    loc("#history-undo").click()
+    result["undoDelta"] = difference(original, pixels(page, out, name + "-undo"))
+    assert result["undoDelta"] < 0.1, result
+    print(name, result, flush=True)
+
+
+def check_board(page, out, report, before):
+    loc = page.locator
+    board = report["board"]
+    # The coach is behind the board. Editing it must keep the inactive UI
+    # and the recorded (pre-upgrade) sprite in front of it.
+    gesture(page, "move", -26, 0)
+    expect(loc("#history-edit-label")).to_have_text("修改预览")
+    moved = pixels(page, out, "board-moved")
+    assert difference(before, moved) > 0.1
+    check_neighbors(report, before, moved, board)
+    board["originalIconDelta"] = crop_delta(before, moved, report["contacts"][UPGRADED])
+    assert board["originalIconDelta"] < 14, board
+    loc("#history-compare").click()
+    report["deltas"]["boardOriginal"] = difference(before, pixels(page, out, "board-compare"))
+    assert report["deltas"]["boardOriginal"] < 0.1
+    loc("#history-compare").click()
+    assert difference(moved, pixels(page, out, "board-reapplied")) < 0.1
+    loc("#history-undo").click()
+    assert difference(before, pixels(page, out, "board-restored")) < 0.1
+    report["uiEdits"] = {}
+    for path, name, tool, dx in [
+        ("Board", "panel", "move", 14),
+        (CELL, "cell", "move", -22),
+        (BAG, "backpack", "scale", -35),
+        (UPGRADED, "changed-sprite", "rotate", 0),
+        (ICON, "inactive-icon", "move", -31),
+    ]:
+        check_ui(page, out, report, path, name, tool, dx, before, board["serial"])
+    # Both selected objects now accept changes. Check exported membership
+    # instead of accepting a silent fallback to editing only the surviving car.
+    loc("#tree-search").fill(COACH)
+    loc(f'#tree-list .tree-item[title$="/{COACH}"]').click(modifiers=["Control"])
+    expect(loc(".history-box")).to_have_count(2)
+    gesture(page, "move", -26, 0)
+    expect(loc("#history-edit-label")).to_have_text("修改预览")
+    assert difference(before, pixels(page, out, "mixed-moved")) > 0.1
+    edited = next(r for r in reversed(records(page)) if r.get("historyAction") == "transform")
+    assert edited["recordedFrame"] == board["serial"]
+    board["mixedEditedIds"] = [change["target"]["id"] for change in edited["changes"]]
+    assert set(board["mixedEditedIds"]) == {board["editableId"], report["contacts"][ICON]["id"]}
+
+
+def check_destroyed_coin(page, out, report):
+    # Use the first merge's in-flight reward. Unlike the nearly faded last
+    # trail sparks, the gold sprite has enough coverage for a pixel assertion.
+    marks = report["marks"]
+    first = marks["firstMerge"]["ms"]
+    candidates = [r for r in page.evaluate("samples") if marks["board"]["ms"] < r["ms"] < first + 350]
+    for sample_row in sorted(candidates, key=lambda r: abs(r["ms"] - first)):
+        row = seek(page, sample_row)
+        page.locator("#tree-search").fill(COIN.split("/")[-1])
+        if row["picture"] and page.locator(f'.tree-item[title$="/{COIN}"]').count():
+            report["coinFrame"] = row
+            original = pixels(page, out, "coin-original")
+            check_ui(page, out, report, COIN, "destroyed-coin", "move", -32, original, row["serial"])
+            return
+    raise AssertionError("No first-merge reward coin in the recorded frames")
+
+
 def verify(page, game, out, report):
+    report["step"] = "play"
     frame = play_route(page, game, report)
     loc = page.locator
     live = pixels(page, out, "paused", live=True)
@@ -327,29 +512,19 @@ def verify(page, game, out, report):
     scene = frame.evaluate(SCENE)
     report["liveNodes"] = scene["watched"]
     report["liveIds"] = scene["ids"]
+    report["step"] = "seek"
     trail = find_trail(page, report)
-    original = check_partial(page, trail, TRAIL, out, "repair", report)
+    original = check_reconstructed(page, trail, TRAIL, out, "repair", report)
     pick_coach(page, out, report)
+    report["step"] = "coach"
     check_gestures(page, out, report, original)
     assert frame.evaluate(CLOCK) == clock
     board = report["marks"]["board"]
-    before = check_partial(page, board, ICON, out, "board", report)
-    # The last selected item is deliberately an unavailable child. Its presence
-    # must not remove the handles for the selected car or enter the edit packet.
-    loc("#tree-search").fill("Icon")
-    loc(f'#tree-list .tree-item[title$="/{ICON}"]').click(modifiers=["Control"])
-    expect(loc("#history-edit-hint")).to_contain_text("只会影响可编辑对象")
-    expect(loc("button[data-tool=move]")).to_be_enabled()
-    gesture(page, "move", -26, 0)
-    expect(loc("#history-edit-label")).to_have_text("修改预览")
-    assert difference(before, pixels(page, out, "board-moved")) > 0.1
-    edited = next(r for r in reversed(records(page)) if r.get("historyAction") == "transform")
-    assert edited["target"]["id"] == report["board"]["editableId"]
-    assert edited["recordedFrame"] == board["serial"] and "changes" not in edited
-    report["board"]["mixedEditedId"] = edited["target"]["id"]
-    loc("#history-compare").click()
-    report["deltas"]["boardOriginal"] = difference(before, pixels(page, out, "board-compare"))
-    assert report["deltas"]["boardOriginal"] < 0.1
+    before = check_reconstructed(page, board, ICON, out, "board", report)
+    report["step"] = "board"
+    check_board(page, out, report, before)
+    report["step"] = "coin"
+    check_destroyed_coin(page, out, report)
     seek(page, trail)
     report["deltas"]["revisited"] = difference(original, pixels(page, out, "revisited"))
     assert report["deltas"]["revisited"] < 0.1
@@ -358,6 +533,7 @@ def verify(page, game, out, report):
     # Leave with a change still applied to exercise full scene rollback.
     gesture(page, "move", -26, 0)
     wait_draw(page)
+    report["step"] = "return"
     loc("#timeline-live").click()
     expect(loc("#timeline-screen")).to_be_hidden()
     expect(loc("#world-overlay")).to_be_visible()
@@ -367,15 +543,21 @@ def verify(page, game, out, report):
     report["returnedClock"] = frame.evaluate(CLOCK)
     report["returnedState"] = frame.evaluate(RV)
     assert report["returnedClock"] == clock and report["returnedState"] == frozen
-    report["returnedNodes"] = frame.evaluate(SCENE)["watched"]
+    returned = frame.evaluate(SCENE)
+    report["returnedNodes"] = returned["watched"]
     assert report["returnedNodes"] == report["liveNodes"]
+    report["nodeCounts"] = [len(scene["ids"]), len(returned["ids"])]
+    assert returned["ids"] == scene["ids"], "Game hierarchy changed or a temporary replica leaked"
+    report["pendingOrder"] = [scene["pendingOrder"], returned["pendingOrder"]]
     assert not page.evaluate("replayCalls"), "Unexpected independent replay"
+    report["step"] = "resume"
     loc("#pause-button").click()
     frame.wait_for_function("!cc.director.isPaused()", polling=30)
     walk(page, 1, False)
     resumed = report["resumed"] = frame.evaluate(RV)
     assert resumed["position"] != frozen["position"] and resumed["stage"] == 1
     assert not report["errors"], report["errors"]
+    assert scene["pendingOrder"] == returned["pendingOrder"], "Pending UI sort queue leaked history objects"
 
 
 def main():
@@ -396,7 +578,14 @@ def main():
         report["browser"] = browser.version
         page = browser.new_page(viewport={"width": 1912, "height": 962}, offline=True)
         page.set_default_timeout(20000)
-        page.on("pageerror", lambda exc: report["errors"].append(str(exc)))
+
+        def error(exc):
+            if not report["errors"]:
+                report["firstError"] = {"step": report.get("step"), "stack": exc.stack}
+                print(report["firstError"], flush=True)
+            report["errors"].append(str(exc))
+
+        page.on("pageerror", error)
         try:
             verify(page, args.game.resolve(), args.out, report)
             assert report["workbenchSha256"] == hashlib.sha256(WORKBENCH.read_bytes()).hexdigest()

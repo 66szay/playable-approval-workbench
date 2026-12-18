@@ -1,5 +1,8 @@
 import { projectedHits } from './cocos-projection.js';
 import { historyOverrides } from './history-overrides.js';
+import { captureStyle, restoreUI } from './cocos-ui-replica.js';
+import { captureMesh, restoreMesh } from './cocos-mesh-replica.js';
+import { createCocosDelta } from './cocos-delta.js';
 
 // Presentation state for an already paused Creator 3.x Web scene. No game
 // components are serialized. A sample must never keep a removed scene alive.
@@ -83,18 +86,27 @@ function setPose(node, row) {
   node._lscale.set(...row.scale);
   node._eulerDirty = true;
   node.invalidateChildren(7);
+  // Paused drags share a single Creator change version. Sprite assemblers
+  // otherwise reuse cached world vertices while the handles move.
+  const stack = [node];
+  while (stack.length) {
+    const child = stack.pop();
+    const data = child._uiProps?._uiComp?.renderData;
+    if (data) data.vertDirty = true;
+    for (const item of child.children) stack.push(item);
+  }
 }
 
 function setUI(node, ui, data) {
   const props = node._uiProps;
   const opacity = data?.opacity ?? 1;
   if (props.localOpacity !== opacity) props.localOpacity = opacity;
-  if (!ui) return;
   const size = props._uiTransformComp?._contentSize;
-  if (size && data.width != null) {
+  if (size && data?.width != null) {
     size.width = data.width;
     size.height = data.height;
   }
+  if (!ui) return;
   if (data.text !== undefined) ui._string = data.text;
   if (data.color) ui._color.set(...data.color);
   props.colorDirty = true;
@@ -109,7 +121,7 @@ export function createCocosHistory() {
   const refs = new WeakMap(),
     previous = new WeakMap();
   const unreadableUI = Object.freeze({ unavailable: true });
-  let live, picker, shown, previousModels, partial;
+  let live, picker, shown, previousModels, partial, replicas, replicaModels, picture, delta;
   const undo = [];
   // Entries below this offset restore the original live game. Entries above
   // it undo just the temporary changes to the displayed historical pose.
@@ -125,17 +137,22 @@ export function createCocosHistory() {
 
   function uiState(node, ui, old) {
     const props = node._uiProps;
-    if (!props || (!ui && props.localOpacity === 1)) return;
+    if (!props || (!ui && !props._uiTransformComp && props.localOpacity === 1)) return;
     const label = window.cc.Label && ui instanceof window.cc.Label;
     const text = label ? ui._string : undefined;
     if (text != null && (typeof text !== 'string' || text.length > 2048)) return unreadableUI;
     const color = ui?._color,
-      size = props._uiTransformComp?._contentSize;
+      size = props._uiTransformComp?._contentSize,
+      anchor = props._uiTransformComp?.anchorPoint,
+      style = captureStyle(ui, old?.style);
     const component = ref(ui),
       sprite = ref(ui?._spriteFrame);
     if (
       old &&
       old.component === component &&
+      old.style === style &&
+      old.anchorX === anchor?.x &&
+      old.anchorY === anchor?.y &&
       old.sprite === sprite &&
       old.opacity === props.localOpacity &&
       old.render === ui?._renderFlag &&
@@ -150,6 +167,9 @@ export function createCocosHistory() {
       return old;
     return {
       component,
+      style,
+      anchorX: anchor?.x,
+      anchorY: anchor?.y,
       sprite,
       text,
       render: ui?._renderFlag,
@@ -177,6 +197,7 @@ export function createCocosHistory() {
       !old.camera &&
       old.label === label &&
       old.name === node.name &&
+      old.layer === node.layer &&
       old.parent === parent &&
       old.active === node._active &&
       old.visible === node._activeInHierarchy &&
@@ -188,6 +209,7 @@ export function createCocosHistory() {
     return {
       node: ref(node),
       name: node.name,
+      layer: node.layer,
       label,
       parent,
       active: node._active,
@@ -250,9 +272,10 @@ export function createCocosHistory() {
           // Keep the owner identity for annotation even with a disposed mesh.
           parts = null;
         }
-        key = { model: ref(model), node: ref(model.node), parts };
+        const mesh = captureMesh(model);
+        key = { model: ref(model), node: ref(model.node), parts, mesh };
         bindings.set(model, key);
-        bytes += 96;
+        bytes += 104 + (mesh?.bytes || 0);
         for (const part of parts || []) bytes += 80 + 10 * part.passes.length;
       }
       if (!changed && previousModels?.[count] !== key) changed = previousModels?.slice(0, count) || [];
@@ -288,7 +311,10 @@ export function createCocosHistory() {
           bytes += (label ? 464 : 320) + (row.camera ? 160 : 0);
           if (row.name && row.name !== old?.name) bytes += row.name.length * 2;
           if (label && label !== old?.label) bytes += 208 + 2 * label.data.path.length;
-          if (row.ui && row.ui !== old?.ui) bytes += 160 + 2 * (row.ui.text?.length || 0);
+          if (row.ui && row.ui !== old?.ui) {
+            bytes += 192 + 2 * (row.ui.text?.length || 0);
+            if (row.ui.style && row.ui.style !== old?.ui?.style) bytes += row.ui.style.sprite ? 624 : 464;
+          }
         }
         rows.push(row);
         const children = node.children;
@@ -332,13 +358,13 @@ export function createCocosHistory() {
     return { scene, rows, flags };
   }
 
-  function apply(row, saved, includeUI = true) {
-    const n = row.node.deref();
+  function apply(row, saved, includeUI = true, replica) {
+    const n = replica || row.node.deref();
     if (
       !saved ||
       !valid(n) ||
       row.parent !== saved.parent ||
-      ref(n.parent) !== row.parent ||
+      (!replica && ref(n.parent) !== row.parent) ||
       row.camera !== saved.camera
     )
       throw Error('stale');
@@ -397,7 +423,8 @@ export function createCocosHistory() {
   }
 
   function restore() {
-    shown = ids = overrides = partial = null;
+    shown = ids = overrides = partial = replicas = replicaModels = picture = null;
+    delta = undefined;
     baseDepth = 0;
     return revertTo(0);
   }
@@ -426,7 +453,14 @@ export function createCocosHistory() {
   function uiCompatible(row, saved) {
     const a = row.ui,
       b = saved.ui;
-    if (a?.unavailable || b?.unavailable) return false;
+    if (
+      a?.unavailable ||
+      b?.unavailable ||
+      a?.style !== b?.style ||
+      a?.anchorX !== b?.anchorX ||
+      a?.anchorY !== b?.anchorY
+    )
+      return false;
     if ((a?.component || null) !== (b?.component || null) || (a?.sprite || null) !== (b?.sprite || null))
       return false;
     if (!a?.component) return true;
@@ -487,31 +521,115 @@ export function createCocosHistory() {
   }
 
   function preparePresentation(state, scene) {
-    // Missing transforms invalidate their dependent branch. A changed visual
-    // resource only invalidates its owner. Neither invalidates sibling poses.
     const placed = new Set(),
-      skipped = new Set();
+      skipped = new Set(),
+      frames = new Map();
+    const byNode = new Map(),
+      stale = new Set(),
+      parents = new Set();
+    const registered = new Set(scene.renderScene?.models || []);
+    replicas = new Map();
+    replicaModels = new Map();
+    for (const binding of state.models) {
+      const model = binding.model.deref();
+      byNode.set(binding.node, binding);
+      if (!matchesModel(binding, model) || (!registered.has(model) && model?.scene !== null))
+        stale.add(binding.node);
+    }
+
+    function rebuild(row, transformOnly = false) {
+      const cc = window.cc;
+      const parent = replicas.get(row.parent) || row.parent?.deref();
+      const binding = byNode.get(row.node);
+      if (
+        !cc.Node?.prototype?._destroyImmediate ||
+        !cc.director._nodeActivator?.activateNode ||
+        !parent?.activeInHierarchy ||
+        !Array.isArray(parent._children) ||
+        row.camera ||
+        (!transformOnly && binding && !binding.mesh)
+      )
+        return false;
+      const depth = undo.length;
+      try {
+        const node = new cc.Node(row.name);
+        // Only owned nodes go through Creator activation and destruction.
+        // Keep the real parent's child array and listeners untouched.
+        undo.push(() => {
+          node._parent = null;
+          node._destroyImmediate();
+        });
+        node.layer = row.layer;
+        setPose(node, row);
+        const renderer = !transformOnly && binding && restoreMesh(node, binding.mesh);
+        const ui = !transformOnly && restoreUI(node, row.ui, frames);
+        node._parent = parent;
+        node._scene = scene;
+        // UITransform.onLoad queues its parent for the director's next sort.
+        // Drop only work added by this replica, including for a live parent.
+        // Otherwise resuming would try to sort already-destroyed children.
+        const transform = cc.UITransform || cc.js?.getClassByName?.('cc.UITransform');
+        const queue = transform?.priorityChangeNodeMap;
+        const pending = queue?.has(parent.uuid);
+        try {
+          cc.director._nodeActivator.activateNode(node, true);
+        } finally {
+          if (!pending && queue?.get(parent.uuid) === parent) queue.delete(parent.uuid);
+        }
+        if (ui) {
+          ui.updateRenderer();
+          if (!ui._renderFlag) throw Error('renderer');
+        }
+        if (renderer) {
+          if (!renderer.model?.enabled || renderer.model.node !== node) throw Error('model');
+          replicaModels.set(binding, renderer.model);
+        }
+        replicas.set(row.node, node);
+        parents.add(row.parent);
+        placed.add(row.node);
+        return true;
+      } catch {
+        if (!revertTo(depth)) throw Error('restore');
+        return false;
+      }
+    }
+
     for (const row of state.rows) {
       const node = row.node.deref(),
         saved = live.rows.get(row.node);
       const root = row.node === state.scene;
+      const attached =
+        saved &&
+        valid(node) &&
+        row.parent === saved.parent &&
+        row.parent === ref(node.parent) &&
+        (!row.label || row.label.data.id === node.uuid) &&
+        row.camera === saved.camera &&
+        row.screenCamera === saved.screenCamera;
+      const canDraw = attached && uiCompatible(row, saved);
+      const underReplica = replicas.has(row.parent);
+      const missing = !attached || underReplica || (!root && !placed.has(row.parent));
+      if (missing && (root || row.screenCamera || saved?.screenCamera)) throw Error('scene or camera');
       if (
-        !saved ||
-        !valid(node) ||
-        row.parent !== saved.parent ||
-        row.parent !== ref(node.parent) ||
-        (row.label && row.label.data.id !== node.uuid) ||
-        (!root && !placed.has(row.parent)) ||
-        row.camera !== saved.camera ||
-        row.screenCamera !== saved.screenCamera
-      ) {
-        if (root || row.screenCamera || saved?.screenCamera) throw Error('scene or camera');
+        !root &&
+        placed.has(row.parent) &&
+        (missing ||
+          !canDraw ||
+          stale.has(row.node) ||
+          saved.layer !== row.layer ||
+          (!saved.visible && (row.ui || byNode.get(row.node)))) &&
+        rebuild(row)
+      )
+        continue;
+      if (missing) {
+        // A deleted parent with an unavailable custom renderer can still
+        // supply the coordinate system for reconstructible children.
+        if (placed.has(row.parent) && (row.ui || byNode.has(row.node))) rebuild(row, true);
         skipped.add(row.node);
         continue;
       }
       const depth = undo.length;
       try {
-        const canDraw = uiCompatible(row, saved);
         apply(row, saved, canDraw);
         if (!canDraw) {
           skipped.add(row.node);
@@ -520,13 +638,31 @@ export function createCocosHistory() {
         placed.add(row.node);
       } catch (e) {
         if (root || row.screenCamera || !revertTo(depth)) throw e;
-        skipped.add(row.node);
+        if (!rebuild(row)) skipped.add(row.node);
       }
     }
-    // Never display a new occupant of an old path. This also covers live
-    // objects absent from the recording and reparented branches.
+
+    // The UI batcher walks children in draw order. Substitute a short-lived
+    // array in capture order, including unaffected siblings. No add/remove
+    // events, sibling-index rewrites or live component activation.
+    if (parents.size) {
+      const lists = new Map();
+      for (const row of state.rows) {
+        if (!parents.has(row.parent) || !placed.has(row.node)) continue;
+        if (!lists.has(row.parent)) lists.set(row.parent, []);
+        lists.get(row.parent).push(replicas.get(row.node) || row.node.deref());
+      }
+      for (const [id, list] of lists) {
+        const parent = replicas.get(id) || id.deref(),
+          before = parent._children;
+        undo.push(() => {
+          parent._children = before;
+        });
+        parent._children = list;
+      }
+    }
     for (const [id, saved] of live.rows) {
-      if (!saved.visible || placed.has(id)) continue;
+      if (!saved.visible || (placed.has(id) && !replicas.has(id))) continue;
       const node = id.deref();
       if (!valid(node)) continue;
       const visible = node._activeInHierarchy;
@@ -535,12 +671,16 @@ export function createCocosHistory() {
       });
       node._activeInHierarchy = false;
     }
-    const registered = new Set(scene.renderScene?.models || []);
     const enabled = new Set();
     for (const binding of state.models) {
       if (!placed.has(binding.node) || skipped.has(binding.node)) continue;
+      const replacement = replicaModels.get(binding);
+      if (replacement) {
+        enabled.add(replacement);
+        continue;
+      }
       const model = binding.model.deref();
-      if (!matchesModel(binding, model) || (!registered.has(model) && !attachModel(model, scene))) {
+      if (stale.has(binding.node) || (!registered.has(model) && !attachModel(model, scene))) {
         skipped.add(binding.node);
         continue;
       }
@@ -566,7 +706,7 @@ export function createCocosHistory() {
     return { skipped, fallback };
   }
 
-  function show(state) {
+  function show(state, shot) {
     try {
       if (!state || !ready()) throw Error('unavailable');
       const cc = window.cc,
@@ -584,6 +724,7 @@ export function createCocosHistory() {
       live ||= backup(scene);
       partial = preparePresentation(state, scene);
       drawPausedScene(director);
+      picture = shot;
       shown = state;
       baseDepth = undo.length;
       return true;
@@ -621,7 +762,7 @@ export function createCocosHistory() {
           const q = Quat.fromEuler(new Quat(), ...patch.rotation);
           pose.rotation = [q.x, q.y, q.z, q.w];
         }
-        apply(pose, row);
+        apply(pose, row, false, replicas.get(row.node));
         if (!visible) {
           hidden.add(row.node);
           // The render camera is independent from the Camera component.
@@ -635,8 +776,8 @@ export function createCocosHistory() {
       // Changing private node flags does not remove models from RenderScene.
       if (hidden.size) {
         for (const binding of shown.models) {
-          const model = binding.model.deref();
-          if (model?.enabled && hidden.has(ref(model.node))) {
+          const model = replicaModels.get(binding) || binding.model.deref();
+          if (model?.enabled && hidden.has(binding.node)) {
             undo.push(() => (model.enabled = true));
             model.enabled = false;
           }
@@ -659,6 +800,12 @@ export function createCocosHistory() {
     const next = historyOverrides(edits, ids);
     if (!next) return false;
     try {
+      // A WebGL back buffer may have been discarded after show(). Read the
+      // unmodified pose synchronously, just once when the first edit starts.
+      if (next.size && picture && delta === undefined) {
+        drawPausedScene(window.cc.director);
+        delta = createCocosDelta(picture);
+      }
       renderEdits(next);
       overrides = next;
       return true;
@@ -680,6 +827,7 @@ export function createCocosHistory() {
       shown.hits,
       !!overrides?.size,
       partial?.skipped,
+      replicas,
     ));
   }
 
@@ -696,6 +844,10 @@ export function createCocosHistory() {
     show,
     edit,
     leave,
+    get replicaCount() {
+      return replicas?.size || 0;
+    },
+    changes: () => (overrides?.size ? delta?.() : null),
     get partialCount() {
       return partial?.skipped.size || 0;
     },

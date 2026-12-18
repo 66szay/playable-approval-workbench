@@ -30,6 +30,7 @@ def cases(args, out):
     yield 'update', 'verify-update.py', WORKBENCH, LITE
     yield 'channel-packing', 'verify_channel_packing.py', '--out', out / 'channel-packing'
     yield 'channel-builds', 'verify_channel_builds.py'
+    yield 'channel-desktop', 'verify_channel_desktop.py'
     yield 'export-folders', 'verify_export_folders.py'
     yield 'knowledge', 'verify_library.py'
     if args.knowledge:

@@ -106,3 +106,26 @@ test('a local interruption after the POST retains the id and resume only polls t
   assert.equal(submits, 1);
   assert.equal(job.state, 'failed');
 });
+test('download rate limits pause the batch without discarding saved files', async () => {
+  const job = newTask(input, preset, 'sig');
+  job.id = 'remote-id';
+  job.files = [{ name: 'a.html', path: 'sample/a.html' }, { name: 'b.html' }, { name: 'c.html' }];
+  const requests = [];
+  const result = await executeTask({
+    job,
+    client: {
+      async download(id, file) {
+        requests.push([id, file.name]);
+        throw Object.assign(Error('HTTP 429'), { status: 429 });
+      },
+    },
+    dir: { name: 'folder' },
+    signal: new AbortController().signal,
+    update() {},
+    checkpoint: async () => {},
+  });
+  assert.equal(result?.status, 429);
+  assert.equal(job.state, 'partial');
+  assert.equal(job.files[0].path, 'sample/a.html');
+  assert.deepEqual(requests, [['remote-id', 'b.html']]);
+});

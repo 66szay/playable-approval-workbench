@@ -123,6 +123,8 @@ def exercise(pw, workbench, out):
             name = path.split("/")[-1]
             if path == "/job-1/files/second.zip" and counters[path] == 1:
                 return route.fulfill(body=b"broken", headers=headers)
+            if path == "/job-5/files/second.zip" and counters[path] <= 3:
+                return route.fulfill(status=429, headers=headers)
             return route.fulfill(body=targets[name], headers=headers)
         if path.endswith("/archive"):
             return route.fulfill(body=archive(targets), headers=headers)
@@ -207,6 +209,14 @@ def exercise(pw, workbench, out):
             assert KEY not in q(".ch-job").inner_text()
             expect(q("#ch-stop")).to_be_hidden()
             assert len(forms) == 1
+            # An extra ZIP is not evidence that the missing directory file was saved.
+            with p.expect_download() as extra:
+                q(".ch-job").get_by_role("button", name="下载 ZIP").click()
+            extra_hash = sha256(extra.value.path().read_bytes()).hexdigest()
+            expect(q("#ch-stop")).to_be_hidden()
+            expect(q(".ch-job")).to_have_attribute("data-state", "partial")
+            expect(q(".ch-job").get_by_role("button", name="补下载")).to_be_enabled()
+            assert counters["/job-1/archive"] == 1 and len(forms) == 1
             # Resume from an actual new page load, without credentials or any game stored in history.
             p.reload()
             q('[data-pj="empty"]').click()
@@ -235,6 +245,7 @@ def exercise(pw, workbench, out):
             record = json.loads(log.value.path().read_bytes())
             assert KEY not in str(record) and "forwardPassword" not in str(record)
             assert record["sourceHash"] == sha256(exported).hexdigest()
+            assert record["archive"]["sha256"] == extra_hash
             if out:
                 p.screenshot(path=out / (workbench.stem + "-saved.png"))
             q("#ch-close").click()
@@ -280,14 +291,30 @@ def exercise(pw, workbench, out):
             hold = True
             q("#ch-submit").click()
             expect(q(".ch-job").first).to_contain_text("第 2 位")
+            can_leave = "() => window.dispatchEvent(new Event('beforeunload', {cancelable: true}))"
+            assert not p.evaluate(can_leave), "leaving the page would interrupt the active channel queue"
             q("#ch-stop").click()
             expect(q(".ch-job").first).to_have_attribute("data-state", "paused")
+            expect(q("#ch-stop")).to_be_hidden()
+            assert p.evaluate(can_leave)
             hold = False
             q(".ch-job").first.get_by_role("button", name="继续查询").click()
             expect(q(".ch-job").first).to_have_attribute("data-state", "saved", timeout=15000)
             assert len(forms) == 4 and counters["/job-4"] == 2
+            # Throttling a download must stop the next submission, even after client retries.
+            q("#ch-mode").select_option("batch")
+            expect(q("#ch-preset")).to_have_value("global")
+            q("#ch-name").fill("限流-{序号}")
+            q("#ch-submit").click()
+            expect(q("#ch-message")).to_contain_text("其余 1 项未提交", timeout=25000)
+            expect(q(".ch-job").first).to_have_attribute("data-state", "partial")
+            assert len(forms) == 5 and counters["/job-5/files/second.zip"] == 3
+            q(".ch-job").first.get_by_role("button", name="补下载").click()
+            expect(q(".ch-job").first).to_have_attribute("data-state", "saved", timeout=15000)
+            assert len(forms) == 5 and counters["/job-5/files/first.html"] == 1
+            assert counters["/job-5/files/second.zip"] == 4
             assert not errors, errors
-            print(workbench.name, "adjusted HTML, preset change, folder, reload, resume, batch, stop passed")
+            print(workbench.name, "preset, adjusted HTML, folder, ZIP, reload, resume, batch, stop, rate limit passed")
         finally:
             ctx.close()
 

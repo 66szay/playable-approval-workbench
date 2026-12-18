@@ -1,5 +1,6 @@
 import '../packages/worker.js';
 import { mountCollaboration } from '../collaboration/panel.js';
+import { desktop } from '../collaboration/client.js';
 import { mountExports, exportFile } from '../storage/exports.js';
 import { mountLibrary } from '../knowledge/panel.js';
 import { $, title } from '../ui/dom.js';
@@ -70,6 +71,13 @@ export function createWorkspace({
   window.reviewParamProfiles = parameters.profiles;
   window.exportPlayableSource = exportSource;
   window.reviewPackages = packages;
+  // The native shell asks through confirmLeave before closing or switching editions.
+  if (!desktop)
+    window.addEventListener('beforeunload', (event) => {
+      if (!packages.channelBusy) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
 
   function restart(s) {
     return reload(renderedGame(s), s.name, reloadState(s));
@@ -291,8 +299,14 @@ export function createWorkspace({
     selection,
     capture,
     setPane,
-    confirmLeave: async (action) =>
-      (await (projects?.prepareExit(action) ?? true)) && api.confirmLeave(action),
+    async confirmLeave(action) {
+      if (
+        packages.channelBusy &&
+        !confirm(action + '会中断渠道任务的本地等待和下载，剩余包体将不再提交。已提交的任务可能继续运行。是否继续？')
+      )
+        return false;
+      return (await (projects?.prepareExit(action) ?? true)) && api.confirmLeave(action);
+    },
     toast,
     library,
     jumpTo,

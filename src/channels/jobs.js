@@ -112,7 +112,8 @@ export async function executeTask({ job, client, initial, dir, signal, update, c
         Object.assign(file, { size: blob.size, sha256, path: dir.name + '/' + path });
         delete file.error;
       } catch (e) {
-        if (signal.aborted || e.code === 'AUTH') throw e;
+        // The client has exhausted its retries. Notify the queue before it submits another source.
+        if (signal.aborted || e.code === 'AUTH' || e.status === 429) throw e;
         file.error = e.message;
       }
       await checkpoint(job);

@@ -401,4 +401,5 @@ export function mountChannels({ source, capture }) {
     $('key').value = '';
     $('key').focus();
   };
+  return tasks;
 }

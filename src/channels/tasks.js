@@ -139,8 +139,8 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
     await run(async (ctx) => {
       const dir = archive ? null : await destination();
       message('正在处理原任务 ' + job.id + '，不会再次上传。');
-      // Asking for another ZIP must not turn previously saved files into failed downloads.
-      if (archive && finished(job)) {
+      // A separate ZIP cannot complete or invalidate a directory checkpoint.
+      if (!dir && (finished(job) || job.files.some((file) => file.path || file.error))) {
         const copy = structuredClone(job);
         const error = await executeTask({ ...ctx, dir, job: copy, checkpoint: async () => {} });
         if (error) throw error;

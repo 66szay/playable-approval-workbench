@@ -244,7 +244,7 @@ export function createPackages({
     return prepared;
   }
 
-  mountChannels({
+  const channels = mountChannels({
     source: () => ({
       revision,
       active,
@@ -313,6 +313,9 @@ export function createPackages({
     },
     get busy() {
       return busy;
+    },
+    get channelBusy() {
+      return channels.busy;
     },
     get multiple() {
       return entries.length > 1;

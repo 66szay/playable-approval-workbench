@@ -1,6 +1,6 @@
 import { $, element } from '../ui/dom.js';
 import { clone } from '../host/values.js';
-import { vectors, editable } from '../editor/vectors.js';
+import { vectors, editable, transformSpace } from '../editor/vectors.js';
 import { sanitizeFrameNode } from '../runtime/full/frame-index.js';
 import { recordedNote, timecode } from '../timeline/history.js';
 
@@ -9,6 +9,7 @@ export function stateTarget(node) {
   return {
     ...clone(details),
     transform: editable(node) ? vectors(node) : null,
+    ...(editable(node) && transformSpace(node) !== 'local' ? { transformSpace: transformSpace(node) } : {}),
     ...(!editable(node) ? clone({ position, rotation, scale }) : {}),
   };
 }

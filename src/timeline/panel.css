@@ -715,7 +715,22 @@ body[data-replay] #timeline-image { cursor: pointer; }
 }
 #history-inspection { font-size: var(--ui-caption); overflow-wrap: anywhere; }
 #history-status { color: var(--muted); line-height: 1.65; margin: 0 0 10px; }
+#history-compatibility { margin: 0 0 10px; padding-left: 8px; border-left: 2px solid var(--accent); color: var(--muted); line-height: 1.5; }
 #history-name { font-size: 15px; }
+#history-edit-bar {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+#history-edit-bar .history-actions { align-items: center; }
+#history-edit-label { color: var(--accent); margin-right: auto; }
+#history-edit-bar button { padding-inline: 8px; }
+#history-compare[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#history-edit-hint { color: var(--muted); line-height: 1.55; margin: 5px 0 0; }
+#history-edit-vector { margin-top: 5px; font: 11px/1.5 var(--mono); font-variant-numeric: tabular-nums; white-space: pre-wrap; }
+#history-original-label { margin-top: 12px; font-weight: 600; }
 #history-fields {
   display: grid;
   grid-template-columns: minmax(58px, max-content) minmax(0, 1fr);

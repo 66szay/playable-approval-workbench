@@ -4,6 +4,7 @@ import { sanitizeFrameNode } from '../runtime/full/frame-index.js';
 import { timecode } from './history.js';
 import { createHistoryTree } from './object-tree.js';
 import { createHistoryTransforms } from './transform.js';
+import { transformSpace } from '../editor/vectors.js';
 
 export function pointInFrame(rect, viewport, clientX, clientY) {
   const x = ((clientX - rect.left) / rect.width) * viewport.width;
@@ -29,7 +30,7 @@ function decode(block) {
     const data = JSON.parse(block.text);
     if (Array.isArray(data.nodes)) {
       const nodes = data.nodes
-        .slice(0, 64)
+        .slice(0, 192)
         .map((n) => sanitizeFrameNode(n))
         .filter(Boolean);
       if (nodes.length) {
@@ -58,6 +59,7 @@ function renderNode(node) {
     fields.append(element('dt', '', label), element('dd', '', String(value)));
   }
   field('对象 ID', node.id);
+  const space = transformSpace(node);
   if (node.scripts?.length) field('脚本', node.scripts.join(' · '));
   if (node.bounds) {
     const { x, y, w, h } = node.bounds;
@@ -65,12 +67,12 @@ function renderNode(node) {
     field('宽 × 高', rounded(w) + ' × ' + rounded(h) + ' px');
   }
   for (const [key, label] of Object.entries({
-    position: '局部位置',
+    position: space === 'canvas-css' ? '画布偏移 px' : space === 'render' ? '渲染位置' : '局部位置',
     rotation: '旋转 °',
     scale: '缩放',
     worldPosition: '世界位置',
   }))
-    if (node[key]) field(label, tuple(node[key]));
+    if (node[key] && !(space === 'render' && key === 'worldPosition')) field(label, tuple(node[key]));
   if (node.instance)
     field('实例', node.instance.batch + ' 组 · ' + node.instance.index + '/' + node.instance.total);
   if (node.lens) field(node.lens.key, rounded(node.lens.value));
@@ -105,8 +107,21 @@ export function createFrameInspector({
     screen,
     recordEdit,
     toast,
-    visibility: () => tree.model.visibility,
-    renderTree: hierarchy.renderTree,
+    model: () => tree.model,
+    renderTree: hierarchy.refreshHistoryEyes,
+    view,
+    sync,
+    repaint() {
+      preview.clear();
+      hits = [];
+      $('history-next').hidden = true;
+      drawBoxes();
+      if (waitingPick && !screen.hasAttribute('data-edit-pending')) {
+        const event = waitingPick;
+        waitingPick = null;
+        pick(event);
+      }
+    },
   });
   let frame,
     waitingPick,
@@ -130,7 +145,7 @@ export function createFrameInspector({
     selected(items) {
       if (nodes.length) beforeMove();
       abortPending();
-      nodes = items;
+      nodes = items.map(edits.selected);
       point = null;
       hits = [];
       tree.publish(nodes, true);
@@ -163,7 +178,7 @@ export function createFrameInspector({
     lastMessage = message;
     panel.hidden = !frame;
     const node = nodes.at(-1);
-    edits.display(frame, nodes);
+    edits.display(ready ? frame : null, nodes);
     overlay.replaceChildren();
     screen.toggleAttribute('data-picking', !!(frame && ready && (frame.objectIndex || canQuery())));
     if (!frame) {
@@ -171,6 +186,11 @@ export function createFrameInspector({
       return;
     }
     $('history-stamp').textContent = timecode(frame.ms) + ' · #' + frame.serial + ' · 历史批注';
+    const notice = $('history-compatibility');
+    notice.hidden = !screen.dataset.partialCount;
+    if (!notice.hidden)
+      notice.textContent =
+        '本帧有 ' + screen.dataset.partialCount + ' 个对象缺少可重绘的资源，仅可批注。可随时切回录制原画。';
     status.textContent = message || hint();
     $('history-abort').hidden = !busy;
     $('history-save').hidden = !node || busy;
@@ -178,11 +198,19 @@ export function createFrameInspector({
     $('history-next').hidden = busy || hits.length < 2;
     $('history-query').hidden = busy || !point || !canQuery() || node?.history.source !== 'recorded-bounds';
     renderNode(node);
+    drawBoxes();
+  }
+  function drawBoxes() {
+    overlay.replaceChildren();
+    if (!frame) return;
     const { width, height } = frame.viewport;
-    for (const item of nodes) {
+    for (const selected of nodes) {
+      if (view.edited && screen.dataset.partialCount && !edits.supported(selected.id)) continue;
+      const item = edits.displayed(selected);
+      const primary = selected === nodes.at(-1);
       const b = item.bounds;
       if (!b || item.visible === false) continue;
-      const box = element('div', item === node ? 'history-box primary-box' : 'history-box selection-peer');
+      const box = element('div', primary ? 'history-box primary-box' : 'history-box selection-peer');
       box.dataset.nodeId = item.id;
       box.dataset.kind = item.kind;
       Object.assign(box.style, {
@@ -191,7 +219,7 @@ export function createFrameInspector({
         width: (100 * b.w) / width + '%',
         height: (100 * b.h) / height + '%',
       });
-      if (item === node) {
+      if (primary) {
         const label = element('span', '', item.name);
         label.style.top = (b.y * screen.clientHeight) / height >= 19 ? '-18px' : '0';
         box.append(label);
@@ -230,6 +258,9 @@ export function createFrameInspector({
     ready = enabled;
     if (!frame) multi = false;
     if (moved || !enabled) tree.reset(next);
+    // A 2D index populates the tree synchronously. Publish this frame's
+    // capabilities before the first eye button is painted.
+    edits.display(ready ? frame : null, nodes);
     deferredTree = !!(ready && moving && frame.stateOnly && tree.model?.nodeList.length);
     if (ready && !deferredTree) {
       index = decode(frame.objectIndex);
@@ -260,7 +291,7 @@ export function createFrameInspector({
     }
     const others = append ? nodes.filter((n) => n.id !== node.id) : [];
     const selected = {
-      ...node,
+      ...edits.selected(node),
       history: {
         source,
         point: { ...point },
@@ -293,6 +324,11 @@ export function createFrameInspector({
     sync();
   }
 
+  function hitSource(node) {
+    if (screen.dataset.projected || (screen.dataset.partialCount && node && !edits.supported(node.id)))
+      return 'recorded-projection';
+    return 'state-hit';
+  }
   async function query(append = false, toggle = false) {
     if (!canQuery() || !ready || busy || !point) return;
     if (frame.stateOnly) {
@@ -312,7 +348,7 @@ export function createFrameInspector({
                 .map((n) => sanitizeFrameNode(n))
                 .filter(Boolean)
             : [];
-        choose(node, screen.dataset.projected ? 'recorded-projection' : 'state-hit', append, toggle);
+        choose(node, hitSource(node), append, toggle);
       } catch (e) {
         if (signal.aborted) return;
         busy = false;
@@ -363,7 +399,8 @@ export function createFrameInspector({
     sync();
   }
   function targetAt(event) {
-    if (!ready || busy || !frame || !$('brush-layer').hidden) return;
+    if (!ready || busy || !frame || !$('brush-layer').hidden || screen.hasAttribute('data-edit-pending'))
+      return;
     const location = pointInFrame(
       image.getBoundingClientRect(),
       frame.viewport,
@@ -372,7 +409,7 @@ export function createFrameInspector({
     );
     if (!location) return;
     index ||= decode(frame.objectIndex);
-    const layers = hitsAt(index, location);
+    const layers = hitsAt(index && { nodes: index.nodes.map(edits.displayed) }, location);
     const candidate = layers[0];
     const replay =
       canQuery() &&
@@ -405,7 +442,12 @@ export function createFrameInspector({
   function pick(event) {
     // A pointer press can freeze playback between a seek and its draw
     // acknowledgement. Resolve once, and only against the same frame.
-    if (frame && !ready && view.method !== 'unavailable' && $('brush-layer').hidden) {
+    if (
+      frame &&
+      (!ready || screen.hasAttribute('data-edit-pending')) &&
+      view.method !== 'unavailable' &&
+      $('brush-layer').hidden
+    ) {
       const { clientX, clientY, ctrlKey, metaKey, shiftKey } = event;
       waitingPick = { clientX, clientY, ctrlKey, metaKey, shiftKey };
       return;
@@ -421,14 +463,23 @@ export function createFrameInspector({
     hits = target.layers;
     layer = 0;
     if (target.replay) return query(append, toggle);
-    if (hits[0] || index) choose(hits[0], 'recorded-bounds', append, toggle);
+    if (hits[0] || index)
+      choose(
+        index.nodes.find((n) => n.id === hits[0]?.id),
+        'recorded-bounds',
+        append,
+        toggle,
+      );
     else render();
   }
   $('history-next').onclick = () => {
     if (busy || !hits.length) return;
     beforeMove();
     layer = (layer + 1) % hits.length;
-    choose(hits[layer], screen.dataset.projected ? 'recorded-projection' : 'recorded-bounds');
+    choose(
+      index?.nodes.find((n) => n.id === hits[layer].id) || hits[layer],
+      index ? 'recorded-bounds' : hitSource(hits[layer]),
+    );
   };
   $('history-query').onclick = () => {
     beforeMove();

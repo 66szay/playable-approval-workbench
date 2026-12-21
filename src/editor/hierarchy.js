@@ -85,15 +85,30 @@ export function createHierarchy({
     }
     if (ids.size) post('visibilityState', { ids: [...ids] });
   }
+  function parentHidden(node, edits) {
+    if (!historical?.visibility?.size || edits?.comparing) return !!node.hiddenByParent;
+    const seen = new Set();
+    let parent = historical.nodeIndex.get(node.parentId);
+    while (parent && !seen.has(parent.id)) {
+      seen.add(parent.id);
+      if (!(historical.visibility.get(parent.id) ?? parent.localVisible !== false)) return true;
+      parent = historical.nodeIndex.get(parent.parentId);
+    }
+    return false;
+  }
   function paintEye(button, node) {
-    const suggestion = historical?.visibility?.get(node.id);
+    const edits = historical && state.tools.timeline?.inspection?.edits;
+    const suggestion = !edits?.comparing ? historical?.visibility?.get(node.id) : undefined;
+    const preview = edits?.supported(node.id);
     const local = suggestion ?? node.localVisible !== false,
-      inherited = node.hiddenByParent === true,
+      inherited = parentHidden(node, edits),
       supported =
-        (historical || player.capabilities.visibility === true) &&
-        node.kind !== 'canvas-draw' &&
-        (node.kind !== 'webgl-draw' || (historical && node.components?.includes('Three.js')));
-    const state =
+        !edits?.comparing &&
+        (preview ||
+          ((historical || player.capabilities.visibility === true) &&
+            node.kind !== 'canvas-draw' &&
+            (node.kind !== 'webgl-draw' || (historical && node.components?.includes('Three.js')))));
+    const label =
       suggestion != null
         ? local
           ? '建议显示'
@@ -105,12 +120,20 @@ export function createHierarchy({
             : '隐藏';
     button.disabled = !supported;
     button.setAttribute('aria-pressed', String(local));
-    button.setAttribute('aria-label', (local ? '隐藏 ' : '显示 ') + node.name + '，当前' + state);
+    button.setAttribute('aria-label', (local ? '隐藏 ' : '显示 ') + node.name + '，当前' + label);
     button.title = supported
-      ? (historical ? '记录历史显隐批注 · ' : '') + (local ? '隐藏' : '显示') + '此对象 · ' + state
-      : '此对象未提供显隐接口';
+      ? (preview ? '单帧预览并批注 · ' : historical ? '记录历史显隐批注 · ' : '') +
+        (local ? '隐藏' : '显示') +
+        '此对象 · ' +
+        label
+      : edits?.comparing
+        ? '切回修改后可编辑'
+        : '此对象未提供显隐接口';
     button.dataset.visibility = inherited && local ? 'inherited' : local ? 'shown' : 'hidden';
-    button.parentElement?.classList.toggle('tree-object-hidden', node.visible === false);
+    button.parentElement?.classList.toggle(
+      'tree-object-hidden',
+      inherited || !local || (node.visible === false && !node.hiddenByParent && suggestion == null),
+    );
     button.querySelector('.visibility-origin').textContent =
       suggestion != null ? '批注' : inherited ? '父隐' : '';
   }
@@ -317,6 +340,13 @@ export function createHierarchy({
 
   return {
     displayHistory,
+    refreshHistoryEyes() {
+      if (!historical) return;
+      for (const [id, button] of eyeButtons) {
+        const node = historical.nodeIndex.get(id);
+        if (node) paintEye(button, node);
+      }
+    },
     indexTree,
     expandAncestors,
     renderTree,

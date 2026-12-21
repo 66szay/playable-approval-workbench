@@ -1,5 +1,5 @@
 import { $, element } from '../ui/dom.js';
-import { fields, axes } from '../editor/vectors.js';
+import { fields, axes, transformSpace } from '../editor/vectors.js';
 import { createReviewParamField } from '../parameters/fields.js';
 import { recordedNote, timecode } from '../timeline/history.js';
 import {
@@ -25,6 +25,16 @@ function transformControl(node, index, edits, proposal) {
   details.open = true;
   details.append(element('summary', '', node.path || node.name));
   const keys = localVectors(node);
+  if (keys.length && transformSpace(node) !== 'local')
+    details.append(
+      element(
+        'p',
+        '',
+        transformSpace(node) === 'canvas-css'
+          ? '相对录制绘制项中心调整，位置为画布 CSS 像素偏移。'
+          : '位置使用渲染空间坐标。旋转和缩放相对于录制姿态，仅供画面参考。',
+      ),
+    );
   if (!keys.length) details.append(element('p', '', '当时未记录局部变换，可在下方填写调整说明。'));
   const patch = {};
   edits.set(index, patch);

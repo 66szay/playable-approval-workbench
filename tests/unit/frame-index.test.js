@@ -252,6 +252,56 @@ test('capture bounds foreground candidate count and payload and isolates broken 
   assert.equal(captureFrameIndex(scene, viewport), null);
 });
 
+test('optional DOM projections preserve the same hit rows and never overflow the index', () => {
+  const gizmo = {
+    origin: [77.5, 120],
+    moveAxes: [
+      [0, 2],
+      [-1.5, 0],
+      [0, 0],
+    ],
+    scaleAxes: [
+      [0, 2],
+      [-1.5, 0],
+      [0, 0],
+    ],
+    rotationRings: [
+      null,
+      null,
+      [
+        [0, 2],
+        [-1.5, 0],
+      ],
+    ],
+    element: 'do not retain',
+  };
+  function capture(project) {
+    const active = {
+      frameNodes(visit) {
+        for (let i = 0; i < 80; i++) {
+          const row = { id: i, kind: 'dom', path: 'group/'.repeat(16) + i, bounds };
+          visit(row, row, { project });
+        }
+      },
+    };
+    return captureFrameIndex({ kind: 'dom', active }, viewport);
+  }
+  const plain = capture();
+  const withHandles = capture(() => gizmo);
+  assert.deepEqual(
+    withHandles.nodes.map((n) => n.id),
+    plain.nodes.map((n) => n.id),
+  );
+  const saved = sanitizeFrameNode(withHandles.nodes.at(-1));
+  assert.deepEqual(saved.gizmo.moveAxes, gizmo.moveAxes);
+  assert.deepEqual(saved.gizmo.origin, gizmo.origin);
+  assert.equal(saved.gizmo.element, undefined);
+  assert.ok(JSON.stringify(withHandles).length * 2 <= 32768);
+  gizmo.moveAxes[0][0] = Infinity;
+  assert.equal(saved.gizmo.moveAxes[0][0], 0);
+  assert.equal(sanitizeFrameNode({ id: 'x', kind: 'dom', gizmo }).gizmo.moveAxes, undefined);
+});
+
 test('partial custom inspections inherit metadata and oversized lists skip inspection', () => {
   let calls = 0;
   const entries = [{ id: 'score', name: 'Points', localVisible: true, components: ['HUD'] }];
@@ -301,6 +351,9 @@ test('Canvas capture uses CSS bounds and draw order, independent of paused live 
     ['draw:1', 'draw:2'],
   );
   assert.deepEqual(captured.nodes[1].bounds, { x: 35, y: 50, w: 10, h: 15 });
+  assert.deepEqual(captured.nodes[1].position, [0, 0, 0]);
+  assert.deepEqual(captured.nodes[1].rotation, [0, 0, 0]);
+  assert.deepEqual(captured.nodes[1].scale, [1, 1, 1]);
   assert.deepEqual(
     captured.nodes.map((n) => n.parentId),
     ['board', 'board'],

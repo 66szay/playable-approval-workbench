@@ -1,5 +1,6 @@
 import { observeInstances } from './instance-capture.js';
 import { createInstanceRenderer } from './instance-renderer.js';
+import { renderPose, renderDetails } from './render-transform.js';
 import { historyDetails } from '../full/history-query.js';
 
 // The editor layer is a sibling of the game's body. The original composite and
@@ -60,6 +61,7 @@ function createSurface(internal, offscreen = false) {
 function createDriver(source, surface, historical = false) {
   const { canvas } = source;
   let frame, renderer, view, error, ids, layer, previous;
+  let changes = new Map();
   const programs = historical ? new Map() : undefined;
   const rows = new Map();
   function prepare(state, size) {
@@ -95,7 +97,46 @@ function createDriver(source, surface, historical = false) {
       previous = null;
     }
     rows.clear();
+    changes = new Map();
     error = ids = view = renderer = frame = null;
+  }
+
+  function edit(edits) {
+    if (!historical || !view || !renderer || !Array.isArray(edits)) return false;
+    const next = new Map();
+    try {
+      for (const patch of edits) {
+        if (typeof patch?.id !== 'string' || !/^instance:[1-9]\d*$/.test(patch.id)) return false;
+        const key = Number(patch.id.slice(9));
+        if (key > renderer.count || next.has(key)) return false;
+        const transform = ['position', 'rotation', 'scale'].some((k) => patch[k] !== undefined);
+        const model = transform && renderer.model(key);
+        if (transform && !model) return false;
+        const pose = renderPose(model ? model.center : [0, 0, 0], patch);
+        next.set(key, {
+          localVisible: pose.localVisible,
+          pose: model ? pose : undefined,
+          matrix: model ? model.matrix(model.center, pose) : undefined,
+        });
+      }
+    } catch {
+      return false;
+    }
+    try {
+      renderer.edit(next);
+      draw(view);
+      if (layer.gl.isContextLost() || layer.gl.getError() !== layer.gl.NO_ERROR) throw Error('重绘失败');
+      changes = next;
+      return true;
+    } catch {
+      try {
+        renderer.edit(changes);
+        draw(view);
+      } catch {
+        clear();
+      }
+      return false;
+    }
   }
 
   // A depth-tested ID pass uses the same vertex shader and camera as the colour
@@ -145,15 +186,16 @@ function createDriver(source, surface, historical = false) {
       for (const [j, b] of frame.batches.entries()) {
         for (let n = 0; n < b.instances && nodes.length < limit; n++) {
           const name = '3D 实例 ' + (j + 1) + '.' + (n + 1);
+          const localVisible = changes.get(++key)?.localVisible !== false;
           const node = {
-            id: 'instance:' + ++key,
+            id: 'instance:' + key,
             name,
             path: parent.path + '/' + name,
             parentId: parent.id,
             kind: 'webgl-draw',
             components: ['WebGL 2', b.indices ? 'drawElementsInstanced' : 'drawArraysInstanced'],
-            visible: parent.visible,
-            localVisible: true,
+            visible: parent.visible && localVisible,
+            localVisible,
             hiddenByParent: !parent.visible,
           };
           nodes.push(node);
@@ -176,16 +218,43 @@ function createDriver(source, surface, historical = false) {
           sy = innerHeight / renderer.height;
         bounds = { x: l * sx, y: (renderer.height - 1 - t) * sy, w: (r - l + 1) * sx, h: (t - b + 1) * sy };
       }
-      return { ...row.node, bounds, instance: row.instance };
+      const result = { ...row.node, bounds, instance: row.instance };
+      if (historical) {
+        const key = Number(id.slice(9));
+        const model = renderer.model(key);
+        if (model) {
+          const pose = changes.get(key)?.pose || renderPose(model.center, row.node);
+          const rect = { left: 0, top: 0, width: innerWidth, height: innerHeight };
+          Object.assign(result, renderDetails(pose, model.projection, rect));
+          result.components = [...result.components, '渲染空间相对变换'];
+        }
+      }
+      return result;
     },
     historyReader() {
       const root = { id: 'instance:root', name: '3D 实例', kind: 'scene', path: '3D 实例', visible: true };
-      const nodes = [root];
-      objects.append(root, nodes, 10001);
-      Object.freeze(nodes);
+      let version, nodes, details;
+      function refresh() {
+        if (changes === version) return;
+        version = changes;
+        nodes = [root];
+        objects.append(root, nodes, 10001);
+        Object.freeze(nodes);
+        details = historyDetails((id) => (id === root.id ? root : objects.inspect(id)), pick);
+      }
       return {
-        nodes: () => nodes,
-        ...historyDetails((id) => (id === root.id ? root : objects.inspect(id)), pick),
+        nodes() {
+          refresh();
+          return nodes;
+        },
+        inspect(id) {
+          refresh();
+          return details.inspect(id);
+        },
+        pick(x, y) {
+          refresh();
+          return details.pick(x, y);
+        },
       };
     },
   };
@@ -193,6 +262,11 @@ function createDriver(source, surface, historical = false) {
     objects,
     draw,
     pick,
+    edit,
+    editableIds: () =>
+      historical && view && renderer
+        ? Array.from({ length: renderer.count }, (_, i) => 'instance:' + (i + 1))
+        : [],
     preview(state, width, height, paused) {
       if (
         !historical ||
@@ -276,6 +350,8 @@ export function observeInstanceCamera(three, internal) {
         capture: source.capture,
         show: recorded.show,
         preview: small.preview,
+        edit: recorded.edit,
+        editableIds: recorded.editableIds,
         leave() {
           recorded.objects.clear();
           small.objects.clear();

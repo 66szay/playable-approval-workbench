@@ -1,4 +1,4 @@
-import { vectors, sameVectors, gesturePayload, groupChanges } from './vectors.js';
+import { vectors, sameVectors, gesturePayload, groupChanges, topLevelSelected } from './vectors.js';
 
 export function createGestures({
   state,
@@ -23,27 +23,13 @@ export function createGestures({
       return { target: objectRef(node), before: vectors(node) };
     });
   }
-  function topLevelSelected() {
-    return new Set(
-      [...scene.selectedIds].filter((id) => {
-        const seen = new Set([id]);
-        let parent = scene.nodeIndex.get(id)?.parentId;
-        while (parent != null && !seen.has(parent)) {
-          if (scene.selectedIds.has(parent)) return false;
-          seen.add(parent);
-          parent = scene.nodeIndex.get(parent)?.parentId;
-        }
-        return true;
-      }),
-    );
-  }
   function beginGesture(node, tool, axis) {
     if (editing.busy || !player.paused || !canTransformSelection() || scene.selectedId !== node.id)
       return false;
     editing.gesture = { id: node.id, epoch: player.epoch, before: vectors(node), tool, axis, input: 'gizmo' };
     if (scene.selectedIds.size > 1) {
       editing.gesture.members = gestureMembers();
-      editing.gesture.roots = topLevelSelected();
+      editing.gesture.roots = topLevelSelected(scene);
     }
     editing.busy = true;
     syncControls();

@@ -7,6 +7,7 @@ import { sanitizeFrameNode } from './full/frame-index.js';
 import { queryHistory } from './full/history-query.js';
 import { captureProjection, previewProjection } from './adapters/preview-3d.js';
 import { retirementBatch, sampleInterval } from './state-budget.js';
+import { applyFrameEdits } from './full/frame-edits.js';
 
 const MB = 1024 * 1024;
 
@@ -183,13 +184,25 @@ export function createStateRecorder({
       // timeline visit. Retain its pose across seeks within this driver.
       active = { driver: item.driver, method: item.method, resumeCamera: scene?.suspendCamera() };
     }
-    if (active.id === id) return item.method;
+    if (active.id === id) {
+      if (active.edited) {
+        if (!item.driver.edit([])) throw Error('无法恢复原始回放画面');
+        active.edited = false;
+        scene?.resetHistoryPicker();
+      }
+      return item.method;
+    }
     active.id = id;
+    active.edited = false;
     active.recorded = null;
     active.imageOnly = false;
     try {
       scene?.resetHistoryPicker();
-      if (item.state && (!resized || item.driver === flat) && item.driver.show(item.state))
+      if (
+        item.state &&
+        (!resized || item.driver === flat) &&
+        item.driver.show(item.state, item.driver === cocos ? shot : undefined)
+      )
         return item.method;
     } catch {
       // A replaced sprite, destroyed object or different scene is expected.
@@ -260,10 +273,19 @@ export function createStateRecorder({
         return;
       }
       const method = show(id, picture);
+      const editable = !!(method && inspectFrame && !active.imageOnly && active.driver.edit);
+      const editableIds = editable ? active.driver.editableIds?.() : undefined;
+      const partialCount = editable ? active.driver.partialCount || 0 : 0;
+      if (active) active.projectOriginal = !!(picture && partialCount && active.driver === cocos);
+      if (active) active.editable = editable && (editableIds ? new Set(editableIds) : true);
       send('stateView', {
         requestId,
         serial: id,
         method,
+        editable,
+        editableIds,
+        partialCount,
+        replicaCount: editable ? active.driver.replicaCount || 0 : 0,
         picture: active?.imageOnly || method === 'cocos' ? picture : undefined,
         projected: !!active?.recorded,
         unindexed: active?.imageOnly && !active.recorded,
@@ -274,6 +296,23 @@ export function createStateRecorder({
     if (!clock.paused || !active || !Number.isSafeInteger(id) || active.id !== id)
       throw Error('历史状态已经切换');
     if (active.imageOnly && !active.recorded) throw Error('该画面没有可查询的历史场景');
+    if (action === 'edit') {
+      if (!active.editable || active.imageOnly || !samples.has(id)) throw Error('当前帧仅支持批注');
+      const scene = getScene();
+      const result = applyFrameEdits(active, p.edits, scene);
+      let nodes = result.nodes;
+      if (result.applied && !nodes && p.ids?.length) {
+        const reader = active.driver === cocos ? cocos : scene.historyReader(active.method);
+        nodes = queryHistory(reader, { action: 'inspect', ids: p.ids });
+      }
+      const patch = result.applied && active.driver === cocos ? cocos.changes() : null;
+      send(
+        'stateView',
+        { requestId, serial: id, applied: result.applied, nodes, patch },
+        patch ? [patch] : [],
+      );
+      return;
+    }
     if (action === 'tree' || action === 'inspect') {
       const reader =
         active.driver === flat
@@ -288,8 +327,9 @@ export function createStateRecorder({
     if (action === 'pick') {
       const { x, y } = p;
       if (![x, y].every(Number.isFinite)) throw Error('无效坐标');
-      if (active.recorded) {
-        const hits = active.recorded.pickAll(x, y).map((n) => sanitizeFrameNode(n));
+      if (active.recorded || (active.projectOriginal && !active.edited)) {
+        const candidates = active.recorded ? active.recorded.pickAll(x, y) : cocos.pickOriginal(x, y);
+        const hits = candidates.map((n) => sanitizeFrameNode(n)).filter(Boolean);
         send('stateView', { requestId, serial: id, node: hits[0], hits });
         return;
       }
@@ -332,7 +372,7 @@ export function createStateRecorder({
           picture,
         );
       } else if (!window.rv?.__reviewRewind) {
-        const state = flat.capture();
+        const state = flat.capture(info.objectData, scene?.kind === 'custom' || !!window.playableReviewScene);
         const picture = !state && !direct && !window.cc?.game && capturePicture(false);
         store(info, flat, state || (picture && { state: null, bytes: 96 }), '2d', picture);
       }

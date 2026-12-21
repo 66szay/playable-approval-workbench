@@ -1,4 +1,5 @@
 import { createLens, modelBounds, recoverProjection } from './instance-projection.js';
+import { renderDelta } from './render-transform.js';
 
 // Independent WebGL2 replica. All programs, buffers and framebuffer bindings
 // below belong to the editor. Game-side resources are never bound for drawing.
@@ -10,7 +11,26 @@ void main(){
   key = vec4(float(prwInstance & 255),float((prwInstance >> 8) & 255),0.,255.) / 255.;
 }`;
 
-function observerVertex(source) {
+// Editing is an optional variant of the independent historical shader. One
+// lookup per instance key keeps gl_InstanceID and all original attributes
+// intact, including custom packed matrices, animation and shared divisors.
+const applyEdit = `
+  ivec2 at = ivec2((prwInstance % 128) * 5, prwInstance / 128);
+  float mode = texelFetch(prwEdits, at, 0).x;
+  if(mode < 0.){
+    gl_Position = vec4(2.,0.,0.,1.);
+    return;
+  }
+  if(mode > 0.){
+    gl_Position = mat4(
+      texelFetch(prwEdits, at + ivec2(1,0), 0),
+      texelFetch(prwEdits, at + ivec2(2,0), 0),
+      texelFetch(prwEdits, at + ivec2(3,0), 0),
+      texelFetch(prwEdits, at + ivec2(4,0), 0)
+    ) * gl_Position;
+  }`;
+
+function observerVertex(source, edited) {
   const pattern = /\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/;
   if (!pattern.test(source)) throw Error('无法识别顶点着色器的入口');
   return (
@@ -18,21 +38,23 @@ function observerVertex(source) {
     `
 uniform highp mat4 prwObserver;
 uniform highp int prwBase;
+${edited ? 'uniform highp sampler2D prwEdits;' : ''}
 flat out highp int prwInstance;
 out highp vec4 prwOriginal;
 void main(){
   prwSource();
   prwOriginal=gl_Position;
   prwInstance=prwBase+gl_InstanceID;
+  ${edited ? applyEdit : ''}
   gl_Position=prwObserver*gl_Position;
 }`
   );
 }
 
-function link(gl, resources, batch, picking) {
+function link(gl, resources, batch, picking, edited) {
   const program = resources('Program');
   for (const [kind, source] of [
-    [gl.VERTEX_SHADER, observerVertex(batch.vertex)],
+    [gl.VERTEX_SHADER, observerVertex(batch.vertex, edited)],
     [gl.FRAGMENT_SHADER, picking ? ids : batch.fragment],
   ]) {
     const shader = gl.createShader(kind);
@@ -52,6 +74,7 @@ function link(gl, resources, batch, picking) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error('当前着色器无法在独立视图里重建');
   return {
     program,
+    edits: edited && gl.getUniformLocation(program, 'prwEdits'),
     observer: gl.getUniformLocation(program, 'prwObserver'),
     base: gl.getUniformLocation(program, 'prwBase'),
     uniforms: batch.uniforms.map((u) => gl.getUniformLocation(program, u.name)),
@@ -88,6 +111,7 @@ function use(gl, shader, matrix, first, uniforms) {
   }
   gl.uniformMatrix4fv(shader.observer, false, matrix.toFloat32Array());
   if (shader.base) gl.uniform1i(shader.base, first);
+  if (shader.edits) gl.uniform1i(shader.edits, 0);
 }
 
 function prepareGeometry(gl, batch, resources, upload) {
@@ -180,10 +204,28 @@ export function historyProjection(frame, viewport) {
     .scale(w / 2, -h / 2);
 }
 
+// Five texels per key: mode (0 original, -1 hidden, 1 transformed) followed by
+// four columns of the clip-space delta. Keys are one-based across batches.
+export function editTexture(count, changes) {
+  const data = new Float32Array(128 * 20 * Math.ceil((count + 1) / 128));
+  for (const [key, { localVisible, matrix }] of changes) {
+    if (!Number.isSafeInteger(key) || key < 1 || key > count) throw Error('未知历史实例');
+    const at = key * 20;
+    if (!localVisible) data[at] = -1;
+    else if (matrix) {
+      if (matrix.length !== 16 || !matrix.every(Number.isFinite)) throw Error('无效的实例变换');
+      data[at] = 1;
+      data.set(matrix, at + 4);
+    }
+  }
+  return data;
+}
+
 export function createInstanceRenderer(gl, canvas, frame, resources, programs, size) {
   const buffers = new Map();
   let feedback, probe;
-  if (!frame.layout) {
+  function ensureProbe() {
+    if (feedback) return;
     feedback = resources('Buffer');
     probe = resources('Buffer');
     gl.bindBuffer(gl.ARRAY_BUFFER, probe);
@@ -213,21 +255,30 @@ export function createInstanceRenderer(gl, canvas, frame, resources, programs, s
         batch.attributes.map((a) => a.name + ':' + a.location).join(','),
         batch.uniforms.map((u) => u.name + ':' + u.type).join(','),
       ].join('\0');
-    let shaders = programs?.get(signature);
-    if (!shaders) {
-      shaders = { color: link(gl, resources, batch, false), pick: link(gl, resources, batch, true) };
-      programs?.set(signature, shaders);
+    function shaders(edited) {
+      const key = edited ? 'edited\0' + signature : signature;
+      let pair = programs?.get(key);
+      if (!pair) {
+        pair = {
+          color: link(gl, resources, batch, false, edited),
+          pick: link(gl, resources, batch, true, edited),
+        };
+        programs?.set(key, pair);
+      }
+      return pair;
     }
+    const normal = shaders(false);
     let projection;
     if (frame.layout) {
       projection = { screen: historyProjection(frame, batch.viewport) };
     } else {
-      use(gl, shaders.color, new DOMMatrix(), base, batch.uniforms);
+      ensureProbe();
+      use(gl, normal.color, new DOMMatrix(), base, batch.uniforms);
       const result = measure(gl, canvas, frame, batch, geometry, feedback, probe);
       models.push(...result.models);
       projection = result.projection;
     }
-    draws.push({ batch, base, geometry, ...shaders, projection });
+    draws.push({ batch, base, geometry, normal, shaders, projection });
     base += batch.instances;
   }
   // The historical pass checks GL errors after its draw. Do not force a
@@ -264,6 +315,62 @@ export function createInstanceRenderer(gl, canvas, frame, resources, programs, s
   height = size?.height || Math.max(1, Math.round(innerHeight * scale));
   if (gl.canvas.width !== width) gl.canvas.width = width;
   if (gl.canvas.height !== height) gl.canvas.height = height;
+  // Seeking and playing never probe the GPU. Calibrate a draw only when one
+  // of its instances is inspected, and reuse the result for the whole gesture.
+  function model(key) {
+    if (!frame.layout || size) return;
+    const draw = draws.find((d) => key >= d.base && key < d.base + d.batch.instances);
+    if (!draw) return;
+    if (!draw.measured) {
+      draw.measured = true;
+      try {
+        ensureProbe();
+        gl.bindVertexArray(draw.geometry.vao);
+        use(gl, draw.normal.color, new DOMMatrix(), draw.base, draw.batch.uniforms);
+        const result = measure(gl, canvas, frame, draw.batch, draw.geometry, feedback, probe);
+        const space = result.projection.screen;
+        const inverse = space.inverse();
+        if (gl.getError() !== gl.NO_ERROR || !inverse.toFloat32Array().every(Number.isFinite)) return;
+        draw.space = {
+          projection: draw.projection.screen.multiply(inverse),
+          models: result.models,
+          matrix: (center, pose) =>
+            inverse.multiply(renderDelta(center, pose)).multiply(space).toFloat32Array(),
+        };
+      } catch {
+        // An unknown projection can still be isolated, picked and hidden.
+        return;
+      }
+    }
+    const center = draw.space?.models[key - draw.base]?.center;
+    if (center?.every(Number.isFinite)) return { center, ...draw.space };
+  }
+  let texture,
+    edited = false;
+  function edit(changes) {
+    if (!frame.layout || size) throw Error('仅可调整历史实例');
+    if (changes.size) {
+      const pixels = editTexture(base - 1, changes);
+      for (const draw of draws) draw.edited ||= draw.shaders(true);
+      texture ||= resources('Texture');
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA32F,
+        640,
+        pixels.length / (640 * 4),
+        0,
+        gl.RGBA,
+        gl.FLOAT,
+        pixels,
+      );
+    }
+    edited = changes.size > 0;
+  }
   function render(view, picking = false) {
     const matrix = lens?.matrix(view || lens.initial);
     gl.bindFramebuffer(gl.FRAMEBUFFER, picking ? target() : null);
@@ -283,9 +390,10 @@ export function createInstanceRenderer(gl, canvas, frame, resources, programs, s
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(b.depthTest ? b.depthFunc : gl.LESS);
       gl.depthMask(true);
+      const shaders = edited ? draw.edited : draw.normal;
       use(
         gl,
-        picking ? draw.pick : draw.color,
+        picking ? shaders.pick : shaders.color,
         matrix ? matrix.multiply(projection.screen) : projection.screen,
         base,
         b.uniforms,
@@ -300,5 +408,5 @@ export function createInstanceRenderer(gl, canvas, frame, resources, programs, s
       return pixels;
     }
   }
-  return { render, models, initial: lens?.initial, width, height };
+  return { render, models, initial: lens?.initial, width, height, model, edit, count: base - 1 };
 }

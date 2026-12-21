@@ -1,4 +1,4 @@
-import { fields } from '../editor/vectors.js';
+import { fields, transformSpace } from '../editor/vectors.js';
 import { timecode } from '../timeline/history.js';
 
 // Both dialogs belong to the same workbench document. Replacing the collection
@@ -107,7 +107,7 @@ export function localVectors(node) {
 // Values come exclusively from the recorded sample. Never consult the live
 // parameter bridge or infer a local transform from screen/world coordinates.
 export function makeProposal(frame, nodes, edits, values, note) {
-  const targets = nodes.map(({ id, name, path, kind, history, instance, rotationOrder }) => ({
+  const targets = nodes.map(({ id, name, path, kind, history, instance, rotationOrder }, i) => ({
     id,
     name,
     path,
@@ -115,6 +115,7 @@ export function makeProposal(frame, nodes, edits, values, note) {
     history,
     instance,
     rotationOrder,
+    space: transformSpace(nodes[i]),
   }));
   const transforms = [],
     parameters = [];
@@ -140,6 +141,7 @@ export function makeProposal(frame, nodes, edits, values, note) {
       parameters.push({ path, label: field.label || path, type: field.type, before: field.value, after });
   }
   note = note.trim();
+  const spaces = new Set(transforms.map((item) => item.target.space));
   if (!transforms.length && !parameters.length && !note) throw Error('请修改局部变换、参数或填写调整说明。');
   return structuredClone({
     status: 'pending',
@@ -149,7 +151,7 @@ export function makeProposal(frame, nodes, edits, values, note) {
     generation: frame.generation,
     viewport: frame.viewport,
     targets,
-    space: 'local',
+    space: spaces.size > 1 ? 'mixed' : transforms[0]?.target.space || 'local',
     rotationUnit: 'degrees',
     transforms,
     parameters,
@@ -168,7 +170,14 @@ export function describeProposal(proposal) {
   for (const { target, before, after } of proposal.transforms) {
     for (const key of Object.keys(after))
       lines.push(
-        target.name + ' · 局部' + fields[key] + '  ' + before[key].join(', ') + ' → ' + after[key].join(', '),
+        target.name +
+          ' · ' +
+          (target.space === 'render' ? '渲染空间' : target.space === 'canvas-css' ? '画布相对' : '局部') +
+          fields[key] +
+          '  ' +
+          before[key].join(', ') +
+          ' → ' +
+          after[key].join(', '),
       );
   }
   for (const p of proposal.parameters)

@@ -48,6 +48,23 @@ python -B -X utf8 tests/browser/verify_projects.py --previous "$previous/distrib
 
 ## 状态回放和历史对象
 
+房车白天关使用以下命令验证首次维修后回拨的对象兼容性。将 `$rv` 指向本地 Cocos 版本的「房车旅行-白天.html」。完整浏览器套件指定 `--rv` 时也会执行。
+
+```powershell
+python -B -X utf8 tests/browser/verify_rv_partial_edits.py --game $rv --out evidence/rv-partial/verified
+```
+
+脚本通过实际鼠标操作拾取轮胎、交付、首次合成三次并使用工具。完成维修后查找含已销毁拖尾的历史点，按出现的特效路径选帧，节点数约 704，随采样时刻变化。检查拖尾和背包图标的历史批注、从画面选中车身、拖动中的像素变化、显隐、撤销和导出。最后核对录制原画、返回后的暂停时钟、关键场景节点和玩法字段，并继续行走。
+
+单帧编辑回归直接读取当前完整版，使用以下脚本。
+
+```powershell
+python -B -X utf8 tests/browser/verify_editable_replay.py --out evidence/editable-replay/verified
+python -B -X utf8 tests/browser/verify_instance_camera.py --out evidence/editable-replay/instances
+```
+
+第一条覆盖 DOM、Canvas 绘制项、Three.js 和带单模型矩阵的 WebGL 1 / 2。加 `--game $rv` 会测试房车旅行白天 Cocos 关卡。脚本用真实鼠标拖动手柄，分别在拖动中、提交后、取消、隐藏、切换原画、撤销和返回现场时截取视口。像素对比排除工作台选框和手柄，另检查原实例、游戏时间、玩法字段和继续运行。第二条使用正交和透视两组 WebGL 2 实例，检查遮挡后的拾取和带修改回溯。
+
 用对应原包单独复测 v1.9.1 的画面、对象与待审批建议。每项都接受 --html 指向另一份工作台。建议在同一台机器上串行执行并记录 HTML 摘要，计时只代表桌面浏览器的定位和绘制确认。
 
 ```powershell

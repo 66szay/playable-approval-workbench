@@ -9,10 +9,21 @@
       <span id="history-stamp" class="context-badge"></span>
     </div>
     <p id="history-status" role="status"></p>
+    <p id="history-compatibility" hidden></p>
+    <div id="history-edit-bar" hidden>
+      <div class="history-actions">
+        <strong id="history-edit-label">单帧编辑</strong>
+        <button type="button" id="history-compare" aria-pressed="false" title="在原始录制和本帧修改之间切换" disabled>查看原画</button>
+        <button type="button" id="history-undo" title="撤销上一次修改 · Ctrl / ⌘ + Z" disabled>撤销</button>
+      </div>
+      <p id="history-edit-hint"></p>
+      <div id="history-edit-vector" hidden></div>
+    </div>
     <div id="history-values" hidden>
       <h3 id="history-name"></h3>
       <p id="history-path" class="object-path"></p>
       <div id="history-components" class="components"></div>
+      <div id="history-original-label">录制属性</div>
       <dl id="history-fields"></dl>
     </div>
     <div class="history-actions">

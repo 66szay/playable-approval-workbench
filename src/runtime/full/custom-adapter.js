@@ -1,3 +1,5 @@
+import { createCustomDomHistory } from './custom-dom-history.js';
+
 // Adapt playableReviewScene without changing the game's own methods. Re-read
 // its node list for each inspection since a game may build a new scene at any time.
 const required = ['nodes', 'inspect', 'pick', 'transform'];
@@ -5,6 +7,7 @@ export const isCustomScene = (source) => required.every((key) => typeof source?.
 
 export function createCustomAdapter(source) {
   const customVisibilityEdits = new Map();
+  const collectDom = createCustomDomHistory();
   function customVisibilityReader(list) {
     const nodes = new Map(list.map((n) => [n.id, n])),
       seen = new Map();
@@ -79,7 +82,8 @@ export function createCustomAdapter(source) {
     const list = source.nodes();
     if (!Array.isArray(list) || list.length > 192) return true;
     const read = customVisibilityReader(list);
-    let partial = false,
+    const dom = collectDom(list);
+    let partial = !!dom?.partial,
       inspected = 0;
     for (let i = list.length - 1; i >= 0; i--) {
       const entry = list[i];
@@ -99,7 +103,18 @@ export function createCustomAdapter(source) {
         item = null;
         partial = true;
       }
-      if (!visit(item || entry, entry, { ...visibility, treeOrder: i })) return true;
+      const binding = dom?.byId.get(entry.id);
+      if (binding) {
+        // Preserve author ordering between groups and painted order within
+        // each group. Interactive children take precedence over the container.
+        const children = binding.children.sort((a, b) => a.z - b.z);
+        for (let j = children.length - 1; j >= 0; j--) {
+          const child = children[j];
+          if (!visit(child.node, child.node, child.details)) return true;
+        }
+        const { node, details } = dom.describe(binding, item, visibility, i);
+        if (!visit(node, node, details)) return true;
+      } else if (!visit(item || entry, entry, { ...visibility, treeOrder: i })) return true;
     }
     return partial;
   }

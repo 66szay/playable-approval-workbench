@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageFilter
 from playwright.sync_api import expect, sync_playwright
-from review_test_support import WORKBENCH, live_frame
+from review_test_support import WORKBENCH, drag_axis, live_frame
 from verify_world_camera import difference
 
 # The red cube is in front of the larger blue cube, submitted first. Test one
@@ -147,9 +147,10 @@ def visible_pair(image, brick, original):
     im = Image.open(io.BytesIO(image)).convert('RGB')
     w, h = im.size
     if not brick and original:
-        # Both lenses show red at -.41, blue at -.15. The compositing
-        # rectangle includes a fixed translation and does not fill the stage.
-        return [((52 + 160 * (1 + x)) / 420, (161 + 160 * 0.95) / 720) for x in (-0.41, -0.15)]
+        # Hit the front cube, then the lower exposed edge of the blue cube.
+        # The floating annotation button covers its right edge after a selection.
+        return [((52 + 160 * (1 + x)) / 420, (161 + 160 * (1 - y)) / 720)
+                for x, y in [(-.41, .05), (-.41, -.21)]]
 
     def candidates(test):
         mask = Image.new('L', im.size)
@@ -317,6 +318,79 @@ def check_camera(page, brick, out, label):
     }
 
 
+def check_history_edits(page, out):
+    """The red cube starts above the blue one. Compare the actual independent
+    colour pass with clicks through the depth-tested pick pass on the same frame."""
+    loc = page.locator
+    layer = live_frame(page).locator('html > canvas')
+    applied = loc('#timeline-screen[data-edited]:not([data-edit-pending])')
+    reset = loc('#timeline-screen:not([data-edited]):not([data-edit-pending])')
+    selected = loc('#tree-list .primary-selection .tree-item')
+    eye = loc('#tree-list .primary-selection .tree-visibility')
+
+    def snapshot():
+        # Read the independent canvas, excluding the selection box and handles.
+        encoded = layer.evaluate("c => c.toDataURL('image/png').split(',')[1]")
+        return base64.b64decode(encoded)
+
+    def red_box(png):
+        im = Image.open(io.BytesIO(png)).convert('RGB')
+        mask = im.getchannel('R').point(lambda r: 255 if r > 210 else 0)
+        box = mask.getbbox()
+        if box:
+            l, t, r, b = box
+            return ((l + r) / (2 * im.width), (t + b) / (2 * im.height), r - l, b - t)
+
+    def click_model(point, expected):
+        rect = loc('#timeline-image').bounding_box()
+        x, y = point[:2]
+        page.mouse.click(rect['x'] + rect['width'] * x, rect['y'] + rect['height'] * y)
+        expect(selected).to_have_attribute('data-node-id', expected)
+
+    loc('#tree-search').fill('')
+    expect(selected).to_have_attribute('data-node-id', 'instance:1')
+    original = snapshot()
+    start = red_box(original)
+    assert start
+    width = loc('#timeline-image').bounding_box()['width']
+    loc('button[data-tool=move]').click()
+    drag_axis(page, 'move', 'xy', width * .24, 0)
+    expect(applied).to_be_visible()
+    moved = snapshot()
+    end = red_box(moved)
+    assert end and .20 < end[0] - start[0] < .28, (start, end)
+    save(page, out, 'history-moved')
+    loc('#pick-button').click()
+    click_model(start, 'instance:2')
+    click_model(end, 'instance:1')
+    loc('#history-compare').click()
+    expect(reset).to_be_visible()
+    assert difference(original, snapshot()) < .1
+    loc('#history-compare').click()
+    expect(applied).to_be_visible()
+    assert difference(moved, snapshot()) < .1
+    eye.click()
+    expect(eye).to_have_attribute('aria-pressed', 'false')
+    expect(applied).to_be_visible()
+    assert red_box(snapshot()) is None
+    expect(loc('.history-box')).to_have_count(0)
+    loc('#history-undo').click()
+    expect(eye).to_have_attribute('aria-pressed', 'true')
+    expect(applied).to_be_visible()
+    assert difference(moved, snapshot()) < .1
+    loc('#history-undo').click()
+    expect(reset).to_be_visible()
+    assert difference(original, snapshot()) < .1
+    # Leave a changed model on screen while restoring. The adopted game and
+    # the live camera checks below must still match the original checkpoint.
+    loc('button[data-tool=scale]').click()
+    drag_axis(page, 'scale', 'uniform', 24, -16)
+    expect(applied).to_be_visible()
+    scaled = red_box(snapshot())
+    assert scaled and scaled[2] > start[2] * 1.2, (start, scaled)
+    return {'original': start, 'moved': end, 'scaled': scaled, 'compareAndUndo': True}
+
+
 def verify(page, game, out, perspective=False):
     loc = page.locator
     brick = bool(game)
@@ -405,6 +479,7 @@ def verify(page, game, out, perspective=False):
     loc('#tree-search').fill('3D 实例 1.1')
     loc('.tree-item[data-node-id="instance:1"]').click()
     expect(loc('#history-name')).to_have_text('3D 实例 1.1')
+    edits = None if brick else check_history_edits(page, out)
     assert state(page)==frozen and frozen['steps']==future['steps'] and not old.is_detached()
     assert page.evaluate('candidates===0 && samples.every(s=>!s.image)')
     loc('#timeline-restore').click()
@@ -443,6 +518,7 @@ def verify(page, game, out, perspective=False):
         'game': game.name if game else 'cubes.html',
         'gameSha256': digest,
         'target': target,
+        'historyEdits': edits,
         'history': {'localModelLayer':True, 'previewSize':preview, 'previewVsPausedRGB':round(thumb_delta,3), 'imageSamples':0, 'candidateFramesBeforeRewind':0},
         'restoredState': wanted,
         'subsequentState': future,

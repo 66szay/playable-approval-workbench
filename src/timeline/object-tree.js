@@ -99,6 +99,7 @@ export function createHistoryTree({ hierarchy, read, freeze, toast, selected }) 
     ) {
       model.nodeList = nodes;
       model.nodeIndex = new Map(nodes.map((node) => [node.id, node]));
+      hierarchy.refreshHistoryEyes();
       return;
     }
     hierarchy.indexTree(nodes, model);

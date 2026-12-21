@@ -10,3 +10,7 @@ __pycache__/
 *.log
 .DS_Store
 .vscode/
+.web-game-pack.local.json
+.osupload.local.json
+.osupload-mode
+打包结果/

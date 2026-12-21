@@ -14,6 +14,7 @@ export function createPackages({
   onReport,
   changed,
   inProject,
+  packageRoot,
   exported,
 }) {
   const $ = (id) => document.getElementById('pkg-' + id);
@@ -245,6 +246,7 @@ export function createPackages({
   }
 
   const channels = mountChannels({
+    packageRoot,
     source: () => ({
       revision,
       active,

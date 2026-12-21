@@ -3,13 +3,20 @@ import { readKey, writeKey } from '../storage/database.js';
 import { element } from '../ui/dom.js';
 import { engineOf, freezeInputs, packageNames, sourceKey } from './plan.js';
 import { scanPresets, loadPreset, channelLabel } from './presets.js';
-import { checkConnection } from './client.js';
+import { mountAccount } from './settings.js';
 import { mountTasks } from './tasks.js';
 
 const $ = (name) => document.getElementById('ch-' + name);
 const set = (name, value) => ($(name).textContent = value);
 const mode = () => $('mode').value;
-const independent = () => ['unity', 'cocos'].includes(mode());
+const matches = (item) => item.engine === 'universal' || item.engine === engineOf(mode());
+function builtins() {
+  return window.reviewPackage.channelPresets.map(
+    ([name, data]) =>
+      new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name, { type: 'application/json' }),
+  );
+}
+const independent = () => ['raw', 'unity', 'cocos'].includes(mode());
 
 function message(text, error = false) {
   set('message', text);
@@ -32,7 +39,7 @@ function describePreset(preset, count) {
   }
   const groups = cfg.storeLinks.groups;
   const parts = [
-    cfg.orientation === 'landscape' ? '横屏' : '竖屏',
+    cfg.orientation === 'landscape' ? '横屏' : cfg.orientation === 'portrait' ? '竖屏' : '',
     cfg.compressionFormat,
     cfg.compressImages ? '图片压缩 ' + cfg.compressQuality + '%' : '',
     groups.length + ' 组商店配置',
@@ -58,10 +65,12 @@ function describePreset(preset, count) {
 }
 
 // A binding follows the actual imported source bytes, never a generic filename.
-// Only the host creates the dialog and handles the key, directory and network.
-export function mountChannels({ source, capture }) {
+// Only the host has access to local settings and the submission client.
+export function mountChannels({ source, capture, packageRoot }) {
   let items = [],
     preset = null,
+    useBuiltins = false,
+    libraryKind = '',
     files = null,
     key = '',
     binding = null,
@@ -74,7 +83,15 @@ export function mountChannels({ source, capture }) {
     scanning = false,
     lastRevision = -1;
   const supported = typeof window.showDirectoryPicker === 'function';
+  const account = mountAccount((root) => {
+    folders.project = root;
+    $('dest').querySelector('[value=project]').hidden = !root;
+    if (root) $('dest').value = 'project';
+    else if ($('dest').value === 'project') $('dest').value = 'package';
+    render();
+  });
   const tasks = mountTasks({
+    credentials: account.credentials,
     prepare,
     destination,
     message,
@@ -83,7 +100,10 @@ export function mountChannels({ source, capture }) {
       locked = value;
       $('form').disabled = value;
       if (!value && lastRevision !== source().revision) {
+        $('submit-only').checked = false;
         $('mode').value = 'html';
+        $('file').value = '';
+        account.select(packageRoot?.());
         configure().catch(report);
       }
       render();
@@ -103,15 +123,17 @@ export function mountChannels({ source, capture }) {
   }
   const fallback = () => (independent() ? list()[0]?.name : source().name || source().active?.name);
   const planned = () => packageNames(list(), $('name').value, fallback());
-  const selected = () => items.find((i) => i.id === $('preset').value && i.engine === engineOf(mode()));
+  const selected = () => items.find((i) => i.id === $('preset').value && matches(i));
   function render() {
     const many = mode() === 'batch';
     const names = list().map((it) => it.name);
     const dest = $('dest').value;
     const folder = folders[dest];
-    const needsFolder = dest === 'channel' && !folder;
+    const submitOnly = $('submit-only').checked;
+    const needsFolder = !submitOnly && dest === 'channel' && !folder;
+    $('submit').textContent = submitOnly ? '仅提交打包任务' : '一键出渠道包';
     $('file').hidden = !independent();
-    $('pick').hidden = dest === 'browser' || !supported;
+    $('pick').hidden = dest === 'browser' || dest === 'project' || !supported;
     $('pick').textContent = folder ? '更换目录' : '选目录';
     $('name').placeholder = fallback()?.replace(/\.(?:html?|zip)$/i, '') || '默认使用源文件名';
     set(
@@ -119,23 +141,20 @@ export function mountChannels({ source, capture }) {
       independent()
         ? mode() === 'cocos'
           ? '上传所选原始 ZIP，不继承当前 HTML 的调节。'
-          : '使用单独选择的 Luna 单文件 HTML。'
+          : mode() === 'raw'
+            ? '原样上传选定的纯 HTML / HTM。'
+            : '使用单独选择的 Luna 单文件 HTML。'
         : !names.length
           ? '请先在工作台导入试玩。'
           : names.join('、'),
     );
-    set(
-      'template',
-      many
-        ? '支持 {源名}、{包名}、{序号}，同名自动编号。'
-        : '',
-    );
+    set('template', many ? '支持 {源名}、{包名}、{序号}，同名自动编号。' : '');
     set(
       'target',
       needsFolder
         ? '请先选择独立渠道目录。'
         : folder
-          ? '将按包名在「' + folder.name + '」下建子目录。'
+          ? '在「' + folder.name + '」的打包结果中按版本编号保存。'
           : dest === 'package'
             ? '未设置包体目录，将通过浏览器下载 ZIP。'
             : '每个任务交给浏览器下载一个 ZIP。',
@@ -146,15 +165,17 @@ export function mountChannels({ source, capture }) {
       const outputs = planned();
       set(
         'preview',
-        outputs
-          .map((name) =>
-            folder
-              ? folder.name + ' / ' + name + ' /'
-              : needsFolder
-                ? '待选目录 / ' + name + ' /'
-                : name.replace(/\.zip$/i, '') + '.zip',
-          )
-          .join('\n') || '选择源文件后显示保存位置',
+        submitOnly
+          ? '仅保存任务编号，本次不下载。'
+          : outputs
+              .map((name) =>
+                folder
+                  ? folder.name + ' / 打包结果 / v…_' + engineOf(mode()) + ' /'
+                  : needsFolder
+                    ? '待选目录 / 打包结果 / v…_' + engineOf(mode()) + ' /'
+                    : name.replace(/\.zip$/i, '') + '.zip',
+              )
+              .join('\n') || '选择源文件后显示保存位置',
       );
     } catch (e) {
       error = e.message;
@@ -181,7 +202,7 @@ export function mountChannels({ source, capture }) {
     render();
     if (!item) return;
     try {
-      const loaded = await loadPreset(item);
+      const loaded = await loadPreset(item, engineOf(mode()));
       if (rev !== loadId) return;
       preset = loaded;
       if (binding?.id === preset.id && binding.digest !== preset.digest)
@@ -192,8 +213,8 @@ export function mountChannels({ source, capture }) {
     }
     if (rev === loadId) render();
   }
-  function options(id = '') {
-    const subset = items.filter((it) => it.engine === engineOf(mode()));
+  function options(id = '', explicit = false) {
+    const subset = items.filter((it) => matches(it));
     const choices = subset.map(
       (it) =>
         new Option(
@@ -207,7 +228,8 @@ export function mountChannels({ source, capture }) {
         ? '没有匹配当前引擎的预设'
         : '请选择预设文件夹';
     $('preset').replaceChildren(new Option(placeholder, ''), ...choices);
-    if (subset.some((it) => it.id === id)) $('preset').value = id;
+    if (explicit && subset.length === 1) $('preset').value = subset[0].id;
+    else if (subset.some((it) => it.id === id)) $('preset').value = id;
     return choose();
   }
   async function configure({ restore = true, keep = false } = {}) {
@@ -231,8 +253,9 @@ export function mountChannels({ source, capture }) {
         $('name').value = saved.template || '';
         if (['package', 'channel', 'browser'].includes(saved.dest)) $('dest').value = saved.dest;
       }
-      if (restore && !saved) $('dest').value = 'package';
-      await options(old || saved?.id);
+      if (restore && (!saved || saved.dest === 'project'))
+        $('dest').value = folders.project ? 'project' : 'package';
+      await options(old || (saved?.library === libraryKind ? saved.id : ''));
     } finally {
       if (rev === sourceId) {
         reading = false;
@@ -240,9 +263,9 @@ export function mountChannels({ source, capture }) {
       }
     }
   }
-  async function scan(keepId = true) {
+  async function scan(keepId = true, explicit = false) {
     const rev = ++scanId;
-    const id = keepId ? $('preset').value || binding?.id : '';
+    const id = keepId ? $('preset').value : '';
     scanning = true;
     ++loadId;
     items = [];
@@ -251,21 +274,22 @@ export function mountChannels({ source, capture }) {
     set('library', '正在读取本地预设…');
     render();
     try {
-      const root = files || (await getExportFolder('presets'));
-      const data = root ? await scanPresets(root) : { items: [], errors: [] };
+      const root = files || (!useBuiltins && (await getExportFolder('presets')));
+      const data = await scanPresets(root || builtins());
       if (rev !== scanId) return;
+      const kind = !root ? 'builtin' : files ? 'files' : 'folder';
+      const restoreId = keepId && libraryKind === kind ? id : '';
+      libraryKind = kind;
       items = data.items;
-      const folder = files ? files[0]?.webkitRelativePath?.split('/')[0] : root?.name;
+      const folder = files ? files[0]?.webkitRelativePath?.split('/')[0] || '临时文件' : root?.name;
       set(
         'library',
-        root
-          ? (folder || '预设库') + ' · ' + items.length + ' 个预设' + (files ? ' · 本次临时使用' : '')
-          : '',
+        (folder || '内置预设') + ' · ' + items.length + ' 个预设' + (files ? ' · 本次使用' : ''),
       );
       $('errors').hidden = !data.errors.length;
       $('errors').querySelector('p').textContent = data.errors.join('\n');
       if (data.errors.length && !items.length) message(data.errors[0], true);
-      await options(id);
+      await options(restoreId || (keepId && binding?.library === kind ? binding.id : ''), explicit);
     } finally {
       if (rev === scanId) {
         scanning = false;
@@ -275,13 +299,14 @@ export function mountChannels({ source, capture }) {
   }
   async function loadFolders() {
     const [channel, pack] = await Promise.all(['channel', 'package'].map(getExportFolder));
-    folders = { channel, package: pack };
+    Object.assign(folders, { channel, package: pack });
     render();
   }
   async function destination() {
     const kind = $('dest').value;
     if (kind === 'browser') return null;
     const dir = folders[kind];
+    if (!dir && kind === 'project') throw Error('请先选择项目目录。');
     if (!dir && kind === 'channel') throw Error('请先选择独立渠道包目录。');
     if (
       dir &&
@@ -293,7 +318,13 @@ export function mountChannels({ source, capture }) {
   }
   async function saveBinding() {
     if (!key || !preset) return;
-    binding = { id: preset.id, digest: preset.digest, dest: $('dest').value, template: $('name').value };
+    binding = {
+      id: preset.id,
+      digest: preset.digest,
+      library: libraryKind,
+      dest: $('dest').value,
+      template: $('name').value,
+    };
     try {
       await writeKey('settings', key, binding);
       return true;
@@ -308,10 +339,10 @@ export function mountChannels({ source, capture }) {
       originalKey = key,
       current = mode();
     if (!selection || !expected || reading || scanning || !key) throw Error('请等待源件和预设校验完成。');
-    const dir = await destination();
+    const dir = $('submit-only').checked ? null : await destination();
     const names = planned(),
       sourceList = list();
-    const fresh = await loadPreset(selection);
+    const fresh = await loadPreset(selection, engineOf(current));
     if (fresh.digest !== expected.digest) {
       preset = fresh;
       throw Error('预设或附件已改变，已更新预览。请核对后再提交。');
@@ -337,6 +368,8 @@ export function mountChannels({ source, capture }) {
       if (changed) {
         $('mode').value = 'html';
         $('file').value = '';
+        $('submit-only').checked = false;
+        await account.select(packageRoot?.());
       }
       await Promise.all([
         tasks.refresh(),
@@ -352,54 +385,48 @@ export function mountChannels({ source, capture }) {
   $('mode').onchange = () => {
     $('file').value = '';
     $('file').accept = mode() === 'cocos' ? '.zip' : '.html,.htm';
+    account.select(independent() ? null : packageRoot?.());
     message('选择与来源匹配的预设。');
     configure().catch(report);
   };
-  $('file').onchange = () => configure().catch(report);
+  $('file').onchange = () => {
+    account.select(null);
+    configure().catch(report);
+  };
+  $('builtin').onclick = () => {
+    files = null;
+    useBuiltins = true;
+    scan(false).catch(report);
+  };
+  $('select').onclick = () => $('json').click();
   $('folder').onclick = () => {
     if (supported) pickExportFolder('presets').catch(report);
     else $('files').click();
   };
-  $('files').onchange = () => {
-    if (!$('files').files.length) return;
-    files = Array.from($('files').files);
-    $('files').value = '';
-    scan(false).catch(report);
-  };
+  for (const kind of ['files', 'json']) {
+    $(kind).onchange = () => {
+      if (!$(kind).files.length) return;
+      files = Array.from($(kind).files);
+      $(kind).value = '';
+      scan(false, true).catch(report);
+    };
+  }
   $('pick').onclick = () => pickExportFolder($('dest').value).catch(report);
   window.addEventListener('workbench-folders-changed', ({ detail: { kind } }) => {
     if (kind === 'presets') {
       files = null;
-      if ($('dialog').open && !locked) scan(false).catch(report);
+      useBuiltins = false;
+      if ($('dialog').open && !locked) scan(false, true).catch(report);
     } else if ($('dialog').open && !locked) loadFolders().catch(report);
   });
   $('name').oninput = render;
   $('dest').onchange = render;
+  $('submit-only').onchange = render;
   $('preset').onchange = () => choose().catch(report);
-  $('refresh').onclick = () => (files ? $('files').click() : scan().catch(report));
+  $('refresh').onclick = () =>
+    files ? $(files[0]?.webkitRelativePath ? 'files' : 'json').click() : scan().catch(report);
   $('save').onclick = async () => {
     if (await saveBinding()) message('已记住这组源件的预设、包名和下载方式。');
-  };
-  $('health').onclick = async () => {
-    const health = $('health-status');
-    $('health').disabled = true;
-    health.hidden = false;
-    health.dataset.error = 'false';
-    health.textContent = '正在检查连接…';
-    try {
-      const enabled = await checkConnection();
-      health.dataset.error = String(!enabled);
-      health.textContent = enabled ? '服务可连接，尚未校验密钥。' : '已连接，服务端暂未开启打包。';
-    } catch {
-      health.dataset.error = 'true';
-      health.textContent = '连接失败，请检查网络或转发服务。';
-    } finally {
-      $('health').disabled = false;
-    }
-  };
-  $('clear-key').onclick = () => {
-    $('key').value = '';
-    $('key').focus();
   };
   return tasks;
 }

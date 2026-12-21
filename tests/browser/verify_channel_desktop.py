@@ -5,8 +5,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 from review_test_support import WORKBENCH
-from verify_channel_builds import JOBS, KEY, preset_library
-
+from verify_channel_builds import JOBS, parse_form, preset_library
 
 BRIDGE = """(() => {
   if (window !== top) return;
@@ -42,8 +41,17 @@ def exercise(browser, html, library):
         if req.method == 'OPTIONS':
             return route.fulfill(status=204, headers=headers)
         calls.append((req.method, req.url))
-        assert req.headers['x-api-key'] == KEY
-        return route.fulfill(json={'id': 'desktop-1', 'status': 'queued', 'queuePosition': 2}, headers=headers)
+        assert not {'authorization', 'cookie', 'x-api-key', 'x-forward-web'} & req.all_headers().keys()
+        if req.method == 'POST':
+            assert parse_form(req) == {
+                'engine': b'unity',
+                'file': b'<canvas></canvas>',
+                'preset': (library / 'unity_打包预设.json').read_bytes(),
+            }
+            return route.fulfill(status=202, json={'id': 'desktop-1'}, headers=headers)
+        return route.fulfill(
+            json={'id': 'desktop-1', 'status': 'queued', 'queuePosition': 2}, headers=headers
+        )
 
     def decline(dialog):
         prompts.append(dialog.message)
@@ -66,7 +74,7 @@ def exercise(browser, html, library):
         )
         q('#ch-files').set_input_files(library)
         q('#ch-preset').select_option('fixture-unity')
-        q('#ch-key').fill(KEY)
+        q('#ch-auth').select_option('anonymous')
         q('#ch-submit').click()
         expect(q('.ch-job')).to_contain_text('第 2 位')
         q('#ch-close').click()

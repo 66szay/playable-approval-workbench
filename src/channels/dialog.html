@@ -14,23 +14,30 @@
         <select id="ch-mode">
           <option value="html">当前已调节 HTML</option>
           <option value="batch">批量 HTML · 同步基准参数</option>
+          <option value="raw">纯 HTML · 选择原始 HTML / HTM</option>
           <option value="cocos">Cocos · web-mobile.zip</option>
           <option value="unity">Unity · Luna HTML</option>
         </select>
         <input hidden type="file" id="ch-file" aria-label="选择原始构建文件">
         <p id="ch-source"></p>
-        <label for="ch-preset">项目预设</label>
+        <div class="ch-line ch-auth">
+          <label for="ch-preset">项目预设</label>
+          <button id="ch-builtin" type="button" class="text-button">使用内置预设</button>
+        </div>
         <div class="ch-line"><select id="ch-preset"></select>
+          <button id="ch-select" type="button">选文件</button>
+          <input type="file" id="ch-json" hidden accept=".json" multiple>
           <button id="ch-folder" type="button">选预设库</button>
           <input type="file" id="ch-files" hidden webkitdirectory multiple>
         </div>
         <p id="ch-library"></p>
         <details id="ch-errors" hidden><summary>查看未加载的预设</summary><p></p></details>
-        <label for="ch-name">包名</label>
+        <label for="ch-name">任务名与下载 ZIP 名</label>
         <input id="ch-name" type="text" maxlength="80" autocomplete="off">
         <p id="ch-template"></p>
         <label for="ch-dest">下载位置</label>
         <div class="ch-line"><select id="ch-dest">
+          <option value="project" hidden>项目根目录</option>
           <option value="package">跟随工作台包体目录</option>
           <option value="channel">独立渠道目录</option>
           <option value="browser">浏览器下载 ZIP</option>
@@ -45,12 +52,25 @@
         <div id="ch-channels"></div><p id="ch-options"></p>
         <details id="ch-links" hidden><summary>商店链接和附件</summary><div></div></details>
         <label for="ch-preview">保存预览</label><output id="ch-preview"></output>
-        <div class="ch-line ch-auth"><label for="ch-key">转发密钥</label>
-          <button id="ch-health" type="button" class="text-button" title="仅检查连接，不发送密钥和文件">检查连接</button></div>
-        <div class="ch-line"><input id="ch-key" type="password" autocomplete="off" spellcheck="false" placeholder="仅在本页使用，关闭页面后清除">
-          <button id="ch-clear-key" type="button">清空</button></div>
-        <p id="ch-health-status" role="status" hidden></p>
-        <p class="ch-disclosure">点击出包后向 <strong>lsupload.iepose.cn</strong> 发送所列源件、渠道配置和必要附件。审阅记录和知识库留在本机。</p>
+        <div class="ch-line ch-auth">
+          <label for="ch-auth">提交方式</label>
+          <button id="ch-root" type="button" class="text-button">选择项目目录</button>
+        </div>
+        <select id="ch-auth" autocomplete="off">
+          <option value="">请选择登录或匿名提交</option>
+          <option value="login">登录提交 · 优先打包</option>
+          <option value="anonymous">匿名提交 · 排在登录任务之后</option>
+        </select>
+        <div id="ch-credentials" hidden>
+          <div class="ch-line">
+            <input id="ch-username" type="text" aria-label="零上账号" placeholder="零上账号" autocomplete="off" spellcheck="false">
+            <input id="ch-password" type="password" aria-label="零上密码" placeholder="密码" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <p id="ch-setting"></p>
+        <button type="button" id="ch-save-auth" class="text-button" hidden>保存到项目</button>
+        <p class="ch-disclosure">出包会将源文件、预设原件与引擎类型发送到 <strong>lsupload.iepose.cn</strong>。仅登录提交时发送账号密码。</p>
+        <label class="ch-toggle"><input id="ch-submit-only" type="checkbox">仅提交，稍后在任务记录下载</label>
         <button id="ch-submit" type="button" class="accent" disabled>一键出渠道包</button>
       </section>
     </fieldset>
@@ -58,9 +78,17 @@
       <button type="button" id="ch-stop" hidden>停止本地等待</button>
     </div>
     <p id="ch-local-warning" hidden></p>
+    <details id="ch-lookup">
+      <summary>已有任务编号</summary>
+      <div class="ch-line">
+        <input type="text" id="ch-job-id" maxlength="255" autocomplete="off" placeholder="输入任务编号" aria-label="已有任务编号">
+        <button type="button" id="ch-fetch">查询并下载 ZIP</button>
+      </div>
+      <p>直接下载到浏览器，无需填写上方的源文件、预设和账号。</p>
+    </details>
     <section id="ch-activity" hidden>
       <div class="ch-line"><h3>任务记录</h3><button type="button" id="ch-reset">清除已结束记录</button></div>
-      <p>查询与补下载沿用当前密钥和位置，无需重新提交。任务期间请保留工作台页面。</p>
+      <p>查询与补下载使用任务编号和当前下载位置，无需登录或重新提交。任务期间请保留工作台页面。</p>
       <div id="ch-jobs"></div>
     </section>
   </div>

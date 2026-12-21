@@ -2,7 +2,7 @@ import { hash, limits, openZip, safePath, textDecoder } from '../knowledge/zip.j
 import { addVersion, htmlText, logEvent } from './model.js';
 
 const excluded =
-  /(?:^|\/)(?:\.git|\.workbench|\.creator|node_modules|library|temp|cache|__MACOSX|__pycache__|logs|private|\.venv|coverage|knowledge-center)\//i;
+  /(?:^|\/)(?:\.git|\.workbench|\.creator|node_modules|library|temp|cache|__MACOSX|__pycache__|logs|private|\.venv|coverage|knowledge-center|打包结果)\//i;
 const evidence =
   /(?:^|\/)(?:evidence|reviews?|comparisons|reports?|docs|qa|tests?|showcase|tools|scripts|src|references|authoring)\//i;
 const metadata =
@@ -54,7 +54,7 @@ export async function droppedFiles(data) {
   const files = [];
   async function collect(item, path) {
     const isFile = item.kind === 'file' || item.isFile;
-    if (excluded.test(path + (isFile ? '' : '/'))) return;
+    if (excluded.test(path + (isFile ? '' : '/')) || /(?:^|\/)\.(?:web-game-pack|osupload)\.local\.json$/i.test(path)) return;
     if (isFile) {
       if (!/\.(html?|zip|json|scene|prefab)$/i.test(path)) return;
       const file = item.getFile ? await item.getFile() : await new Promise((ok, fail) => item.file(ok, fail));

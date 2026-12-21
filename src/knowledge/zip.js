@@ -133,7 +133,7 @@ function sourceOf(blob) {
 const view = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const u16 = (d, i) => d.getUint16(i, true);
 const u32 = (d, i) => d.getUint32(i, true);
-export async function openZip(blob) {
+export async function openZip(blob, { flatFiles = false } = {}) {
   const source = sourceOf(blob),
     size = source.size;
   if (size < 22 || size > limits.total + 128 * MiB) throw Error('ZIP 容量超出范围，请按项目拆分');
@@ -167,6 +167,13 @@ export async function openZip(blob) {
     const n = u16(dir, cursor + 28),
       at = u32(dir, cursor + 42);
     const name = textDecoder.decode(central.subarray(cursor + 46, cursor + 46 + n));
+    if (flatFiles) {
+      // DOS volume/directory/reparse attributes and Unix file type (when present).
+      const attrs = u32(dir, cursor + 38),
+        type = attrs >>> 28;
+      if (name.includes('/') || attrs & 0x418 || (type && type !== 8))
+        throw Error('压缩包只允许顶层普通文件');
+    }
     cursor += 46 + n + u16(dir, cursor + 30) + u16(dir, cursor + 32);
     if (name.endsWith('/')) continue;
     safePath(name);
@@ -184,14 +191,22 @@ export async function openZip(blob) {
     members.set(name, { at, method, bytes, encoded });
   }
   if (cursor !== length) throw Error('ZIP 目录长度不匹配');
-  async function get(name) {
-    const meta = members.get(name);
-    if (!meta) throw Error('缺少文件 ' + name.slice(-87));
-    const { at, method, bytes, encoded } = meta;
+  async function dataOffset(name, { at, method, encoded }) {
     const h = view(await read(at, 30));
     if (u32(h, 0) !== 0x04034b50 || u16(h, 8) !== method || u16(h, 6) & 1) throw Error('ZIP 文件头不匹配');
     const start = at + 30 + u16(h, 26) + u16(h, 28);
     if (start + encoded > offset) throw Error('ZIP 数据越界');
+    if (flatFiles && textDecoder.decode(await read(at + 30, u16(h, 26))) !== name)
+      throw Error('ZIP 本地文件名与目录不符');
+    return start;
+  }
+  // Validate all headers before passing an archive to a download or directory writer.
+  if (flatFiles) for (const [name, meta] of members) meta.start = await dataOffset(name, meta);
+  async function get(name) {
+    const meta = members.get(name);
+    if (!meta) throw Error('缺少文件 ' + name.slice(-87));
+    const { method, bytes, encoded } = meta;
+    const start = meta.start ?? (await dataOffset(name, meta));
     const data = await read(start, encoded);
     if (method === 0) return data;
     const result = fflate.inflateSync(data, { out: new Uint8Array(bytes + 1) });

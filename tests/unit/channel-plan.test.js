@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { packageNames, sourceKey, fingerprint, freezeInputs, limit } from '../../src/channels/plan.js';
+import { packageNames, sourceKey, fingerprint, freezeInputs, engineOf } from '../../src/channels/plan.js';
 import { executeTask, newTask } from '../../src/channels/jobs.js';
 
 const files = [{ name: '甲.html' }, { name: '乙.htm' }];
@@ -19,18 +19,43 @@ test('settings bind to original bytes, mode, names and order, independently of c
   assert.notEqual(key, await sourceKey('batch', [base]));
   assert.notEqual(key, await sourceKey('html', [{ ...base, originalHTML: 'different' }]));
   assert.notEqual(key, await sourceKey('html', [{ ...base, name: 'other.html' }]));
-  await assert.rejects(
-    () =>
-      freezeInputs(
-        [{ file: { name: 'big.zip', size: limit + 1 } }],
-        ['big'],
-        'cocos',
-        new AbortController().signal,
-      ),
-    /15 MiB/,
-  );
+  const file = new File(['old'], 'index.html');
+  assert.equal(await sourceKey('raw', [{ file }]), await sourceKey('raw', [{ name: file.name, file }]));
+  assert.notEqual(await sourceKey('raw', [{ file }]), await sourceKey('unity', [{ file }]));
+});
+
+test('raw input follows the selected source, with no content analysis or legacy 15 MiB cap', async () => {
+  assert.deepEqual(['raw', 'html', 'batch', 'unity', 'cocos'].map(engineOf), [
+    'html',
+    'html',
+    'html',
+    'unity',
+    'cocos',
+  ]);
+  const signal = new AbortController().signal;
+  const raw = new File(['\uFEFF\r\n<!-- external -->\n'], 'google-test.HTM', { lastModified: 20000 });
+  for (const engine of ['html', 'unity']) {
+    const [input] = await freezeInputs([{ file: raw }], ['a'], engine, signal);
+    assert.equal(input.file.name, raw.name);
+    assert.equal(input.file.lastModified, raw.lastModified);
+    assert.deepEqual(await input.file.bytes(), await raw.bytes());
+    assert.match(input.sha256, /^[0-9a-f]{64}$/);
+  }
+  const large = new File([new Uint8Array(15 * 1024 * 1024 + 1)], 'web-mobile.zip');
+  const [copy] = await freezeInputs([{ file: large }], ['big'], 'cocos', signal);
+  assert.equal(copy.file.size, large.size);
+  assert.ok(await sourceKey('cocos', [{ file: large, name: large.name }]));
+  await assert.rejects(freezeInputs([{ file: raw }], ['a'], 'cocos', signal), /不匹配/);
+  await assert.rejects(freezeInputs([{ file: large }], ['a'], 'unity', signal), /不匹配/);
+  await assert.rejects(freezeInputs([{ file: raw }], ['a'], 'universal', signal), /来源/);
+  await assert.rejects(freezeInputs([{ name: 'a.html', html: '' }], ['a'], 'html', signal), /为空/);
+  await assert.rejects(freezeInputs([{ name: 'a.html' }], ['a'], 'html', signal), /缺少/);
+  await assert.rejects(freezeInputs([{ file: raw }], ['a'], 'html', AbortSignal.abort()), {
+    name: 'AbortError',
+  });
 });
 const preset = {
+  file: new File(['{}'], '测试_打包预设.json'),
   name: '常用',
   id: '1',
   engine: 'html',
@@ -39,11 +64,13 @@ const preset = {
   config: { selectedChannels: ['appLovin'], storeLinks: { groups: [] } },
 };
 const input = { file: new File(['demo'], 'demo.html'), sha256: 'a', packageName: 'sample' };
-test('duplicate detection includes applied source, effective name and preset contents', async () => {
+test('duplicate detection follows uploads and ignores the local ZIP label', async () => {
   const a = await fingerprint(input, preset);
-  for (const change of [{ sha256: 'b' }, { packageName: 'other' }])
+  assert.equal(a, await fingerprint({ ...input, packageName: 'other' }, preset));
+  for (const change of [{ sha256: 'b' }, { file: new File(['demo'], 'other.html') }])
     assert.notEqual(a, await fingerprint({ ...input, ...change }, preset));
   assert.notEqual(a, await fingerprint(input, { ...preset, digest: 'revision' }));
+  assert.notEqual(a, await fingerprint(input, { ...preset, engine: 'unity' }));
 });
 test('submit ambiguity never creates a second request or stores credentials', async () => {
   const signal = new AbortController().signal;
@@ -72,6 +99,34 @@ test('submit ambiguity never creates a second request or stores credentials', as
     ['posting', 'unknown'],
   );
 });
+test('submit-only saves a job ID and leaves all polling to an explicit resume', async () => {
+  const events = [];
+  let saved;
+  const ctx = {
+    signal: new AbortController().signal,
+    update() {},
+    checkpoint: (job) => (saved = structuredClone(job)),
+    client: {
+      async submit() {
+        events.push('submit');
+        return { id: 'remote-id' };
+      },
+      async wait(id) {
+        events.push('query-' + id);
+        throw Object.assign(Error('invalid input'), { code: 'JOB_FAILED' });
+      },
+    },
+  };
+  const job = newTask(input, preset, 'sig');
+  await executeTask({ ...ctx, job, initial: { file: input.file, preset, submitOnly: true } });
+  assert.deepEqual(events, ['submit']);
+  assert.equal(saved.id, 'remote-id');
+  assert.equal(saved.state, 'submitted');
+  await executeTask({ ...ctx, job: saved });
+  assert.deepEqual(events, ['submit', 'query-remote-id']);
+  assert.equal(saved.state, 'failed');
+});
+
 test('a local interruption after the POST retains the id and resume only polls that job', async () => {
   const job = newTask(input, preset, 'sig');
   const controller = new AbortController(),
@@ -106,7 +161,7 @@ test('a local interruption after the POST retains the id and resume only polls t
   assert.equal(submits, 1);
   assert.equal(job.state, 'failed');
 });
-test('download rate limits pause the batch without discarding saved files', async () => {
+test('archive rate limits pause the batch without discarding legacy saved paths', async () => {
   const job = newTask(input, preset, 'sig');
   job.id = 'remote-id';
   job.files = [{ name: 'a.html', path: 'sample/a.html' }, { name: 'b.html' }, { name: 'c.html' }];
@@ -115,7 +170,7 @@ test('download rate limits pause the batch without discarding saved files', asyn
     job,
     client: {
       async download(id, file) {
-        requests.push([id, file.name]);
+        requests.push([id, file]);
         throw Object.assign(Error('HTTP 429'), { status: 429 });
       },
     },
@@ -127,5 +182,5 @@ test('download rate limits pause the batch without discarding saved files', asyn
   assert.equal(result?.status, 429);
   assert.equal(job.state, 'partial');
   assert.equal(job.files[0].path, 'sample/a.html');
-  assert.deepEqual(requests, [['remote-id', 'b.html']]);
+  assert.deepEqual(requests, [['remote-id', null]]);
 });

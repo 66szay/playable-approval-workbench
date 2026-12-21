@@ -412,6 +412,9 @@ export function mountProjects(host, api) {
     get active() {
       return !!c.ref;
     },
+    get packageRoot() {
+      return c.ref?.folder || null;
+    },
     get bound() {
       return !!c.bound;
     },

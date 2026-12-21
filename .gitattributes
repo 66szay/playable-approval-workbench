@@ -2,3 +2,4 @@
 distribution/*.html -text
 *.zip binary
 *.ico binary
+src/channels/builtin/*.json -text

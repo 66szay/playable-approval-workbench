@@ -65,6 +65,7 @@ export function createWorkspace({
     onReport: (data) => collaboration?.report(data),
     changed: onEdit,
     inProject: () => !!projects?.active,
+    packageRoot: () => projects?.packageRoot,
     exported: (rows) => projects?.exported(rows),
   });
   // Compatibility with local scripts. The panels themselves use explicit dependencies.

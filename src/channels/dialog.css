@@ -112,7 +112,8 @@
   margin: 14px 0 5px;
   font-size: var(--ui-caption);
 }
-#ch-form input,
+#ch-form input:not([type=checkbox]),
+#ch-job-id,
 #ch-form select {
   min-width: 0;
   width: 100%;
@@ -179,11 +180,34 @@
 #ch-dialog .ch-auth label {
   margin: 0;
 }
-#ch-dialog #ch-health-status {
-  color: var(--success);
+#ch-credentials {
+  margin-top: var(--space-2);
 }
-#ch-dialog #ch-health-status[data-error='true'] {
+#ch-form .ch-line button {
+  flex: none;
+}
+#ch-dialog #ch-setting[data-error='true'] {
   color: var(--danger);
+}
+#ch-save-auth {
+  min-height: 26px;
+}
+#ch-dialog .ch-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 400;
+}
+#ch-dialog #ch-lookup {
+  margin: 0;
+  padding: 10px 22px;
+  border-top: var(--rule);
+}
+#ch-lookup .ch-line {
+  margin-top: var(--space-2);
+}
+#ch-fetch {
+  flex: none;
 }
 #ch-submit {
   margin-top: 15px;

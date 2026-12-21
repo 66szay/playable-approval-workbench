@@ -31,13 +31,15 @@ function row(job, busy, resume, remove) {
   item.append(element('div', 'ch-meta', label.join(' · ')));
   if (job.detail) item.append(element('p', '', job.detail));
   const details = element('details');
-  const lines = [
-    '源件  ' + job.sourceName,
-    'SHA-256  ' + job.sourceHash,
-    '预设  ' + job.presetId,
-    'SHA-256  ' + job.presetHash,
-    '渠道  ' + job.channels.join(' / '),
-  ];
+  const lines = job.sourceName
+    ? [
+        '源件  ' + job.sourceName,
+        'SHA-256  ' + job.sourceHash,
+        '预设  ' + job.presetId,
+        'SHA-256  ' + job.presetHash,
+        '渠道  ' + job.channels.join(' / '),
+      ]
+    : ['任务  ' + job.id];
   for (const output of job.files)
     lines.push(
       (output.path || output.name) +
@@ -46,7 +48,7 @@ function row(job, busy, resume, remove) {
         ' B  ' +
         (output.error || output.sha256 || ''),
     );
-  if (job.archive) lines.push(job.archive.name + '  ' + job.archive.size + ' B  ' + job.archive.sha256);
+  if (job.archive) lines.push(job.archive.name + '  ' + job.archive.size + ' B');
   details.append(
     element('summary', '', '文件与指纹'),
     element('div', 'ch-log', lines.join('\n')),
@@ -63,7 +65,7 @@ function row(job, busy, resume, remove) {
   return item;
 }
 
-export function mountTasks({ destination, prepare, message, lock, warnStorage }) {
+export function mountTasks({ destination, prepare, message, lock, warnStorage, credentials }) {
   let jobs = [],
     controller,
     restored = false;
@@ -91,6 +93,7 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
   }
   function update() {
     const busy = !!controller;
+    $('fetch').disabled = busy;
     $('activity').hidden = !jobs.length;
     $('reset').disabled = busy || !jobs.some((j) => finished(j) || j.state === 'unknown');
     $('jobs').replaceChildren(...jobs.map((job) => row(job, busy, resume, remove)));
@@ -112,20 +115,14 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
   }
   async function run(task) {
     if (controller) return;
-    const key = $('key').value.trim();
-    if (!key) {
-      message('请填写本次使用的转发密钥。', true);
-      $('key').focus();
-      return;
-    }
     controller = new AbortController();
     const signal = controller.signal;
     lock(true);
     $('stop').hidden = false;
     update();
     try {
-      const client = createForwardClient(key);
-      await task({ client, password: key, signal, update, checkpoint });
+      const client = createForwardClient(task === start ? credentials() : undefined);
+      await task({ client, signal, update, checkpoint });
     } catch (e) {
       message(signal.aborted ? '已停止本地等待。已提交的任务仍可能在服务端执行。' : e.message, true);
     } finally {
@@ -137,10 +134,13 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
   }
   async function resume(job, archive) {
     await run(async (ctx) => {
-      const dir = archive ? null : await destination();
+      const dir = archive || !job.engine ? null : await destination();
       message('正在处理原任务 ' + job.id + '，不会再次上传。');
       // A separate ZIP cannot complete or invalidate a directory checkpoint.
-      if (!dir && (finished(job) || job.files.some((file) => file.path || file.error))) {
+      if (
+        !dir &&
+        (finished(job) || job.state === 'partial' || job.files.some((file) => file.path || file.error))
+      ) {
         const copy = structuredClone(job);
         const error = await executeTask({ ...ctx, dir, job: copy, checkpoint: async () => {} });
         if (error) throw error;
@@ -157,18 +157,20 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
     });
   }
   async function start(ctx) {
+    const submitOnly = $('submit-only').checked;
     message('正在检查源件、预设和下载权限…');
     const { inputs, preset, dir, saveBinding } = await prepare(ctx.signal);
     const signatures = await Promise.all(inputs.map((input) => fingerprint(input, preset)));
+    if (new Set(signatures).size !== inputs.length) throw Error('同批源文件重复，请移除重复项后提交。');
     const submit = async (acquired) => {
       if (!acquired) throw Error('其他工作台正在提交相同的任务，请先检查记录。');
       if (!restored || navigator.locks) await refresh();
-      const risks = inputs.map((input) => input.warning).filter(Boolean);
       const duplicates = jobs.filter((job) => signatures.includes(job.signature) && job.state !== 'failed');
-      if (duplicates.length)
-        risks.push('已找到相同源件、名称和预设的任务。可以在记录中补下载，继续会重新打包。');
       ctx.signal.throwIfAborted();
-      if (risks.length && !confirm(risks.join('\n') + '\n仍要向转发服务提交吗？'))
+      if (
+        duplicates.length &&
+        !confirm('已找到相同源文件、引擎和预设的任务，可以在记录中补下载。仍要重新打包吗？')
+      )
         throw Error('已取消本次提交。');
       await saveBinding();
       let count = 0,
@@ -183,9 +185,9 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
           ...ctx,
           job,
           dir,
-          initial: { file: input.file, preset, password: ctx.password },
+          initial: { file: input.file, preset, submitOnly },
         });
-        if (['saved', 'browser'].includes(job.state)) done++;
+        if (['submitted', 'saved', 'browser'].includes(job.state)) done++;
         if (
           ctx.signal.aborted ||
           err?.code === 'SUBMIT_UNKNOWN' ||
@@ -199,7 +201,7 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
         done +
         ' / ' +
         inputs.length +
-        (dir ? ' 项已保存' : ' 项已发起下载') +
+        (submitOnly ? ' 项已提交' : dir ? ' 项已保存' : ' 项已发起下载') +
         (count > done ? '，' + (count - done) + ' 项请检查任务记录' : '') +
         (pending ? '，其余 ' + pending + ' 项未提交' : '');
       message(text, done !== inputs.length);
@@ -212,6 +214,25 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
       );
     else await submit(true);
   }
+  $('fetch').onclick = () => {
+    if (controller) return;
+    const id = $('job-id').value.trim();
+    if (!/^[a-z0-9_-][a-z0-9_.-]{0,254}$/i.test(id) || id.endsWith('.'))
+      return message('请填写有效的任务编号。', true);
+    let job = jobs.find((entry) => entry.id === id);
+    if (!job) {
+      job = {
+        id,
+        localId: crypto.randomUUID(),
+        time: Date.now(),
+        state: 'paused',
+        packageName: 'channels-' + id.slice(0, 60),
+        files: [],
+      };
+      jobs.unshift(job);
+    }
+    resume(job, true);
+  };
   $('submit').onclick = () => run(start);
   $('stop').onclick = () => controller?.abort();
   $('reset').onclick = async () => {

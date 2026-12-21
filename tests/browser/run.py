@@ -31,6 +31,7 @@ def cases(args, out):
     yield 'channel-packing', 'verify_channel_packing.py', '--out', out / 'channel-packing'
     yield 'channel-builds', 'verify_channel_builds.py'
     yield 'channel-desktop', 'verify_channel_desktop.py'
+    yield 'channel-settings', 'verify_channel_settings.py'
     yield 'export-folders', 'verify_export_folders.py'
     yield 'knowledge', 'verify_library.py'
     if args.knowledge:
@@ -51,6 +52,8 @@ def cases(args, out):
     yield 'instance-camera', 'verify_instance_camera.py', '--out', out / 'instance-camera'
     yield 'history-hierarchy', 'verify_history_hierarchy.py', '--out', out / 'history-hierarchy'
     yield ('editable-replay', 'verify_editable_replay.py', '--out', out / 'editable-replay',
+           *(['--game', args.rv.resolve()] if args.rv else []))
+    yield ('replay-matrix', 'verify_replay_matrix.py', '--out', out / 'replay-matrix',
            *(['--game', args.rv.resolve()] if args.rv else []))
     yield 'no-replay-scrub', 'verify_no_replay_scrub.py', '--out', out / 'no-replay-scrub'
     yield 'trace-only', 'verify_trace_only.py', '--out', out / 'trace-only'

@@ -31,9 +31,17 @@ with sync_playwright() as pw, ProjectBrowser(pw) as browser:
         root = ctx.projects / "自动更新"
 
         def verify(count):
+            doc = {"versions": []}
             for i in range(70):
                 pg.wait_for_timeout(200)
-                doc = json.loads((root / ".workbench/project.json").read_bytes())
+                # The Chromium file writer may briefly hold an exclusive Windows
+                # handle while atomically replacing the manifest. Keep the same deadline.
+                try:
+                    doc = json.loads((root / ".workbench/project.json").read_bytes())
+                except PermissionError:
+                    if i == 69:
+                        raise
+                    continue
                 if (
                     len(doc["versions"]) == count
                     and f"#{count:04}" in pg.locator("#pj-base").inner_text()
@@ -65,6 +73,10 @@ with sync_playwright() as pw, ProjectBrowser(pw) as browser:
         verify(1)
         (root / "index.html").write_bytes(GAME + b"<!--2-->")
         verify(2)
+        # Channel results inside the project must never become new source builds.
+        packaged = root / "打包结果" / "v001_html"
+        packaged.mkdir(parents=True)
+        (packaged / "channel.html").write_bytes(GAME + b"<!--channel-only-->")
         (root / "build").mkdir()
         (root / "build" / "ai.html").write_bytes(GAME + b"<!--3-->")
         (root / "copy.html").write_bytes(GAME)

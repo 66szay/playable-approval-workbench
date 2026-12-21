@@ -1,6 +1,6 @@
 import { buildSync } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root, read, template, inject } from './templates.js';
 import { filesForDistribution } from './skills.js';
@@ -13,6 +13,11 @@ const practice = Buffer.from(read('src/skills/playable-parameter-shell/assets/su
 );
 const output = join(root, 'distribution');
 const blank = template('projects/blank');
+// Preserve the original preset bytes, including a BOM and line endings. No project settings are bundled.
+const channelPresets = ['YC_打包预设.json', '合成希望_打包预设.json'].map((name) => [
+  name,
+  readFileSync(join(root, 'src/channels/builtin', name)).toString('base64'),
+]);
 const vendor = [
   ['fflate', 'fflate-0.8.2.min.js'],
   ['acorn', 'acorn-8.14.1.js'],
@@ -103,7 +108,7 @@ function render(edition) {
     JSON.stringify(read('scripts/kbtools/project_runner.py')).replace(/</g, '\\u003c') +
     ';\n' +
     'window.reviewPackage = ' +
-    JSON.stringify({ edition, release, runtimeBase64, blank }).replace(/</g, '\\u003c') +
+    JSON.stringify({ edition, release, runtimeBase64, blank, channelPresets }).replace(/</g, '\\u003c') +
     ';';
   const host = bundle('host/' + edition).replace('{{PRACTICE_HTML}}', practice);
   const script = ['/*\n' + read('LICENSE') + '*/', vendor, spine, config, host].join('\n;\n');

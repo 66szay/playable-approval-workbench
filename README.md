@@ -14,6 +14,12 @@
 - [协同操作、构建与 MCP 接入](docs/Codex协同开发.md) · [配置示例](examples/collaboration-profile.json) · [工程与版本](docs/工程与版本管理.md)
 - 双击单个 HTML 可以离线工作。仅桌面版和主动配对的本机网页连接协同服务。开发者可在源码目录使用 `npm run desktop` 构建便携包。
 
+### 直接打开工程文件夹
+
+进入工程后点右上角「工具」旁的文件夹图标，Windows 桌面版会直接打开资源管理器。使用独立 HTML 时，先运行一次随包的 `工程文件夹助手.exe`，在本次 Windows 登录期间保持它运行。它默认支持「文档 / 试玩工作台工程」下的工程。其他位置可在系统托盘右键助手图标，添加工程根目录或上一级目录。托盘菜单也可停止监听或退出。助手不设置开机启动，不使用网络。
+
+点击图标时，HTML 在工程的 `.workbench` 下创建一次性空文件，助手只打开该文件所属的工程根目录，随后 HTML 清理请求。助手没有运行或目录未添加时会给出提示。Windows 开发环境可运行 `npm run build` 和 `python -B -X utf8 scripts/folder_helper.py`，生成包含两版 HTML 与助手的 `artifacts/HTML工程文件夹助手.zip`。
+
 以下 GitHub 链接指向公开发行页。未发布的开发分支请使用本目录的构建产物。
 
 从 GitHub 下载 [最新版完整版](https://github.com/66szay/playable-approval-workbench/releases/latest/download/playable-workbench.html) 或 [最新版精简版](https://github.com/66szay/playable-approval-workbench/releases/latest/download/playable-workbench-lite.html)。旧版如无法自动检查更新，请先导出审阅记录和试玩修改，再打开新版 HTML。两项技能的下载包和更新说明见[发行页](https://github.com/66szay/playable-approval-workbench/releases/latest)。

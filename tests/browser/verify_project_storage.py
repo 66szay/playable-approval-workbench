@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from playwright.sync_api import sync_playwright, expect
 from verify_projects import act, files, GAME, WORKBENCH, LITE, backup, route_picker
 from review_test_support import ROOT, native_file_context
@@ -28,29 +29,33 @@ def cli(root, *args):
 
 
 def verify_folder_button(page, root, out):
-    # Use real project handles and intercept only the system dialog.
+    # Simulate the helper's acknowledgement only in the actual project directory.
     button = page.locator("#pj-open-folder")
     expect(button).to_be_visible()
     manifest = root / ".workbench/project.json"
     before = manifest.read_bytes()
     page.evaluate("""() => {
-        window.browseCalls = [];
-        window.showOpenFilePicker = async ({startIn}) => {
-            const active = navigator.userActivation.isActive;
-            const meta = await startIn.getDirectoryHandle('.workbench');
-            const file = await (await meta.getFileHandle('project.json')).getFile();
-            browseCalls.push([active, startIn.name, JSON.parse(await file.text()).id]);
-            if (browseCalls.length === 1) throw new DOMException('取消', 'AbortError');
-            return [await startIn.getFileHandle('index.html')];
-        };
+        window.originalPickers = [window.showOpenFilePicker, window.showDirectoryPicker];
+        window.pickerCalls = 0;
+        window.showOpenFilePicker = window.showDirectoryPicker = () => { window.pickerCalls++; };
     }""")
     button.hover()
     expect(page.locator("#control-hint")).to_contain_text("打开工程文件夹")
     if out:
         page.screenshot(path=out / ("folder-" + root.name + ".png"))
-    for _ in range(2):
-        act(page, "open-folder")
-    assert page.evaluate("browseCalls") == [[True, root.name, json.loads(before)["id"]]] * 2
+    button.click()
+    for _ in range(75):
+        requests = list(manifest.parent.glob("reveal-*.request"))
+        if requests:
+            break
+        time.sleep(0.02)
+    request, = requests
+    assert request.stat().st_size == 0
+    request.rename(request.with_suffix(".opened"))
+    expect(page.locator("#pj-dialog")).not_to_have_attribute("aria-busy", "true")
+    assert not list(manifest.parent.glob("reveal-*"))
+    assert page.evaluate("pickerCalls") == 0
+    page.evaluate("() => { [window.showOpenFilePicker, window.showDirectoryPicker] = originalPickers; }")
     assert manifest.read_bytes() == before
     expect(page.locator("#pj-dialog")).to_be_hidden()
     expect(page.locator("#pj-message")).to_be_hidden()

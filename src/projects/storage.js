@@ -134,20 +134,41 @@ export function nativeDirectory(action, previousKey) {
   });
 }
 
-export async function browseProjectFolder(folder) {
-  // A stale startIn handle can otherwise send the picker to an unrelated default directory.
+// Offline HTML cannot start Explorer. The Windows helper watches for a one-shot
+// marker in an approved project, never a command or a path supplied by the page.
+export async function requestProjectExplorer(folder) {
+  let meta;
   try {
-    const meta = await folder.getDirectoryHandle(FOLDER);
+    meta = await folder.getDirectoryHandle(FOLDER);
     await meta.getFileHandle(NAME);
   } catch {
     throw Error('工程目录已移动或未授权，请重新打开工程。');
   }
+  const stem = 'reveal-' + crypto.randomUUID();
+  const request = stem + '.request';
+  const opened = stem + '.opened';
   try {
-    // Show files as well as subfolders. Browsing must never import a selection or switch projects.
-    if (window.showOpenFilePicker) await window.showOpenFilePicker({ startIn: folder });
-    else await window.showDirectoryPicker({ startIn: folder, mode: 'read' });
-  } catch (error) {
-    if (error.name !== 'AbortError') throw Error('无法浏览工程文件夹，请使用 Chrome、Edge 或桌面版。');
+    await meta.getFileHandle(request, { create: true });
+  } catch {
+    throw Error('无法向工程目录发送打开请求，请检查目录写入权限。');
+  }
+  try {
+    for (let i = 0; i < 25; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      try {
+        await meta.getFileHandle(opened);
+        return;
+      } catch (error) {
+        if (error.name !== 'NotFoundError') throw error;
+      }
+    }
+    throw Error('请先运行「工程文件夹助手.exe」。自定义工程目录可在助手托盘菜单中添加。');
+  } finally {
+    for (const file of [request, opened]) {
+      await meta.removeEntry(file).catch((error) => {
+        if (error.name !== 'NotFoundError') throw error;
+      });
+    }
   }
 }
 

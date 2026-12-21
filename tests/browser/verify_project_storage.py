@@ -27,6 +27,35 @@ def cli(root, *args):
     return json.loads(subprocess.check_output(command))
 
 
+def verify_folder_button(page, root, out):
+    # Use real project handles and intercept only the system dialog.
+    button = page.locator("#pj-open-folder")
+    expect(button).to_be_visible()
+    manifest = root / ".workbench/project.json"
+    before = manifest.read_bytes()
+    page.evaluate("""() => {
+        window.browseCalls = [];
+        window.showOpenFilePicker = async ({startIn}) => {
+            const active = navigator.userActivation.isActive;
+            const meta = await startIn.getDirectoryHandle('.workbench');
+            const file = await (await meta.getFileHandle('project.json')).getFile();
+            browseCalls.push([active, startIn.name, JSON.parse(await file.text()).id]);
+            if (browseCalls.length === 1) throw new DOMException('取消', 'AbortError');
+            return [await startIn.getFileHandle('index.html')];
+        };
+    }""")
+    button.hover()
+    expect(page.locator("#control-hint")).to_contain_text("打开工程文件夹")
+    if out:
+        page.screenshot(path=out / ("folder-" + root.name + ".png"))
+    for _ in range(2):
+        act(page, "open-folder")
+    assert page.evaluate("browseCalls") == [[True, root.name, json.loads(before)["id"]]] * 2
+    assert manifest.read_bytes() == before
+    expect(page.locator("#pj-dialog")).to_be_hidden()
+    expect(page.locator("#pj-message")).to_be_hidden()
+
+
 def verify_directory_import(ctx, page, src, out):
     loc = page.locator
     source = src / "hope-rv-trip-cocos"
@@ -61,7 +90,7 @@ def verify_directory_import(ctx, page, src, out):
     assert not (source / ".workbench").exists()
     act(page, "confirm-scan")
     expect(loc("#pj-current")).to_have_text("房车旅行")
-    expect(loc("#pj-open-folder")).to_be_hidden()
+    verify_folder_button(page, source, out)
     assert page.evaluate("window.pickCount") == 1
     assert not (source / source.name).exists() and not (source / "房车旅行").exists()
     assert len(json.loads(manifest.read_bytes())["versions"]) == 2
@@ -70,6 +99,7 @@ def verify_directory_import(ctx, page, src, out):
     act(page, "settings")
     expect(loc("#pj-page")).to_contain_text("仅开发目录")
     act(page, "leave")
+    expect(loc("#pj-open-folder")).to_be_hidden()
 
     # Selecting the same root again must neither nest a project nor replace its history.
     previous = manifest.read_bytes()
@@ -91,6 +121,7 @@ def verify_directory_import(ctx, page, src, out):
     act(page, "pick")
     act(page, "confirm-scan")
     expect(loc("#pj-dialog")).to_be_hidden()
+    verify_folder_button(page, other, out)
     assert (other / ".workbench/project.json").is_file() and not (other / source.name).exists()
     assert manifest.read_bytes() == previous
 
@@ -173,6 +204,7 @@ def test(pw, out):
             other = ctx.new_page()
             other.goto(LITE.as_uri())
             act(other, "resume")
+            verify_folder_button(other, work, out)
             other.locator("#pj-switch").click()
             expect(other.locator(".pj-version")).to_have_count(3)
             act(page, "activity")

@@ -134,6 +134,23 @@ export function nativeDirectory(action, previousKey) {
   });
 }
 
+export async function browseProjectFolder(folder) {
+  // A stale startIn handle can otherwise send the picker to an unrelated default directory.
+  try {
+    const meta = await folder.getDirectoryHandle(FOLDER);
+    await meta.getFileHandle(NAME);
+  } catch {
+    throw Error('工程目录已移动或未授权，请重新打开工程。');
+  }
+  try {
+    // Show files as well as subfolders. Browsing must never import a selection or switch projects.
+    if (window.showOpenFilePicker) await window.showOpenFilePicker({ startIn: folder });
+    else await window.showDirectoryPicker({ startIn: folder, mode: 'read' });
+  } catch (error) {
+    if (error.name !== 'AbortError') throw Error('无法浏览工程文件夹，请使用 Chrome、Edge 或桌面版。');
+  }
+}
+
 export async function projectDirectory(parent, name) {
   await ensureDirectoryAccess(parent);
   const base = Array.from(name).slice(0, 76).join('');

@@ -17,6 +17,9 @@ import { connectVersions } from './tree.js';
 export function mountProjects(host, api) {
   const dialog = ID('dialog');
   const editorBar = mountEditorBar();
+  const openFolderButton = ID('open-folder');
+  const native = document.body.hasAttribute('data-native');
+  if (!native) openFolderButton.title = '打开工程文件夹 · 仅浏览，不导入';
   if ($('try-example')) document.querySelector('.pj-quick').append($('try-example'));
   const tree = connectVersions(ID('page'));
   const c = {
@@ -132,7 +135,8 @@ export function mountProjects(host, api) {
     const ref = c.ref;
     document.body.toggleAttribute('data-project', !!ref);
     editorBar(!!ref);
-    ID('open-folder').hidden = !ref?.folder || !document.body.hasAttribute('data-native');
+    openFolderButton.hidden =
+      !ref?.folder || !(native || window.showOpenFilePicker || window.showDirectoryPicker);
     updateBlankPreview(ref);
     ID('compact').hidden = false;
     if (ref) {

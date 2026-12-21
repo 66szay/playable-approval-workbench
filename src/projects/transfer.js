@@ -5,6 +5,7 @@ import { hash, limits, textDecoder } from '../knowledge/zip.js';
 import { project, logEvent, locate, contents, short } from './model.js';
 import {
   openFolder,
+  browseProjectFolder,
   nativeDirectory,
   ensureDirectoryAccess,
   projectDirectory,
@@ -374,6 +375,7 @@ export function transfer(c) {
       }
       case 'open-folder': {
         const folder = c.ref?.folder;
+        if (!document.body.hasAttribute('data-native')) return browseProjectFolder(folder);
         const pipe = window.chrome?.webview;
         if (pipe && folder?.nativeKey) pipe.postMessage('openProjectFolder/' + folder.nativeKey);
         else if (pipe?.postMessageWithAdditionalObjects && folder?.droppedFile)

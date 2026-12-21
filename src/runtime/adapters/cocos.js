@@ -349,6 +349,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     return {
       ...label,
       position: vec(n.position),
+      worldPosition: vec(n.worldPosition),
       rotation: vec(n.eulerAngles),
       scale: vec(n.scale),
       lens: camera ? { key, value: camera[key] } : undefined,
@@ -564,10 +565,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       (id) => {
         const node = entries.get(id);
         if (!node?.isValid) return null;
-        return {
-          ...inspectNode(node, history.view, labelFor(node, id)),
-          worldPosition: vec(node.worldPosition),
-        };
+        return inspectNode(node, history.view, labelFor(node, id));
       },
       (x, y) => pick(x, y, history),
     );

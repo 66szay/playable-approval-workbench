@@ -4,7 +4,7 @@
   overflow: auto;
   color: var(--text);
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: var(--control-border);
   border-radius: 10px;
   padding: 18px;
 }
@@ -16,7 +16,7 @@
 #workbench-update-dialog .update-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 #workbench-update-dialog header {
@@ -29,7 +29,7 @@
 #workbench-update-dialog .update-meta,
 #workbench-update-dialog .update-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--ui-caption);
 }
 #workbench-update-dialog a {
   color: var(--accent);

@@ -5,9 +5,11 @@
   </div>
   <div class="viewport-controls">
     <div id="game-actions" role="group" aria-label="当前试玩" hidden>
-      <button id="restart-button" type="button" title="保留已应用的修改，从头开始试玩并重新录制">重玩</button>
-      <button id="switch-game" type="button" title="选择另一个 HTML 或 ZIP 文件">换包</button>
-      <button id="close-game" type="button" title="关闭当前包体并返回导入页">关闭</button>
+      <button id="viewport-native" type="button" aria-pressed="false" aria-label="原尺寸预览" title="按原尺寸查看，超出区域可滚动。再次点击适应窗口" disabled>1∶1</button>
+      <button id="restart-button" type="button" aria-label="重玩" title="保留已应用的修改，重新录制">重玩</button>
+      <button id="switch-game" type="button" title="选择另一个 HTML 或 ZIP 文件"><span id="switch-game-label">换包</span></button>
+      <button id="close-game" type="button" aria-label="关闭试玩" title="关闭当前包体并返回导入页">关闭</button>
+      <button id="focus-stage" type="button" aria-pressed="false" aria-label="专注预览" title="专注预览，暂时收起周边面板"></button>
     </div>
     <label class="ratio-label">
       <span class="sr-only">视口比例</span>

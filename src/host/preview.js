@@ -110,6 +110,7 @@ export function createPreview({
       review.active.draft = $('note-text').value;
     }
     ++player.epoch;
+    $('object-note-dialog').close();
     tools.timeline?.reset();
     replay.reset();
     tools.fileDrop.reset();

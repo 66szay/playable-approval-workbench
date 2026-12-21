@@ -1,5 +1,6 @@
 import { nearestState } from './track.js';
 import { retirementBatch } from '../runtime/state-budget.js';
+import { attachment, validPicture } from '../runtime/picture.js';
 
 // Store compressed frames only for this preview. The journal keeps individual
 // annotated images separately and never serializes the entire recording.
@@ -11,7 +12,7 @@ export function createHistory({
 } = {}) {
   const frames = [],
     dropped = [];
-  // Keep serialized hit data separate from the JPEG budget. Consecutive equal
+  // Keep serialized hit data separate from the image budget. Consecutive equal
   // screens share their string. Parse only the frame the reviewer clicks.
   const indexed = new Set(),
     indexedStops = new Set();
@@ -133,13 +134,18 @@ export function recordedNote(frame) {
   };
 }
 
-export function recordedCapture(frame) {
-  const { blob, width, height } = frame.picture || frame;
+export async function recordedCapture(frame) {
+  const shot = frame.picture || frame;
+  if (!validPicture(shot)) throw Error('录制画面不可用');
   const { viewport } = frame;
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ image: reader.result, width, height, viewport });
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
+  const bitmap = await createImageBitmap(shot.blob);
+  const canvas = document.createElement('canvas');
+  try {
+    canvas.width = shot.width;
+    canvas.height = shot.height;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    return { ...attachment(canvas), viewport };
+  } finally {
+    bitmap.close();
+  }
 }

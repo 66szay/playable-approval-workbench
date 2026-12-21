@@ -1,46 +1,54 @@
 <section id="packages-pane" class="tool-pane" aria-label="包体与审批" hidden>
   <div class="panel-head"><h2>包体与审批 <span class="count" id="pkg-count">0 个</span></h2>
-    <button id="pkg-check" type="button" class="text-button">节点与参数审批</button>
+    <button id="pkg-check" type="button" class="accent-quiet" aria-haspopup="dialog" aria-controls="pkg-approval">
+      <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5H5v16h14V5h-3M9 3h6v4H9zM8 14l3 3 5-6"/></svg>
+      节点与参数审批
+    </button>
   </div>
+  <section class="pkg-section" aria-label="包列表">
+    <div id="pkg-drop">
+      <button id="pkg-add">选择文件</button>
+      <button id="pkg-folder">选择目录</button>
+      <p>可拖入 HTML、ZIP 或文件夹</p>
+      <input type="file" id="pkg-files" accept=".html,.htm,.zip" multiple hidden>
+      <input type="file" id="pkg-dir" multiple webkitdirectory hidden>
+    </div>
+    <div id="pkg-list"></div>
+  </section>
   <div class="pkg-section ch-entry">
     <button id="ch-open" type="button" class="accent-quiet" aria-haspopup="dialog" aria-controls="ch-dialog">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg>
       一键出渠道包
     </button>
-    <span id="ch-summary">预设 · 包名 · 下载位置</span>
+    <span id="ch-summary">需联网</span>
   </div>
   <div class="pkg-section">
-    <h3>批量导出</h3>
+    <div class="pkg-heading">
+      <h3>批量导出</h3>
+      <label class="pkg-option"><input id="pkg-strict" type="checkbox">检查参数结构和启动值</label>
+    </div>
     <label class="pkg-name">导出名称<input id="pkg-name" placeholder="默认沿用基准文件名" maxlength="100"></label>
     <div class="pkg-actions">
-      <button id="pkg-apply" class="primary">应用全部</button>
-      <button id="pkg-export">导出全部</button>
+      <button id="pkg-apply">应用全部</button>
+      <button id="pkg-export" class="primary">导出全部</button>
       <button id="pkg-save" title="选择本地目标文件，浏览器会请求写入权限">覆盖导出</button>
     </div>
-    <label class="pkg-option"><input id="pkg-strict" type="checkbox">检查参数结构和启动值</label>
-    <p>批量同步基准包中改过的参数。布局、素材和材质保留在各自包中。多包导出为 ZIP。旧包缺少清单时会检查启动值。</p>
+    <details class="pkg-help">
+      <summary>批量导出规则</summary>
+      <p>只同步基准包中改过的参数，保留各包的布局、素材和材质。多包会合并为 ZIP。旧包缺少清单时会检查启动值。</p>
+    </details>
     <p id="pkg-status" role="status"></p>
   </div>
   <div class="pkg-section">
     <h3>参数方案</h3>
     <input id="pkg-profile-name" placeholder="方案名称，如「加快节奏」" aria-label="参数方案名称" maxlength="80">
     <div class="pkg-actions">
-      <button id="pkg-all" class="primary">保存全部</button>
+      <button id="pkg-all">保存全部</button>
       <button id="pkg-delta">仅保存修改</button>
       <button id="pkg-import">导入</button>
       <input type="file" id="pkg-profile" accept=".json,application/json" hidden>
     </div>
     <div id="pkg-profiles"></div>
-  </div>
-  <div class="pkg-section">
-    <h3>包列表</h3>
-    <div id="pkg-drop">
-      <p>拖入 HTML、ZIP 或文件夹，可分次追加</p>
-      <button id="pkg-add">选择文件</button> <button id="pkg-folder">选择目录</button>
-      <input type="file" id="pkg-files" accept=".html,.htm,.zip" multiple hidden>
-      <input type="file" id="pkg-dir" multiple webkitdirectory hidden>
-    </div>
-    <div id="pkg-list"></div>
   </div>
   {{include:approval/dialog}}
 </section>

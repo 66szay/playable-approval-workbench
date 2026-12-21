@@ -1,25 +1,34 @@
-<section class="panel journal" id="journal-panel">
-  <div class="journal-heading">
-    <div class="journal-title">
-      <h2>审阅记录</h2>
-      <span id="record-count" class="count">0</span>
-    </div>
-    <div class="journal-tabs" aria-label="筛选记录">
-      <button type="button" data-filter="review" aria-pressed="true">批注与变更</button>
-      <button type="button" data-filter="events" aria-pressed="false">运行事件</button>
-      <button type="button" data-filter="performance" aria-pressed="false">性能采样</button>
-      <span id="save-state" role="status">本地草稿</span>
-    </div>
-    <div class="journal-tools">
-      <label>
-        <span class="sr-only">查看会话</span>
-        <select id="history-select"></select>
-      </label>
-      <button id="copy-summary" type="button">复制 AI 摘要</button>
-    </div>
-  </div>
+<section class="panel journal" id="journal-panel" aria-label="回放与审阅记录">
+  {{include:timeline/panel}}
   <div class="journal-body">
-    {{include:timeline/panel}}
-    <div id="journal-rows"></div>
+    <div class="journal-heading">
+      <div class="journal-title">
+        <h2>审阅记录</h2>
+        <span id="record-count" class="count">0</span>
+      </div>
+      <div class="journal-tabs" role="group" aria-label="筛选记录">
+        <button type="button" data-filter="review" aria-pressed="true" aria-label="批注与变更" title="批注与变更">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5"/></svg>
+          <span>批注与变更</span>
+        </button>
+        <button type="button" data-filter="events" aria-pressed="false" aria-label="运行事件" title="运行事件">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11M4 5h.5M4 12h.5M4 19h.5"/></svg>
+          <span>运行事件</span>
+        </button>
+        <button type="button" data-filter="performance" aria-pressed="false" aria-label="性能采样" title="性能采样">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
+          <span>性能采样</span>
+        </button>
+      </div>
+      <span id="save-state" role="status">本地草稿</span>
+      <div class="journal-tools">
+        <label>
+          <span class="sr-only">查看会话</span>
+          <select id="history-select" title="切换审阅会话"></select>
+        </label>
+        <button id="copy-summary" type="button" title="复制 AI 摘要" aria-label="复制 AI 摘要"></button>
+      </div>
+    </div>
+    <div id="journal-rows" role="region" aria-label="记录列表" tabindex="0"></div>
   </div>
 </section>

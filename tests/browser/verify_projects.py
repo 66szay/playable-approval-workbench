@@ -1,6 +1,8 @@
 """Project mode and the original quick-open path in both offline editions."""
 
 import argparse
+import tempfile
+from contextlib import ExitStack
 import hashlib
 import io
 import json
@@ -8,7 +10,7 @@ from pathlib import Path
 import zipfile
 
 from playwright.sync_api import sync_playwright, expect
-from review_test_support import APPROVAL_DEMO, WORKBENCH
+from review_test_support import APPROVAL_DEMO, WORKBENCH, native_file_context
 
 LITE = WORKBENCH.with_name("playable-workbench-lite.html")
 GAME = b"\xef\xbb\xbf" + APPROVAL_DEMO.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
@@ -83,11 +85,60 @@ def assert_score(page, n):
     expect(game.locator("#score")).to_have_text(str(n))
 
 
+def route_picker(context, page, directory):
+    # Native test-directory handle, disposable browser profile. No OS dialogs.
+    page.evaluate("""() => {
+        if(!window.folderBridge) {
+          window.folderBridge = true;
+          const receive = async e=>{
+            e.preventDefault();e.stopImmediatePropagation();
+            if(e.type==='drop') window.folder=await e.dataTransfer.items[0].getAsFileSystemHandle();
+          };
+          for(const type of ['dragenter','dragover','drop'])window.addEventListener(type,receive,true);
+        }
+        window.folder=null;
+        window.showDirectoryPicker=async()=>window.folder;
+    }""")
+    cdp = context.new_cdp_session(page)
+    for kind in ["dragEnter", "dragOver", "drop"]:
+        cdp.send(
+            "Input.dispatchDragEvent",
+            dict(type=kind, x=12, y=12, data=dict(items=[], files=[str(directory)], dragOperationsMask=1)),
+        )
+    page.wait_for_function("name=>window.folder?.kind==='directory'&&folder.name===name", arg=directory.name)
+    cdp.detach()
+
+
+class ProjectBrowser(ExitStack):
+    def __init__(self, pw):
+        super().__init__()
+        self.pw = pw
+
+    def new_context(self, viewport, **options):
+        root = Path(self.enter_context(tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)))
+        ctx = native_file_context(self.pw, root / "profile", viewport=viewport)
+        ctx.projects = root / "projects"
+        ctx.projects.mkdir()
+        self.callback(ctx.close)
+        return ctx
+
+
 def visit(ctx, edition, errors):
     page = ctx.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(15000)
+    page.add_init_script("""for(const type of ['dragenter','dragover','drop']) {
+        window.addEventListener(type, e=>{
+          if (!window.awaitingDirectory) return;
+          e.preventDefault(); e.stopImmediatePropagation();
+          if(type==='drop') e.dataTransfer.items[0].getAsFileSystemHandle().then(h=>window.folder=h);
+        },true);
+    }""")
     page.goto(edition.as_uri())
+    if hasattr(ctx, "projects"):
+        page.evaluate("window.awaitingDirectory=window.folderBridge=true")
+        route_picker(ctx, page, ctx.projects)
+        page.evaluate("window.awaitingDirectory=false")
     expect(page.locator("#project-new")).to_be_visible()
     return page
 
@@ -117,6 +168,7 @@ def exercise(browser, edition, out, previous=None):
         act(page, "convert")
         loc("#pj-name").fill(name)
         act(page, "create")
+        page.locator("#pj-switch").click()
         expect(loc("#pj-title")).to_have_text(name)
         expect(loc(".pj-version")).to_have_count(1)
         doc, data = backup(page)
@@ -141,6 +193,8 @@ def exercise(browser, edition, out, previous=None):
         loc("input[id=pj-version-title]").fill("第二版")
         loc("#pj-note").fill("领取数改为 11")
         act(page, "commit-version")
+        if not previous:
+            assert any(json.loads(f.read_bytes()) == report for f in ctx.projects.glob("*/inbox/*.json"))
         expect(loc("#pj-base")).to_contain_text("第二版")
         expect(points(page)).to_have_value("11")
         assert_score(page, 11)
@@ -210,7 +264,11 @@ def exercise(browser, edition, out, previous=None):
         act(page, "leave")
         expect(loc("#project-new")).to_be_visible()
         page.reload()
+        page.evaluate("window.awaitingDirectory=window.folderBridge=true")
+        route_picker(ctx, page, ctx.projects)
+        page.evaluate("window.awaitingDirectory=false")
         act(page, "resume")
+        page.locator("#pj-switch").click()
         expect(loc(".pj-version")).to_have_count(4)
         act(page, "settings")
         act(page, "archive")
@@ -233,6 +291,7 @@ def exercise(browser, edition, out, previous=None):
             other, "#pj-archive", {"name": "工程.playproj.zip", "mimeType": "application/zip", "buffer": data}
         )
         act(other, "unpack")
+        other.locator("#pj-switch").click()
         expect(other.locator(".pj-version")).to_have_count(4)
         act(other, "preview")
         assert_score(other, 11)
@@ -275,7 +334,7 @@ if __name__ == "__main__":
     if args.out:
         args.out.mkdir(exist_ok=True, parents=True)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome")
+        browser = ProjectBrowser(playwright)
         try:
             result = [exercise(browser, path, args.out, args.previous) for path in [WORKBENCH, LITE]]
             print(json.dumps(result, ensure_ascii=False, indent=2))

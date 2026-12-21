@@ -101,7 +101,7 @@ export function mountTasks({ destination, prepare, message, lock, warnStorage })
         ? pending + ' 项待处理'
         : jobs.length
           ? jobs[0].packageName + ' · ' + statuses[jobs[0].state]
-          : '预设 · 包名 · 下载位置';
+          : '需联网';
   }
   async function checkpoint(job) {
     try {

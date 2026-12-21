@@ -172,7 +172,7 @@ def build_zip(folder):
 
 
 def exercise(folder, live):
-    with tempfile.TemporaryDirectory(prefix="wb-desktop-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="wb-desktop-", dir=Path.home() / "Documents") as scratch:
         env = dict(
             os.environ, WORKBENCH_QA_HOME=str(Path(scratch) / "开发测试"), WORKBENCH_QA_OUT=str(EVIDENCE)
         )

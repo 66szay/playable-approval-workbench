@@ -247,6 +247,7 @@ try {
   assert.equal(await $('#co-messages table td strong').textContent(), '7');
   await p.screenshot({ path: join(output, 'conversation-' + state.cli.split(' ').at(-1) + '.png') });
   await click('#co-new');
+  await click('.co-choice[data-mode=read-only]');
   await $('#co-welcome').waitFor();
   await resume();
   await enter('继续讨论上一条退回意见。');

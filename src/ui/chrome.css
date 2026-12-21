@@ -1,0 +1,561 @@
+:where(main, dialog, .pj-cmd, #theme-menu) * {
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+}
+.panel-title,
+.lite .stage .panel-title,
+#lite-note .panel-title {
+  min-height: var(--bar-height);
+  padding: 7px var(--bar-inset);
+  border-bottom: var(--rule);
+}
+.panel-title h2,
+.section-title h2,
+.resource-title h2,
+.journal-title h2 {
+  font-size: var(--ui-title);
+  line-height: 20px;
+  font-weight: 600;
+  gap: var(--space-2);
+}
+.panel-title h2 .ui-icon,
+.section-title h2 .ui-icon {
+  width: 17px;
+  height: 17px;
+}
+#control-hint,
+#type-legend {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  color: var(--text);
+  background: var(--raised);
+  border: var(--control-border);
+  padding: 7px 10px;
+  font:
+    12px/1.55 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  box-shadow: 0 4px 18px var(--shadow);
+  border-radius: var(--radius-control);
+}
+#control-hint {
+  max-width: min(300px, calc(100vw - 12px));
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+#type-legend:not(:popover-open) {
+  display: none;
+}
+/* Identity, workspace switcher, utility icons, then import and delivery. */
+body .masthead {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-4);
+  min-height: 56px;
+  padding: 8px var(--bar-inset);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+body[data-launch] .masthead {
+  padding-inline: clamp(16px, 2.2vw, 36px);
+  min-height: 64px;
+}
+.brand {
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+.brand h1 {
+  font-size: var(--ui-heading);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.brand-mark {
+  width: 28px;
+  height: 28px;
+}
+.release-tag {
+  font: 12px var(--mono);
+  color: var(--muted);
+  margin-left: 2px;
+}
+body:not([data-launch]) .release-tag,
+body[data-native] .release-tag {
+  display: none;
+}
+.masthead .session-status {
+  white-space: nowrap;
+  min-width: 58px;
+  font-size: var(--ui-caption);
+}
+.masthead .work-tabs,
+.lite .work-tabs {
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--field);
+  gap: 2px;
+  flex: none;
+  border: none;
+  margin: 0;
+}
+.work-tabs [data-work] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  white-space: nowrap;
+  font-size: var(--ui-body);
+  padding: 4px 11px;
+  gap: 6px;
+  border: 0;
+  min-height: var(--control);
+  border-radius: var(--radius-control);
+}
+.work-tabs [data-work]:hover {
+  color: var(--text);
+}
+.work-tabs [data-work][aria-pressed='true'] {
+  color: var(--selected-ink);
+  background: var(--selected-fill);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.work-tabs [data-work='packages'] {
+  margin-left: 10px;
+}
+.work-tabs [data-work='packages']::before,
+.header-actions #import-button::before,
+.header-actions #theme-button::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: calc(50% - 8px);
+  height: 16px;
+  width: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+.lite .lite-settings {
+  padding: 0;
+  container: settings / inline-size;
+}
+.lite .work-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 12px 12px 4px;
+}
+.lite .work-tabs [data-work] {
+  padding-inline: 2px;
+}
+.lite .work-tabs .ui-icon {
+  display: block;
+}
+.lite .work-tabs [data-work='packages'] {
+  margin: 0;
+}
+.lite .work-tabs [data-work='packages']::before {
+  display: none;
+}
+@container settings (max-width: 322px) {
+  .lite .work-tabs {
+    margin-inline: 6px;
+  }
+  .lite .work-tabs [data-work] {
+    gap: var(--space-1);
+    font-size: var(--ui-caption);
+  }
+}
+.masthead .header-actions {
+  width: auto;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+.masthead .header-actions button {
+  min-height: var(--control);
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+  padding: 5px 10px;
+  font-size: var(--ui-body);
+  gap: 6px;
+  position: relative;
+}
+.header-actions :is(#theme-button, #skill-guide-button, #location-open, #update-button) {
+  width: var(--control);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.header-actions
+  :is(#theme-button, #skill-guide-button, #location-open, #update-button, #library-open)
+  .ui-icon {
+  width: var(--icon-emphasis);
+  height: var(--icon-emphasis);
+}
+.header-actions
+  :is(#theme-button, #skill-guide-button, #location-open, #update-button, #library-open):is(
+    :hover,
+    [aria-expanded='true']
+  ) {
+  background: var(--hover);
+  color: var(--text);
+}
+.header-actions #library-open {
+  background: transparent;
+  color: var(--text);
+  order: 0;
+}
+.header-actions #theme-button {
+  order: 1;
+  margin-left: 10px;
+}
+.header-actions #location-open {
+  order: 2;
+}
+.header-actions #update-button {
+  order: 3;
+}
+.header-actions #skill-guide-button {
+  order: 4;
+}
+.header-actions #import-button {
+  order: 5;
+  margin-left: 12px;
+  background: transparent;
+  border-color: transparent;
+}
+.header-actions #import-button:hover {
+  background: var(--hover);
+}
+.header-actions #import-button::before {
+  left: -10px;
+}
+.header-actions #export-game {
+  order: 6;
+}
+.header-actions #export-button {
+  order: 7;
+}
+.header-actions :is(#update-button, #theme-button) span,
+.header-actions :is(.export-format, .file-types) {
+  display: none;
+}
+#pj-tools .export-format {
+  margin: 0 0 0 -3px;
+  font-size: inherit;
+}
+.header-actions #update-button[data-available]::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+body[data-project] #pj-tools:has(#pj-state[data-error]) {
+  display: contents;
+}
+body[data-project] .masthead:has(#pj-state[data-error]) {
+  flex-wrap: wrap;
+}
+body[data-project] #pj-tools #pj-state[data-error] {
+  order: 12;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--ui-caption);
+}
+body[data-project] #pj-state:not([data-error]) {
+  color: var(--muted);
+}
+#pj-tools .pj-cmd > div {
+  width: 208px;
+  max-height: calc(100dvh - 72px);
+  overflow: auto;
+}
+#pj-tools .pj-cmd button {
+  border-radius: 6px;
+}
+#pj-tools .pj-cmd button .ui-icon {
+  color: var(--muted);
+}
+@media (max-width: 1240px) {
+  body .masthead,
+  body[data-project] .masthead {
+    gap: 10px;
+    padding-inline: 12px;
+  }
+  .masthead .work-tabs [data-work] {
+    padding-inline: 8px;
+  }
+  body:not(.lite) #pj-tools #pj-state:not([data-error]) {
+    display: none;
+  }
+  .masthead .header-actions button {
+    padding-inline: 7px;
+    font-size: var(--ui-caption);
+  }
+  .masthead .header-actions {
+    gap: 2px;
+  }
+  body:not([data-launch]) .header-actions #library-open {
+    font-size: 0;
+    gap: 0;
+    width: var(--control);
+  }
+}
+@media (max-width: 1080px) {
+  .masthead .session-status {
+    display: none;
+  }
+  .masthead .work-tabs [data-work] {
+    gap: var(--space-1);
+    padding-inline: 6px;
+  }
+  body:not(.lite) .header-actions #import-button {
+    font-size: 0;
+    gap: 0;
+  }
+  .masthead .header-actions #import-button {
+    min-width: var(--control);
+  }
+  body[data-project] #pj-bar {
+    min-width: 66px;
+  }
+}
+@media (max-width: 920px) {
+  body .masthead,
+  body[data-project] .masthead {
+    padding: 7px 10px;
+    gap: 6px 8px;
+    min-height: 50px;
+    flex-wrap: wrap;
+  }
+  .masthead .work-tabs {
+    order: 10;
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .masthead .work-tabs [data-work] {
+    padding-inline: 2px;
+  }
+  .masthead .work-tabs [data-work='packages'] {
+    margin: 0;
+  }
+  .masthead .work-tabs [data-work='packages']::before {
+    display: none;
+  }
+  .masthead .work-tabs .ui-icon {
+    display: block;
+  }
+  body[data-project] #pj-bar {
+    flex: 1 1 0;
+  }
+  #pj-tools #pj-state:not([data-error]) {
+    display: none;
+  }
+}
+@media (max-width: 630px) {
+  body .masthead,
+  body[data-launch] .masthead {
+    padding: 6px 8px;
+    gap: var(--space-1);
+  }
+  body[data-launch] .masthead {
+    min-height: 52px;
+  }
+  .brand {
+    gap: var(--space-1);
+  }
+  .brand h1 {
+    font-size: var(--ui-title);
+  }
+  .brand-mark {
+    width: 22px;
+    height: 22px;
+  }
+  .brand .release-tag,
+  .brand .edition {
+    display: none;
+  }
+  .header-actions #library-open,
+  .masthead .header-actions :is(#import-button, #export-game, #export-button) {
+    font-size: 0;
+    gap: 0;
+    width: var(--control);
+    padding: 0;
+  }
+  .masthead .header-actions :is(#import-button, #export-game, #export-button) .ui-icon {
+    display: block;
+    width: 17px;
+    height: 17px;
+  }
+  .masthead .work-tabs [data-work] {
+    min-height: 40px;
+    flex-direction: column;
+    gap: 2px;
+    font-size: var(--ui-caption);
+  }
+  .header-actions #theme-button {
+    margin-left: 6px;
+  }
+  .header-actions #theme-button::before {
+    left: -5px;
+  }
+  .masthead .header-actions #import-button {
+    margin-left: 8px;
+  }
+  .masthead .header-actions #import-button::before {
+    left: -6px;
+  }
+  #project-menu {
+    padding-inline: 1px;
+    font-size: var(--ui-body);
+  }
+  #pj-tools #pj-save .ui-icon {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .masthead .header-actions {
+    gap: 0;
+  }
+  .masthead .header-actions button,
+  .masthead
+    .header-actions
+    :is(#theme-button, #location-open, #library-open, #import-button, #export-game, #export-button) {
+    --control: 29px;
+  }
+  .masthead .header-actions #import-button {
+    margin-left: 4px;
+  }
+  .header-actions #theme-button {
+    margin-left: 2px;
+  }
+  .header-actions #theme-button::before,
+  .masthead .header-actions #import-button::before {
+    display: none;
+  }
+  .brand-mark {
+    width: 19px;
+  }
+  body:not([data-launch]) .brand-mark {
+    display: none;
+  }
+}
+
+/* Keep the section switcher and close action reachable while reading long guides. */
+:is(#skill-guide, #workbench-update-dialog, #export-settings, #export-issue, #zip-entries, #media-view) {
+  border: var(--control-border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--modal-shadow);
+  max-height: 90dvh;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+:is(
+    #skill-guide,
+    #workbench-update-dialog,
+    #export-settings,
+    #export-issue,
+    #zip-entries,
+    #media-view
+  )::backdrop {
+  background: var(--modal-shade);
+  backdrop-filter: blur(3px);
+}
+#skill-guide {
+  width: min(688px, calc(100vw - 24px));
+  padding: 0;
+  overscroll-behavior: contain;
+  scroll-padding-top: 80px;
+}
+#skill-guide header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 60px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  gap: var(--space-2);
+}
+#skill-guide header select {
+  margin-left: auto;
+  min-width: 0;
+  max-width: min(180px, 24vw);
+  background: var(--field);
+}
+#skill-guide header form {
+  flex: none;
+}
+#skill-guide section {
+  margin: 0 24px;
+  padding: 20px 0;
+  border-top: none;
+}
+#skill-guide section + section {
+  border-top: var(--rule);
+}
+#skill-guide h3 {
+  font-size: var(--ui-heading);
+}
+#skill-guide p,
+#skill-guide dd {
+  font-size: var(--ui-title);
+  margin-top: 8px;
+  line-height: 1.8;
+  color: color-mix(in srgb, var(--muted) 69%, var(--text));
+  overflow-wrap: anywhere;
+}
+#skill-guide h3:focus {
+  outline: none;
+  color: var(--accent);
+}
+#export-settings .text-button {
+  font-size: var(--ui-body);
+}
+#export-settings output {
+  font-size: var(--ui-body);
+  border: var(--rule);
+}
+#export-settings section {
+  border-color: var(--line-muted);
+}
+#export-settings h3 {
+  font-size: var(--ui-title);
+}
+#export-settings section > p {
+  margin: 3px 0 8px;
+}
+#export-settings #location-state:empty {
+  margin-top: 0;
+}
+@media (max-width: 520px) {
+  #skill-guide header {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  #skill-guide header h2 {
+    font-size: 15px;
+  }
+  #skill-guide header select {
+    padding-inline: 5px;
+  }
+  #skill-guide section {
+    margin-inline: 16px;
+    padding-block: 16px;
+  }
+  #export-settings section > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #export-settings output {
+    grid-column: 1 / -1;
+  }
+}

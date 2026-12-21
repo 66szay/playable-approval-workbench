@@ -1,6 +1,7 @@
 import { exportJSON } from '../storage/exports.js';
 import { reviewBrush } from './brush.js';
 import { recordedCapture, recordedNote } from '../timeline/history.js';
+import { validAttachment } from '../runtime/picture.js';
 // Keep only author-created annotations for the current file, in memory.
 export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecord, changed }) => {
   const $ = (id) => document.getElementById(id);
@@ -56,13 +57,7 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
       return;
     }
     const p = recorded ? await recordedCapture(recorded) : await request('capture');
-    if (
-      session !== active ||
-      typeof p.image !== 'string' ||
-      p.image.length > 400000 ||
-      !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.image)
-    )
-      return;
+    if (session !== active || !validAttachment(p.image)) return;
     row.screenshot = row.drawing
       ? await reviewBrush.composite(p, row.drawing)
       : { scope: 'canvas', dataUrl: p.image, width: p.width, height: p.height };

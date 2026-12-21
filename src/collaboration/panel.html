@@ -1,32 +1,36 @@
 <section id="codex-pane" hidden aria-label="Codex 协同开发">
   <div class="co-head">
-    <div class="co-headline">
-      <strong>Codex 协同</strong>
+    <div class="co-headline" role="group" aria-label="协同会话">
+      <strong>Codex</strong>
       <span class="co-status" id="co-connection" role="status">离线</span>
-      <button class="co-plain" id="co-sessions" title="会话与工程设置" aria-label="会话与工程设置" hidden>
-        <svg viewBox="0 0 24 24"><path d="M4 6h8m5 0h3M4 12h3m5 0h8M4 18h10m5 0h1"/><circle cx="14.5" cy="6" r="2.5"/><circle cx="9.5" cy="12" r="2.5"/><circle cx="16.5" cy="18" r="2.5"/></svg>
+      <button class="co-plain" id="co-service" title="本机协同设置" aria-label="本机协同设置" aria-haspopup="dialog" hidden>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h10m4 0h4M3 17h4m4 0h10"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/></svg>
       </button>
-      <button id="co-new" class="co-plain" title="新建只读会话" aria-label="新建只读会话" hidden>
-        <svg viewBox="0 0 24 24"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M18 3l3 3-10 10-4 1 1-4Z"/></svg>
+      <button class="co-plain" id="co-sessions" title="查看历史会话和工程信息" aria-label="历史会话" aria-haspopup="dialog" hidden>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></svg>
+      </button>
+      <button id="co-new" title="新建会话并选择权限" aria-haspopup="dialog" hidden>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>新建
       </button>
     </div>
     <div id="co-project" class="co-row" hidden>
       <button id="co-root" class="co-plain"></button><span id="co-mode"></span>
+      <button id="co-entry" class="co-link" hidden>刷新预览</button>
       <button id="co-sync" class="co-link" title="将当前工作副本同步至本机服务">同步</button>
     </div>
   </div>
   <div class="co-notice" id="co-notice" role="status" hidden></div>
   <div id="co-offline">
     <div class="co-intro">
-      <svg viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="22" rx="5"/><path d="m9 12 4 4-4 4m8 0h6"/></svg>
-      <h3>在工作台里和 Codex 协作</h3>
-      <p>一起读退回意见，引用选中的对象和时间点，生成可逐包复验的候选版本。</p>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="22" rx="5"/><path d="m9 12 4 4-4 4m8 0h6"/></svg>
+      <h3>连接本机 Codex</h3>
+      <p>引用审批意见、对象和关键帧，生成候选版本。</p>
       <div class="co-card">
-        <strong>启动本机协同服务</strong>
-        <p id="co-desktop-help">解压 Windows 版，双击「试玩工作台.exe」。通过窗口顶部的协同设置选择开发目录，使用本机 Codex 登录状态。</p>
+        <strong>启动协同服务</strong>
+        <p id="co-desktop-help">打开 Windows 版「试玩工作台.exe」，在「协同设置」选择开发目录。使用本机 Codex 账号。</p>
         <button class="accent" id="co-start-service" hidden>启动服务</button>
       </div>
-      <p>当前 HTML 仍可离线审阅、调参和导出，不会自动连接本地服务。</p>
+      <p class="co-muted">离线可审阅、调参和导出。独立 HTML 不会自动连接。</p>
     </div>
   </div>
   <div id="co-online" hidden>
@@ -38,17 +42,17 @@
     <div id="co-chat" class="co-view">
       <div id="co-stream" class="co-scroll">
         <div id="co-welcome" class="co-intro">
-          <div class="co-symbol">&gt;_</div>
+          <div id="co-kind"></div>
           <h3>这次想调整什么？</h3>
-          <p id="co-help">选择一条退回意见，或附上当前画面与参数。发送后将使用本机的 Codex 账号。</p>
+          <p id="co-help">可引用退回意见、画面或参数。</p>
           <div class="co-actions">
+            <button id="co-switch">选择 Agent 权限</button>
             <button id="co-connect" class="accent">连接 Codex</button>
-            <button id="co-entry">打开工程入口</button>
           </div>
           <div class="co-prompts">
-            <button id="co-analyze">分析最近的退回意见 <span>↗</span></button>
-            <button id="co-suggest">检查当前包的参数差异 <span>↗</span></button>
-            <button id="co-offer">设置多包与参数变体 <span>→</span></button>
+            <button id="co-analyze">分析最新退回意见 <span aria-hidden="true">↗</span></button>
+            <button id="co-suggest">检查参数差异 <span aria-hidden="true">↗</span></button>
+            <button id="co-offer">设置多包与参数变体 <span aria-hidden="true">→</span></button>
           </div>
         </div>
         <div id="co-messages" role="log" aria-live="polite"></div>
@@ -59,12 +63,16 @@
         <div id="co-refs"></div>
         <textarea rows="3" maxlength="12000" id="co-text" aria-label="给 Codex 发消息" placeholder="描述修改要求，Enter 发送…"></textarea>
         <div class="co-row">
-          <button id="co-add" class="co-plain" title="添加上下文">＋ 引用</button>
-          <select id="co-model" aria-label="Codex 模型" class="co-ellipsis" disabled></select>
-          <select id="co-effort" aria-label="推理强度" title="推理强度" hidden></select>
-          <button class="co-plain" id="co-refresh-models" aria-label="刷新模型" title="刷新模型" disabled>↻</button>
-          <button id="co-stop" hidden>停止</button>
-          <button id="co-send" class="accent">发送 ↑</button>
+          <button id="co-add" class="co-plain" title="引用批注、画面或参数" aria-label="添加引用" aria-haspopup="dialog">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-9 9a5 5 0 0 1-7-7L14 3a3.5 3.5 0 0 1 5 5L9 18a2 2 0 0 1-3-3l9-9"/></svg>
+            <span>引用</span>
+          </button>
+          <button id="co-agent" class="co-plain" aria-haspopup="dialog" title="Agent 设置 · 模型与权限" aria-label="Agent 设置">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="4"/><path d="M12 3v3M8 11v2m8-2v2M9 16h6"/></svg>
+            <span>Agent 设置</span>
+          </button>
+          <button id="co-stop" title="停止当前任务" hidden>停止</button>
+          <button id="co-send" class="accent" title="发送消息 · Enter">发送 ↑</button>
         </div>
       </div>
     </div>
@@ -78,3 +86,11 @@
     </section>
   </div>
 </section>
+
+<div id="co-park" hidden><div id="co-options" class="co-card"><strong>模型与推理强度</strong>
+          <select id="co-model" aria-label="Codex 模型" class="co-ellipsis" disabled></select>
+          <select id="co-effort" aria-label="推理强度" title="推理强度" hidden></select>
+          <button class="co-plain" id="co-refresh-models" aria-label="刷新模型" title="刷新模型" disabled>
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5m5 5a8 8 0 0 1-14 4l-2-3m0 5v-5h5"/></svg>
+          </button>
+</div></div>

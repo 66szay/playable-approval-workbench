@@ -1,3 +1,44 @@
+// A fractional physical edge makes a full-screen canvas stretch by a
+// fraction of a pixel. Use whole device pixels on both axes for presets.
+export function presetSize(maxWidth, maxHeight, portrait, dpr) {
+  let step = 1;
+  for (let n = 1; n <= Math.min(10, maxWidth, maxHeight); n++) {
+    if (Math.abs(n * dpr - Math.round(n * dpr)) < 0.0001) {
+      step = n;
+      break;
+    }
+  }
+  const ratio = portrait ? 9 / 16 : 16 / 9;
+  const w = Math.floor(maxWidth / step);
+  const h = Math.floor(maxHeight / step);
+  return {
+    width: Math.max(1, Math.min(w, Math.round(h * ratio))) * step,
+    height: Math.max(1, Math.min(h, Math.round(w / ratio))) * step,
+  };
+}
+
+// The timeline and the running game share a single magnification control.
+// Changing it must never resize the game's logical viewport.
+export function previewScale(well, width, height, limit = 1) {
+  const button = document.getElementById('viewport-native');
+  const fit = Math.min(limit, Math.max(1, well.offsetWidth) / width, Math.max(1, well.offsetHeight) / height);
+  const native = button.getAttribute('aria-pressed') === 'true';
+  button.disabled = !native && fit === 1;
+  const scroll = native && fit < 1;
+  if (!scroll && well.hasAttribute('data-native-size')) well.scrollTo(0, 0);
+  well.toggleAttribute('data-native-size', scroll);
+  const scale = native ? 1 : fit;
+  document.getElementById('viewport-scale').textContent = Math.round(scale * 1000) / 10 + '%';
+  // Round the origin in screen space. Otherwise the two edges of a custom
+  // iframe can round in opposite directions, changing its innerWidth by 1.
+  const rect = well.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const center = (start, gap) => Math.max(0, Math.round((start + gap / 2) * dpr) / dpr - start);
+  well.style.setProperty('--preview-left', center(rect.left, well.clientWidth - width * scale) + 'px');
+  well.style.setProperty('--preview-top', center(rect.top, well.clientHeight - height * scale) + 'px');
+  return scale;
+}
+
 export const createReviewViewport = function (onResolutionChange) {
   const $ = (id) => document.getElementById(id);
   const well = $('stage-well'),
@@ -20,8 +61,8 @@ export const createReviewViewport = function (onResolutionChange) {
     heightInput.value = String(custom.height);
   }
   function render() {
-    const wellWidth = Math.max(1, well.clientWidth),
-      wellHeight = Math.max(1, well.clientHeight);
+    const wellWidth = Math.max(1, well.offsetWidth),
+      wellHeight = Math.max(1, well.offsetHeight);
     if (!drag && (lastWellWidth !== wellWidth || lastWellHeight !== wellHeight)) zoomLimit = 1;
     lastWellWidth = wellWidth;
     lastWellHeight = wellHeight;
@@ -38,26 +79,48 @@ export const createReviewViewport = function (onResolutionChange) {
         fillFields();
       }
       ({ width, height } = custom);
-      scale = Math.min(zoomLimit, wellWidth / width, wellHeight / height);
-      $('viewport-scale').textContent = Math.round(scale * 1000) / 10 + '%';
     } else if (mode.value !== 'fit') {
-      const ratio = mode.value === 'portrait' ? 9 / 16 : 16 / 9;
-      const maxWidth = Math.max(1, wellWidth - 16),
-        maxHeight = Math.max(1, wellHeight - 16);
-      width = Math.max(1, Math.floor(Math.min(maxWidth, maxHeight * ratio)));
-      height = Math.max(1, Math.floor(Math.min(maxHeight, maxWidth / ratio)));
+      ({ width, height } = presetSize(
+        Math.max(1, wellWidth - 16),
+        Math.max(1, wellHeight - 16),
+        mode.value === 'portrait',
+        window.devicePixelRatio || 1,
+      ));
     }
+    scale = document.body.hasAttribute('data-replay')
+      ? (current?.scale ?? 1)
+      : previewScale(well, width, height, zoomLimit);
     const changed = !current || current.width !== width || current.height !== height;
     current = { width, height, scale };
     // The sandbox and its editor overlays share logical pixels. Only their enclosing
     // preview is scaled, so the imported game receives the requested innerWidth/innerHeight.
     frame.style.width = width + 'px';
     frame.style.height = height + 'px';
-    frame.style.transform = 'scale(' + scale + ')';
+    frame.style.transform = scale === 1 ? 'none' : 'scale(' + scale + ')';
     preview.style.width = width * scale + 'px';
     preview.style.height = height * scale + 'px';
     if (changed) onResolutionChange();
   }
+  const nativeButton = $('viewport-native');
+  nativeButton.addEventListener('click', () => {
+    const wasNative = nativeButton.getAttribute('aria-pressed') === 'true';
+    nativeButton.setAttribute('aria-pressed', String(!wasNative));
+    render();
+    well.dispatchEvent(new Event('preview-scale'));
+  });
+  well.addEventListener('preview-live', render);
+  function watchDensity() {
+    const query = matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)');
+    query.addEventListener(
+      'change',
+      () => {
+        watchDensity();
+        render();
+      },
+      { once: true },
+    );
+  }
+  watchDensity();
   function applyFields() {
     if (!form.reportValidity()) return;
     custom = { width: widthInput.valueAsNumber, height: heightInput.valueAsNumber };

@@ -1,5 +1,6 @@
 import { exportJSON } from '../storage/exports.js';
 import { createReviewParamField } from './fields.js';
+import { addFieldHint } from './hint.js';
 // Host-side controls. Only the current preview frame can report or apply parameters.
 export const createReviewParamPanel = ({ current, visible, request, queue, restart, onEdit }) => {
   const el = (id) => document.getElementById(id);
@@ -83,10 +84,10 @@ export const createReviewParamPanel = ({ current, visible, request, queue, resta
       for (const b of buttons) b.disabled = !writable;
       el('params-defaults').disabled = !report.some((f) => editable(f) && Object.hasOwn(f, 'default'));
       status.textContent = !report.length
-        ? '当前试玩未报告可调参数。进入关卡后点「重新读取」。若仍为空，需在游戏中接入参数并上报协议 2。'
+        ? '未报告可调参数。进入关卡后重新读取，仍为空请检查协议 2。'
         : writable
-          ? '修改后自动应用，启动参数会重开试玩。'
-          : '当前试玩只提供了只读参数。';
+          ? '自动应用 · 启动参数会重开试玩'
+          : '当前参数只读';
       const active = selector.value;
       const options = groupsFor(report).map((g) => new Option(g.name + ' · ' + g.rows.length, g.name));
       selector.replaceChildren(new Option('全部分区', ''), ...options);
@@ -220,6 +221,11 @@ export const createReviewParamPanel = ({ current, visible, request, queue, resta
             change(field, next, kind),
           ),
         );
+        const hint = row.querySelector('.param-field > .param-hint');
+        if (hint) {
+          hint.id = 'param-hint-' + count;
+          addFieldHint(row.querySelector('.param-label'), hint, '参数说明');
+        }
         if (!canEdit) {
           const badge = document.createElement('small');
           badge.className = 'param-readonly';

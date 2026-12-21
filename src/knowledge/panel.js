@@ -64,6 +64,9 @@ function searchIndex(lib) {
 }
 
 export function mountLibrary(playable) {
+  for (const key of ['close', 'hide-detail', 'modal-close']) $(key).append(icon('close'));
+  for (const key of ['manage', 'overview', 'import', 'analyze', 'new', 'enlarge']) $(key).prepend(icon(key));
+  $('workflow').prepend(icon('workflow'));
   const main = document.getElementById('knowledge'),
     repo = repository(() => {
       $('storage').dataset.temporary = 'true';
@@ -75,6 +78,7 @@ export function mountLibrary(playable) {
     index,
     all = [],
     rows = [],
+    selectable = [],
     page = 0,
     category = 'all',
     active,
@@ -123,6 +127,7 @@ export function mountLibrary(playable) {
     $('progress').removeAttribute('value');
     $('task-progress').textContent = '';
     $('body').inert = true;
+    $('empty').inert = true;
     main.querySelector('.kb-header').inert = true;
     await frame();
     try {
@@ -137,6 +142,7 @@ export function mountLibrary(playable) {
       $('busy').hidden = true;
       loading = false;
       $('body').inert = false;
+      $('empty').inert = false;
       main.querySelector('.kb-header').inert = false;
     }
   }
@@ -159,6 +165,10 @@ export function mountLibrary(playable) {
     lib = data;
     $('body').hidden = !lib;
     $('empty').hidden = !!lib;
+    // Keep a single pair of import controls, moving them out of the header on first use.
+    if (lib) $('new').before($('sources'));
+    else $('empty-actions').append($('sources'));
+    $('import').classList.toggle('accent', !lib);
     if (!lib) return;
     all = [...lib.entries.values()].filter((e) => !lib.hidden.has(e.id));
     all.sort(
@@ -239,7 +249,7 @@ export function mountLibrary(playable) {
   $('manage').onclick = manager.manage;
   $('new').onclick = () => manager.build();
   $('workflow').onclick = () => manager.build(true);
-  $('empty-analyze').onclick = $('analyze').onclick = manager.analysis;
+  $('analyze').onclick = manager.analysis;
   $('seed-restore').onclick = manager.restore;
   function importFile(file) {
     if (!file) return;
@@ -257,7 +267,7 @@ export function mountLibrary(playable) {
       );
     });
   }
-  $('empty-import').onclick = $('import').onclick = () => $('import-file').click();
+  $('import').onclick = () => $('import-file').click();
   $('import-file').onchange = (e) => {
     importFile(e.target.files[0]);
     e.target.value = '';
@@ -315,6 +325,7 @@ export function mountLibrary(playable) {
     const counts = new Map([['all', results.length]]);
     for (const e of results) counts.set(e.kind, (counts.get(e.kind) || 0) + 1);
     const nav = $('nav'),
+      restoreFocus = nav.contains(document.activeElement),
       scroll = nav.scrollTop,
       left = nav.scrollLeft;
     nav.replaceChildren();
@@ -328,6 +339,7 @@ export function mountLibrary(playable) {
         'kb-nav-item',
       );
       b.dataset.kind = kind;
+      b.classList.toggle('kb-zero', !counts.get(kind));
       b.setAttribute('aria-pressed', String(category === kind));
       b.append(icon(kind), tag('span', '', labels[kind]), tag('i', '', String(counts.get(kind) || 0)));
       nav.append(b);
@@ -339,6 +351,7 @@ export function mountLibrary(playable) {
     }
     nav.scrollTop = scroll;
     nav.scrollLeft = left;
+    if (restoreFocus) nav.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
     rows =
       category === 'selected'
         ? results.filter((e) => lib.selected.has(e.id))
@@ -373,12 +386,14 @@ export function mountLibrary(playable) {
       ...Array.from({ length: pages }, (_, n) => new Option(n + 1 + ' / ' + pages, n)),
     );
     $('page').value = String(page);
+    $('page').closest('.kb-pages').hidden = pages === 1;
     $('range').textContent = rows.length
       ? start + 1 + ' – ' + (start + visible.length) + ' / ' + rows.length
       : '0 项';
     $('scroll').scrollTop = 0;
     $('no-results').hidden = !!visible.length;
-    $('all-visible').disabled = !visible.some((e) => !blocked(e, lib));
+    selectable = visible.filter((e) => !blocked(e, lib));
+    $('all-visible').disabled = !selectable.length;
     tileObserver = new IntersectionObserver(
       (records) => {
         for (const r of records)
@@ -527,6 +542,10 @@ export function mountLibrary(playable) {
     }
     $('selected-view').textContent = '已选 ' + count;
     $('selected-view').setAttribute('aria-pressed', String(category === 'selected'));
+    $('grid').classList.toggle('kb-selecting', count > 0);
+    $('outputs').hidden = $('group').hidden = $('clear').hidden = !count;
+    $('all-visible').textContent =
+      selectable.length && selectable.every((e) => lib.selected.has(e.id)) ? '取消本页' : '选择本页';
     for (const id of ['clear', 'manifest', 'originals', 'share']) $(id).disabled = !count;
     $('group').disabled = count < 2;
     $('select').disabled = !active || blocked(active, lib);
@@ -550,9 +569,8 @@ export function mountLibrary(playable) {
   }
   $('select').onclick = () => toggle(active);
   $('all-visible').onclick = () => {
-    const items = rows.slice(page * pageSize, (page + 1) * pageSize).filter((e) => !blocked(e, lib));
-    const clear = items.every((e) => lib.selected.has(e.id));
-    for (const e of items)
+    const clear = selectable.every((e) => lib.selected.has(e.id));
+    for (const e of selectable)
       if (clear) lib.selected.delete(e.id);
       else lib.selected.add(e.id);
     repo.persist(lib);
@@ -657,9 +675,6 @@ export function mountLibrary(playable) {
       tableRow(dl, '引擎', p.engine);
       tableRow(dl, '位置', f?.path || e.preview?.scene);
       tableRow(dl, '文件', f?.size ? bytesLabel(f.size) : null);
-      tableRow(dl, '指纹', f?.sha256);
-      tableRow(dl, '节点 UUID', f?.uuid);
-      tableRow(dl, '来源提交', p.revision);
       if (e.module) {
         tableRow(
           dl,
@@ -672,7 +687,6 @@ export function mountLibrary(playable) {
           e.module.external?.map?.((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join('、'),
         );
       }
-      tableRow(dl, '标识', e.id);
       el.append(dl);
       for (const t of [
         e.userNote,
@@ -695,6 +709,14 @@ export function mountLibrary(playable) {
         );
         el.append(link);
       }
+      const ids = tag('details', 'kb-ids');
+      const fields = tag('dl');
+      tableRow(fields, '指纹', f?.sha256);
+      tableRow(fields, '节点 UUID', f?.uuid);
+      tableRow(fields, '来源提交', p.revision);
+      tableRow(fields, '标识', e.id);
+      ids.append(tag('summary', '', '查看指纹与标识'), fields);
+      el.append(ids);
       return;
     }
     const refs = new Set();

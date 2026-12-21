@@ -1,6 +1,6 @@
 import { $, element } from '../ui/dom.js';
 import { reviewBrush } from './brush.js';
-import { fmtTime, shortTime, kindLabel, describe, eventDetail } from './format.js';
+import { fmtTime, shortTime, recordLabel, describe, eventDetail } from './format.js';
 
 export function createJournal({ state, chartState }) {
   const { review } = state;
@@ -23,6 +23,9 @@ export function createJournal({ state, chartState }) {
   function renderJournal() {
     const s = chartState(),
       host = $('journal-rows');
+    const session = $('history-select');
+    session.toggleAttribute('data-history', !!s && s !== review.active);
+    session.title = session.selectedOptions[0]?.textContent || '切换审阅会话';
     document
       .querySelectorAll('[data-filter]')
       .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === review.filter)));
@@ -67,10 +70,12 @@ export function createJournal({ state, chartState }) {
     for (const row of entries.slice().reverse()) {
       const item = element('div', 'journal-row'),
         time = element('time', '', fmtTime(row.elapsedMs));
+      if (row.kind) item.dataset.kind = row.kind;
       time.title = row.at || '';
       if (s === review.active && row.supersededBy == null && Number.isFinite(row.elapsedMs)) {
         const seek = element('button', 'seek-record');
         seek.title = '在时间线上回看 ' + time.textContent;
+        seek.setAttribute('aria-label', seek.title);
         seek.type = 'button';
         seek.append(time);
         seek.onclick = () => state.tools.timeline.jump(row);
@@ -81,7 +86,7 @@ export function createJournal({ state, chartState }) {
           ? '性能'
           : review.filter === 'events'
             ? row.kind
-            : kindLabel[row.kind] || row.kind;
+            : recordLabel(row);
       item.append(element('span', 'tag', type));
       const desc = element('div', 'journal-detail');
       if (review.filter === 'performance')
@@ -95,7 +100,7 @@ export function createJournal({ state, chartState }) {
         review.filter === 'performance' ? row.source || '' : '',
       ].filter(Boolean);
       if (context.length) desc.append(element('small', '', context.join(' · ')));
-      if (row.target?.history) {
+      if (row.target?.history || row.objectNote) {
         const details = element('details');
         details.append(element('summary', '', '查看对象状态'));
         for (const target of row.targets || [row.target]) {

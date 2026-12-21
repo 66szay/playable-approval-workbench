@@ -5,13 +5,17 @@
       <h2 id="kb-title">知识库</h2>
     </div>
     <select id="kb-libraries" aria-label="切换知识库"></select>
-    <button type="button" id="kb-manage" title="管理本机知识库">管理</button>
+    <button type="button" id="kb-manage" aria-label="管理本机知识库" title="管理本机知识库">
+      <span>管理</span>
+    </button>
     <button type="button" id="kb-overview" title="来源项目、依赖与开发阶段">项目概览</button>
     <div class="kb-spacer"></div>
-    <button type="button" id="kb-import">导入知识库</button>
-    <button type="button" id="kb-analyze">分析项目</button>
-    <button type="button" id="kb-new" class="accent">＋ 新建项目库</button>
-    <button type="button" id="kb-close" aria-label="关闭知识库" title="返回试玩工作台">✕</button>
+    <div id="kb-sources" role="group" aria-label="添加知识库">
+      <button type="button" id="kb-import" title="导入 .playkb.zip 知识库">导入知识库</button>
+      <button type="button" id="kb-analyze" title="从本机项目提取资源、组件与脚本">分析项目</button>
+    </div>
+    <button type="button" id="kb-new">新建项目库</button>
+    <button type="button" id="kb-close" aria-label="关闭知识库" title="返回试玩工作台"></button>
     <input hidden type="file" id="kb-import-file" accept=".zip,application/zip" />
   </header>
   <div class="kb-toast" id="kb-message" role="status" hidden></div>
@@ -29,12 +33,9 @@
         <path d="m42 5 9 4-9 5-9-5Z" fill="currentColor" />
       </svg>
       <h3>建立项目知识库</h3>
-      <p>导入已有知识库，或从项目目录提取资源、组件与脚本。数据只在本机处理。</p>
-      <div>
-        <button id="kb-empty-import" class="accent">选择知识库 ZIP</button
-        ><button id="kb-empty-analyze">从项目建立</button>
-      </div>
-      <p>也可以把 .playkb.zip 拖入此处</p>
+      <p>拖入 .playkb.zip，或从项目提取资源、组件与脚本。</p>
+      <div id="kb-empty-actions"></div>
+      <small>文件仅在本机处理</small>
       <button type="button" id="kb-seed-restore" hidden>恢复随附知识库</button>
     </div>
   </div>
@@ -91,11 +92,11 @@
           <h3 id="kb-entry-title"></h3>
         </div>
         <button id="kb-select" class="accent">选中</button>
-        <button id="kb-hide-detail" aria-label="收起详情">✕</button>
+        <button id="kb-hide-detail" aria-label="收起详情" title="收起详情"></button>
       </div>
       <div id="kb-screen">
         <div id="kb-preview"></div>
-        <button id="kb-enlarge" title="放大预览" aria-label="放大预览">⛶</button>
+        <button id="kb-enlarge" title="放大预览" aria-label="放大预览"></button>
       </div>
       <div class="kb-tabs">
         <button id="kb-info" data-kbtab="info" aria-pressed="true">来源</button>
@@ -113,12 +114,16 @@
     <footer class="kb-dock">
       <span id="kb-storage"></span>
       <div class="kb-spacer"></div>
-      <button id="kb-selected-view" aria-pressed="false">已选 0</button>
-      <button id="kb-clear" class="text-button">清空</button>
-      <button id="kb-group">建立组合</button>
-      <button id="kb-manifest">导出选型 JSON</button>
-      <button id="kb-originals">提取原件</button>
-      <button id="kb-share">分享所选</button>
+      <div role="group" aria-label="当前选型" class="kb-tools">
+        <button id="kb-selected-view" aria-pressed="false" title="查看或退出已选列表">已选 0</button>
+        <button id="kb-clear" class="text-button" title="清空选型">清空</button>
+        <button id="kb-group" title="选择至少两项建立组合">建立组合</button>
+      </div>
+      <div role="group" aria-label="导出选型" class="kb-tools" id="kb-outputs">
+        <button id="kb-manifest" title="导出选型清单，不含原件">导出选型 JSON</button>
+        <button id="kb-originals">提取原件</button>
+        <button id="kb-share" title="导出包含依赖的选型库">分享所选</button>
+      </div>
       <button id="kb-workflow" class="accent">生成项目工作流</button>
     </footer>
   </div>
@@ -130,7 +135,7 @@
 <dialog id="kb-modal" class="kb-subdialog" aria-labelledby="kb-modal-title">
   <header>
     <h2 id="kb-modal-title"></h2>
-    <button id="kb-modal-close" aria-label="关闭子窗口">✕</button>
+    <button id="kb-modal-close" aria-label="关闭子窗口" title="关闭子窗口"></button>
   </header>
   <div id="kb-modal-content"></div>
   <p id="kb-error" role="alert" hidden></p>

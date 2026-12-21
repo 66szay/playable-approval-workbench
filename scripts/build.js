@@ -12,6 +12,7 @@ const practice = Buffer.from(read('src/skills/playable-parameter-shell/assets/su
   'base64',
 );
 const output = join(root, 'distribution');
+const blank = template('projects/blank');
 const vendor = [
   ['fflate', 'fflate-0.8.2.min.js'],
   ['acorn', 'acorn-8.14.1.js'],
@@ -62,14 +63,16 @@ function render(edition) {
   const full = edition === 'full';
   const styles = [
     'ui/theme',
+    'ui/tokens',
     'ui/base',
+    'ui/controls',
     ...(full ? ['editor/gizmo', 'editor/pick-preview'] : []),
     'workspace/panels',
     'files/drop',
     'ui/viewport',
     'ui/update',
     'ui/layout',
-    ...(!full ? ['ui/lite'] : []),
+    full ? 'review/object-note' : 'ui/lite',
     'packages/panel',
     'channels/dialog',
     'approval/dialog',
@@ -83,6 +86,11 @@ function render(edition) {
     'projects/toolbar',
     'collaboration/panel',
     'collaboration/desktop',
+    'projects/welcome',
+    'ui/chrome',
+    'ui/stage',
+    'workspace/tools',
+    'ui/motion',
   ]
     .map((file) => read('src/' + file + '.css'))
     .join('\n');
@@ -95,7 +103,7 @@ function render(edition) {
     JSON.stringify(read('scripts/kbtools/project_runner.py')).replace(/</g, '\\u003c') +
     ';\n' +
     'window.reviewPackage = ' +
-    JSON.stringify({ edition, release, runtimeBase64 }).replace(/</g, '\\u003c') +
+    JSON.stringify({ edition, release, runtimeBase64, blank }).replace(/</g, '\\u003c') +
     ';';
   const host = bundle('host/' + edition).replace('{{PRACTICE_HTML}}', practice);
   const script = ['/*\n' + read('LICENSE') + '*/', vendor, spine, config, host].join('\n;\n');
@@ -120,7 +128,7 @@ function render(edition) {
 }
 
 const manifest = { version: release.version };
-const files = new Map();
+const files = new Map([['blank-project.html', blank]]);
 for (const edition of ['full', 'lite']) {
   const file = edition === 'full' ? 'playable-workbench.html' : 'playable-workbench-lite.html';
   if (existsSync(join(output, file))) {

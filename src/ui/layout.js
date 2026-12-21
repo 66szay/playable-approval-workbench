@@ -1,3 +1,5 @@
+import './chrome.js';
+
 (() => {
   const main = document.querySelector('main');
   const workspace = document.querySelector('.workspace');

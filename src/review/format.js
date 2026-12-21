@@ -33,6 +33,7 @@ const kindLabel = {
   error: '错误',
   load: '载入',
 };
+export const recordLabel = (row) => (row.objectNote ? '对象批注' : kindLabel[row.kind] || row.kind);
 function formatEdit(row) {
   const changes = [];
   for (const [key, title] of Object.entries(fields))
@@ -107,26 +108,26 @@ function makeSummary(s) {
     ]
       .filter(Boolean)
       .join(' · ');
-    lines.push('', (kindLabel[r.kind] || r.kind) + ' [' + context + '] ' + describe(r));
+    lines.push('', recordLabel(r) + ' [' + context + '] ' + describe(r));
     if (r.targets) lines.push('关联对象 ' + r.targets.map((t) => t.path || t.name).join('、'));
     if (r.changes)
       for (const change of r.changes)
         lines.push((change.target.path || change.target.name) + ' · ' + formatEdit(change));
-    if (r.target?.transform) lines.push('局部变换 ' + JSON.stringify(r.target.transform));
-    if (r.target?.history) {
+    if (r.target?.transform && !r.objectNote) lines.push('局部变换 ' + JSON.stringify(r.target.transform));
+    if (r.target && (r.target.history || r.objectNote)) {
       for (const t of r.targets || [r.target]) {
-        lines.push(
-          '历史对象 ' +
-            t.name +
-            ' · ' +
-            (t.history.source === 'hierarchy'
+        if (t.history) {
+          const source =
+            t.history.source === 'hierarchy'
               ? '历史层级'
               : t.history.source === 'state-hit'
                 ? '状态重绘'
                 : t.history.source === 'replayed-hit'
                   ? '场景重演'
-                  : '记录范围近似命中'),
-        );
+                  : '记录范围近似命中';
+          lines.push('历史对象 ' + t.name + ' · ' + source);
+        } else lines.push('现场对象 ' + t.name);
+        if (r.objectNote && t.transform) lines.push('局部变换 ' + JSON.stringify(t.transform));
         if (t.bounds) lines.push('屏幕范围 ' + JSON.stringify(t.bounds));
         if (t.worldPosition) lines.push('世界位置 ' + JSON.stringify(t.worldPosition));
         if (t.reviewState) lines.push('公开状态 ' + JSON.stringify(t.reviewState));

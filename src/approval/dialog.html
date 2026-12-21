@@ -1,26 +1,28 @@
 <dialog id="pkg-approval" aria-labelledby="pkg-approval-title">
   <form method="dialog">
-    <div class="panel-head"><h2 id="pkg-approval-title">场景节点树和参数审批</h2><button value="cancel">关闭</button></div>
+    <div class="panel-head"><h2 id="pkg-approval-title">节点与参数审批</h2><button value="cancel">关闭</button></div>
     <p id="pkg-subject"></p>
-    <div id="pkg-summary"></div>
-    <section id="pkg-history-proposals" hidden>
-      <strong id="pkg-history-count"></strong>
-      <p>建议仅供复核，审批决定只适用于导入原件。导出的建议均保持待确认。</p>
-      <div id="pkg-history-list"></div>
-      <button type="submit" value="proposals" id="pkg-history-export">仅导出待确认建议 JSON</button>
-    </section>
-    <div id="pkg-replay-reference" hidden>
-      <img id="pkg-replay-picture" alt="回放定位画面">
-      <div>
-        <label><input type="checkbox" id="pkg-include-replay"><span id="pkg-replay-caption"></span></label>
-        <small id="pkg-replay-hint"></small>
+    <div id="pkg-summary" tabindex="0" role="region" aria-label="节点与参数清单"></div>
+    <div class="pkg-observations">
+      <section id="pkg-history-proposals" hidden>
+        <strong id="pkg-history-count"></strong>
+        <p>仅审批原件，建议导出后仍待确认。</p>
+        <div id="pkg-history-list"></div>
+        <button type="submit" value="proposals" id="pkg-history-export">仅导出待确认建议 JSON</button>
+      </section>
+      <div id="pkg-replay-reference" hidden>
+        <img id="pkg-replay-picture" alt="回放定位画面">
+        <div>
+          <label><input type="checkbox" id="pkg-include-replay"><span id="pkg-replay-caption"></span></label>
+          <small id="pkg-replay-hint"></small>
+        </div>
       </div>
+      <label>布局与点选实测<textarea id="pkg-scene-note" placeholder="移动节点、命中位置、重开效果"></textarea></label>
+      <label>玩法参数实测<textarea id="pkg-param-note" placeholder="调参前后的画面或玩法变化"></textarea></label>
+      <label>审阅人<input id="pkg-reviewer" maxlength="80"></label>
+      <p id="pkg-review-status" role="status"></p>
+      <div class="pkg-actions"><button value="changes">退回修改</button><button class="primary" value="approve">通过并导出审批 JSON</button></div>
     </div>
-    <label>布局与点选实测<textarea id="pkg-scene-note" placeholder="记录移动的节点、命中位置和重开效果"></textarea></label>
-    <label>玩法参数实测<textarea id="pkg-param-note" placeholder="记录参数修改前后，实际画面或玩法如何变化"></textarea></label>
-    <label>审阅人<input id="pkg-reviewer" maxlength="80"></label>
-    <p id="pkg-review-status" role="status"></p>
-    <div class="pkg-actions"><button value="changes">退回修改</button><button class="primary" value="approve">通过并导出审批 JSON</button></div>
   </form>
 </dialog>
 {{include:approval/history-edits}}

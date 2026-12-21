@@ -1,0 +1,53 @@
+/* Shared by full, lite and the desktop host. The palette lives in theme.css. */
+:root {
+  --font-ui: Inter, 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+  --mono: 'Cascadia Mono', Consolas, monospace;
+  --ui-caption: 12px;
+  --ui-body: 13px;
+  --ui-title: 14px;
+  --ui-heading: 16px;
+  --ui-dialog: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --bar-height: 48px;
+  --bar-inset: var(--space-4);
+  --control: 32px;
+  --icon-size: 16px;
+  --icon-emphasis: 18px;
+  --icon-stroke: 1.7;
+  --radius-control: 7px;
+  --radius-item: 8px;
+  --radius-panel: 12px;
+  --disabled-opacity: 0.45;
+
+  --hint-hover-delay: 280ms;
+  --hint-focus-delay: 120ms;
+  --time-press: 85ms;
+  --time-hover: 140ms;
+  --time-switch: 185ms;
+  --time-dialog: 210ms;
+  --ease-out: cubic-bezier(0.2, 0.75, 0.18, 1);
+  --ease-in: cubic-bezier(0.4, 0, 0.8, 0.3);
+  --hover-lift: -2px;
+  --enter-offset: 8px;
+  --press-scale: 0.89;
+}
+
+:root,
+[data-theme] {
+  --rule: 1px solid var(--line-muted);
+  --control-border: 1px solid var(--line);
+  --focus-ring: 2px solid var(--accent);
+  --selected-fill: var(--tint);
+  --selected-ink: var(--accent);
+  --action-fill: var(--solid);
+  --action-ink: var(--on-solid);
+  --action-hover: color-mix(in srgb, var(--solid) 92%, var(--on-solid));
+  --quiet-hover: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  --modal-shade: #05060a99;
+  --modal-shadow: 0 20px 60px var(--shadow);
+}

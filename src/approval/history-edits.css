@@ -4,14 +4,15 @@
   overflow: auto;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 16px;
-  font-size: 13px;
+  border: var(--control-border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--modal-shadow);
+  padding: var(--space-4);
+  font-size: var(--ui-body);
   overflow-wrap: anywhere;
 }
 #history-edit-dialog::backdrop {
-  background: rgb(0 0 0 / 0.4);
+  background: var(--modal-shade);
 }
 #history-edit-dialog form,
 #history-edit-dialog section,
@@ -33,11 +34,11 @@
   flex: none;
 }
 #history-edit-dialog section {
-  border-top: 1px solid var(--line);
-  padding: 12px 0 4px;
+  border-top: var(--rule);
+  padding: var(--space-3) 0 var(--space-1);
 }
 #history-edit-dialog h3 {
-  font-size: 13px;
+  font-size: var(--ui-body);
 }
 #history-edit-dialog p,
 #history-edit-dialog small {
@@ -58,9 +59,9 @@
   width: 100%;
   min-width: 0;
   padding: 6px;
-  border: 1px solid var(--line);
+  border: var(--control-border);
   background: var(--field);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
 }
 #history-edit-dialog textarea {
   resize: vertical;
@@ -69,7 +70,7 @@
 #pkg-history-list pre {
   padding: 10px;
   background: var(--field);
-  border-radius: 6px;
+  border-radius: var(--radius-item);
 }
 #history-edit-transforms summary {
   cursor: pointer;
@@ -84,7 +85,7 @@
 }
 .history-vector label {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   align-items: center;
   color: var(--muted);
 }
@@ -93,7 +94,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(100px, 42%);
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 #history-edit-params .param-error {
   grid-column: 1 / -1;

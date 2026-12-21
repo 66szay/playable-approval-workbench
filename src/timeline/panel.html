@@ -1,10 +1,13 @@
 <section id="timeline" aria-label="状态时间线">
   <div class="tl-actions">
-    <strong title="只录制当前打开的试玩">本轮时间线</strong>
+    <strong title="只录制当前打开的试玩">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM8 6v12M16 6v12M3 12h5m8 0h5"/></svg>
+      本轮时间线
+    </strong>
     <button id="timeline-record" type="button" aria-label="记录运行状态" aria-pressed="true" title="运行时自动记录状态，点击可暂停记录">
       <i></i><span>录制中</span>
     </button>
-    <div class="tl-playback">
+    <div class="tl-playback" role="group" aria-label="逐帧与回放">
       <button id="timeline-prev" type="button" aria-label="上一录制帧" title="上一录制帧 · ←" disabled>
         <svg viewBox="0 0 16 16"><path d="M2 2h2v12H2zM14 2 5 8l9 6z"/></svg>
       </button>

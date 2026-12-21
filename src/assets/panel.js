@@ -17,7 +17,6 @@ export function createAssetPanel({
   restart,
   lite,
 }) {
-  $('asset-search').onclick = (e) => e.stopPropagation();
   $('model-search').oninput = () => renderAssets();
   const payload = (url) => Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
   function clipboardBlob(source, mime) {
@@ -58,14 +57,9 @@ export function createAssetPanel({
     say(
       'asset-status',
       msg ||
-        (w.items.length
-          ? '已读取 ' +
-            w.items.length +
-            ' 项 · 已替换 ' +
-            w.staged.size +
-            ' 项 · ' +
-            (w.pending() ? '等待应用' : '与预览一致')
-          : '此 HTML 没有可识别的内嵌图片或音频。'),
+        (w.pending() || w.staged.size
+          ? '已替换 ' + w.staged.size + ' 项 · ' + (w.pending() ? '等待应用' : '已应用')
+          : ''),
     );
     if (s.collabPending !== w.pending()) {
       if (s.collabPending !== undefined || w.pending()) onEdit?.();
@@ -79,11 +73,14 @@ export function createAssetPanel({
     showResourceCards(w, $('asset-search').value, {
       models: reviewModels.combine(w.models, s.sceneModels),
       refreshModels: () => discoverModels(s),
-      previewModel: (m) =>
-        reviewModels.open(m, w, async (keys) => {
+      previewModel: (m, button) => {
+        const get = async (keys) => {
           if (current() !== s) throw Error('试玩已切换，请在新列表中打开模型');
           return (await request('material', { action: 'previewModels', keys })).value;
-        }),
+        };
+        if (button) reviewModels.thumbnail(button, m, w, get);
+        else reviewModels.open(m, w, get);
+      },
       editModel(owner) {
         if (lite) return;
         s.scope = owner.node;
@@ -170,7 +167,7 @@ export function createAssetPanel({
       if (current() === s)
         renderAssets(
           result.missing
-            ? '已替换 ' + result.replaced + ' 项 · ZIP 未包含 ' + result.missing + ' 个文件，已保留对应资源'
+            ? '已替换 ' + result.replaced + ' 项 · ZIP 缺少 ' + result.missing + ' 项，已保留原资源'
             : undefined,
         );
     },

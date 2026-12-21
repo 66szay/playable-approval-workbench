@@ -310,6 +310,14 @@ export function createWorkspace({
     toast,
     library,
     jumpTo,
+    managedProject: () => !!projects?.active,
+    async playCard(item, read) {
+      if (projects?.active) return projects.playCard(item, read);
+      const prior = current();
+      const content = await read();
+      if (projects?.active || current() !== prior) return;
+      if (api.confirmLeave('试玩')) return loadFile(new File([content], item.name, { type: 'text/html' }));
+    },
     load(file) {
       if (api.confirmLeave('载入候选')) return loadFile(file);
     },

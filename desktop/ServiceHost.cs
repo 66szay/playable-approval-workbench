@@ -83,6 +83,7 @@ namespace PlayableWorkbench
                     project = settings.project,
                     entry = settings.entry,
                     profile = settings.profile,
+                    managedProfile = settings.managedProfile,
                     inbox = settings.inbox,
                     codex = settings.codex,
                     runningCodex = RunningCodex()

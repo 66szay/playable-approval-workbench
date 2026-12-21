@@ -1,4 +1,5 @@
 import { paintRecording, trackWebGL, visible } from './recording-surface.js';
+import { encodeRecording, sizeRecording } from './picture.js';
 
 // Take the copy synchronously with the node sample, before the game can paint
 // the next pose. Only compression and decoding of inert DOM layers are async.
@@ -28,12 +29,10 @@ export function createPictureSampler(recording) {
     const layers = Array.from(document.querySelectorAll('canvas,video')).filter(visible);
     if (!layers.some((el) => el.localName === 'canvas' && el.width && el.height && gl.image(el))) return;
     const { width, height } = info.viewport;
-    const scale = Math.min(1, 800 / Math.max(width, height));
     const canvas =
       pool.pop() ||
       (typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1) : document.createElement('canvas'));
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
+    sizeRecording(canvas, width, height);
     if (!started && !info.stop) {
       const ready = layers.some((el) => {
         const image = gl.image(el);
@@ -52,13 +51,7 @@ export function createPictureSampler(recording) {
     });
     ++pending;
     return painted
-      .then(async (surface) => {
-        const blob = canvas.convertToBlob
-          ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.88 })
-          : await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
-        if (blob?.size && blob.size <= 295000 && blob.type === 'image/jpeg')
-          return { blob, width: canvas.width, height: canvas.height, surface };
-      })
+      .then(async (surface) => ({ ...(await encodeRecording(canvas)), surface }))
       .catch(() => undefined)
       .finally(() => {
         pool.push(canvas);

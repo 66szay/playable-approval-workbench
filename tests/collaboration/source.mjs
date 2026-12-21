@@ -183,7 +183,7 @@ try {
   await page.goto(app.link());
   await click('#co-entry');
   await wait(() => app.store.get('snapshot')?.packages[0]?.hash === sha(demo));
-  await click('#co-sessions');
+  await click('#co-new');
   await action('新建工程写入会话');
   await $('#co-dialog').waitFor({ state: 'hidden' });
   await wait(() => app.chat.mode === 'workspace-write');

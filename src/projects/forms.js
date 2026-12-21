@@ -22,14 +22,15 @@ import {
 
 const cancel = () => link('back', '取消');
 const grid = (a, b) => '<div class="pj-grid">' + a + b + '</div>';
-function storage() {
+function storage(sourceFolder) {
   return (
     '<div class="pj-field"><span>保存位置</span><div class="pj-storage">' +
-    '<span id="pj-folder-name">此浏览器 · 本机保存</span>' +
-    (window.showDirectoryPicker
-      ? action('pick', '选择工程目录', '', '', 'folder') + link('unpick', '取消目录')
+    '<span id="pj-folder-name"></span>' +
+    (window.showDirectoryPicker || document.body.hasAttribute('data-native')
+      ? action('pick', sourceFolder ? '更改目录' : '选择父目录', '', '', 'folder') +
+        link('unpick', sourceFolder ? '恢复原目录' : '取消目录')
       : '') +
-    '</div><p id="pj-store-help" class="pj-help">长期维护建议选目录。浏览器数据清除前，请先导出工程备份。</p></div>'
+    '</div><p id="pj-store-help" class="pj-help"></p></div>'
   );
 }
 const optional = (body, title = '更多信息') =>
@@ -43,10 +44,10 @@ export const fileChooser = () =>
   primary('folder', '选择项目目录', '', 'folder') +
   action('files', '选择 HTML / ZIP') +
   '</div>';
-function projectFields(name, engine, source, brief) {
+function projectFields(name, engine, source, brief, sourceFolder) {
   return (
     grid(field('name', '工程名称', name, '例如，房车旅行'), engineField(engine)) +
-    storage() +
+    storage(sourceFolder) +
     optional(
       area('brief', '需求和说明', brief, '目标、范围、待处理事项') +
         field('source', '关联源码或原项目', source, '工程目录、Git 提交或构建清单', 2000),
@@ -140,7 +141,9 @@ export function picker(c) {
       return form(
         '打开工作台工程',
         '<div class="pj-open-buttons">' +
-          (window.showDirectoryPicker ? action('disk', '打开工程目录', '', '', 'folder') : '') +
+          (window.showDirectoryPicker || document.body.hasAttribute('data-native')
+            ? action('disk', '打开工程目录', '', '', 'folder')
+            : '') +
           action('portable', '选择 .playproj.zip', '', '', 'archive') +
           '</div>' +
           hint('选择含 .workbench 的工程根目录，或将工程备份还原到本机。') +
@@ -152,14 +155,18 @@ export function picker(c) {
     case 'import':
     case 'add':
       return form(
-        c.page === 'import' ? '导入已有项目' : '纳入新包体',
+        c.page === 'import' ? '导入已有项目' : '导入外部版本',
         '<div class="pj-drop" data-drop="files">' +
           icon('folder') +
           '<h3>选择一个项目，或拖入试玩包</h3>' +
           hint('只读检查 HTML、Cocos 工程、历史清单和 ZIP。可在下一步选择要保存的内容。') +
           fileChooser() +
           '</div>' +
-          hint('保留原目录与原件。外部源码仅作关联，项目脚本不会在扫描时执行。'),
+          hint(
+            c.page === 'import'
+              ? '选择项目目录后，默认将版本库保存在该目录。扫描时不会写入文件或运行项目脚本。'
+              : '保留原目录与原件。外部源码仅作关联，项目脚本不会在扫描时执行。',
+          ),
         cancel(),
       );
     case 'scan':
@@ -362,8 +369,9 @@ function scanPage(c) {
   const count = a.files.length;
   const hasGroups = a.files.some((f) => f.group);
   const mode = existing || count === 1 ? 'one' : hasGroups ? 'group' : 'separate';
-  const focus =
-    a.files.find((f) => c.chosen.has(f.sha256) && f.primary) || a.files.find((f) => c.chosen.has(f.sha256));
+  const focus = a.files
+    .filter((f) => c.chosen.has(f.sha256))
+    .sort((a, b) => b.modified - a.modified || Number(!!b.primary) - Number(!!a.primary))[0];
   const groups =
     option('one', '同一版本的多个包体', mode === 'one') +
     (hasGroups ? option('group', '按路径中的版本号归组', mode === 'group') : '') +
@@ -438,7 +446,7 @@ function scanPage(c) {
         ? optional(a.notes.map(hint).join(''), '查看排除项与扫描提示 · ' + a.notes.length)
         : '') +
       '</section><section class="pj-fields" id="pj-ownership" hidden><div id="pj-summary" class="pj-box"></div>' +
-      (!existing ? projectFields(a.name, a.engine, a.source, a.brief || '') : '') +
+      (!existing ? projectFields(a.name, a.engine, a.source, a.brief || '', a.sourceFolder) : '') +
       (count
         ? grid(
             select('mode', '版本归属', groups),

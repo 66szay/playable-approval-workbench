@@ -9,32 +9,8 @@ import subprocess
 import sys
 import tempfile
 from playwright.sync_api import sync_playwright, expect
-from verify_projects import act, files, GAME, WORKBENCH, LITE, backup
+from verify_projects import act, files, GAME, WORKBENCH, LITE, backup, route_picker
 from review_test_support import ROOT, native_file_context
-
-
-def route_picker(context, page, directory):
-    # Native test-directory handle, disposable browser profile. No OS dialogs.
-    page.evaluate("""() => {
-        if(!window.folderBridge) {
-          window.folderBridge = true;
-          const receive = async e=>{
-            e.preventDefault();e.stopImmediatePropagation();
-            if(e.type==='drop') window.folder=await e.dataTransfer.items[0].getAsFileSystemHandle();
-          };
-          for(const type of ['dragenter','dragover','drop'])window.addEventListener(type,receive,true);
-        }
-        window.folder=null;
-        window.showDirectoryPicker=async()=>window.folder;
-    }""")
-    cdp = context.new_cdp_session(page)
-    for kind in ["dragEnter", "dragOver", "drop"]:
-        cdp.send(
-            "Input.dispatchDragEvent",
-            dict(type=kind, x=12, y=12, data=dict(items=[], files=[str(directory)], dragOperationsMask=1)),
-        )
-    page.wait_for_function("name=>window.folder?.kind==='directory'&&folder.name===name", arg=directory.name)
-    cdp.detach()
 
 
 def cli(root, *args):
@@ -49,6 +25,74 @@ def cli(root, *args):
         *map(str, args),
     ]
     return json.loads(subprocess.check_output(command))
+
+
+def verify_directory_import(ctx, page, src, out):
+    loc = page.locator
+    source = src / "hope-rv-trip-cocos"
+    (source / "build").mkdir(parents=True)
+    original = {
+        "package.json": b'{"creator":{"version":"3.8.8"}}',
+        "index.html": b'<script src="app.js"></script>',
+        "build.json": b'{"entry":"build/v1.html"}',
+        "build/v1.html": GAME,
+        "build/v2.html": GAME + b"<!--v2-->",
+    }
+    for name, data in original.items():
+        (source / name).write_bytes(data)
+    manifest = source / ".workbench/project.json"
+    act(page, "import")
+    route_picker(ctx, page, source)
+    page.evaluate("""() => {
+        window.pickCount = 0;
+        window.showDirectoryPicker = async () => { window.pickCount++; return window.folder; };
+    }""")
+    act(page, "folder")
+    act(page, "scan-next")
+    expect(loc("#pj-folder-name")).to_have_text(source.name)
+    expect(loc("#pj-engine")).to_have_value("cocos")
+    expect(loc("[data-pj=unpick]")).to_be_hidden()
+    if out:
+        loc("#pj-dialog").screenshot(path=out / "import-directory.png")
+    loc("#pj-name").fill("房车旅行")
+    act(page, "scan-prev")
+    act(page, "scan-next")
+    expect(loc("#pj-folder-name")).to_have_text(source.name)
+    assert not (source / ".workbench").exists()
+    act(page, "confirm-scan")
+    expect(loc("#pj-current")).to_have_text("房车旅行")
+    expect(loc("#pj-open-folder")).to_be_hidden()
+    assert page.evaluate("window.pickCount") == 1
+    assert not (source / source.name).exists() and not (source / "房车旅行").exists()
+    assert len(json.loads(manifest.read_bytes())["versions"]) == 2
+    assert all((source / name).read_bytes() == data for name, data in original.items())
+    loc("#pj-switch").click()
+    act(page, "settings")
+    expect(loc("#pj-page")).to_contain_text("仅开发目录")
+    act(page, "leave")
+
+    # Selecting the same root again must neither nest a project nor replace its history.
+    previous = manifest.read_bytes()
+    act(page, "import")
+    act(page, "folder")
+    act(page, "scan-next")
+    act(page, "pick")
+    expect(loc("#pj-folder-name")).to_have_text(source.name)
+    act(page, "confirm-scan")
+    expect(loc("#pj-message")).to_contain_text("打开工程")
+    assert not (source / source.name).exists() and manifest.read_bytes() == previous
+    other = src / "另存目录"
+    other.mkdir()
+    route_picker(ctx, page, other)
+    act(page, "pick")
+    expect(loc("#pj-folder-name")).to_have_text(other.name)
+    act(page, "unpick")
+    expect(loc("#pj-folder-name")).to_have_text(source.name)
+    act(page, "pick")
+    act(page, "confirm-scan")
+    expect(loc("#pj-dialog")).to_be_hidden()
+    assert (other / ".workbench/project.json").is_file() and not (other / source.name).exists()
+    assert manifest.read_bytes() == previous
 
 
 def test(pw, out):
@@ -90,12 +134,19 @@ def test(pw, out):
             if out:
                 page.screenshot(path=out / "import.png")
             act(page, "confirm-scan")
+            page.locator("#pj-switch").click()
             expect(loc(".pj-version")).to_have_count(3)
+            parent = work
+            work = next(p for p in parent.iterdir() if p.is_dir())
             manifest = work / ".workbench" / "project.json"
             doc = json.loads(manifest.read_bytes())
+            active = next(f for v in doc['versions'] for f in v['packages'] if f['id']==doc['current'])
+            assert hashlib.sha256((work/'index.html').read_bytes()).hexdigest() == active['sha256']
+            assert json.loads((work/'build.json').read_bytes()) == {'entry':'index.html','checks':[]}
+            assert (work/'inbox').is_dir()
             assert all(v["origin"] == "unknown" for v in doc["versions"])
             assert sorted(len(v["packages"]) for v in doc["versions"]) == [1, 1, 2]
-            assert (work / "保留.txt").read_text(encoding="utf8") == "原样"
+            assert (parent / "保留.txt").read_text(encoding="utf8") == "原样"
             assert cli(work, "verify")["files"] == 4
             assert expected == {p.relative_to(src): p.read_bytes() for p in src.rglob("*") if p.is_file()}
             # Write real deliverables into the disposable project. A pre-existing
@@ -122,6 +173,7 @@ def test(pw, out):
             other = ctx.new_page()
             other.goto(LITE.as_uri())
             act(other, "resume")
+            other.locator("#pj-switch").click()
             expect(other.locator(".pj-version")).to_have_count(3)
             act(page, "activity")
             act(page, "log")
@@ -139,8 +191,14 @@ def test(pw, out):
             act(page, "leave")
             page.reload()
             act(page, "open")
+            (work / "index.html").write_bytes(b"<!-- manually edited -->")
+            (work / "build.json").unlink()
+            (work / "inbox").rmdir()
             route_picker(ctx, page, work)
             act(page, "disk")
+            page.locator("#pj-switch").click()
+            assert (work / "index.html").read_bytes() == b"<!-- manually edited -->"
+            assert (work / "inbox").is_dir() and (work / "build.json").is_file()
             expect(loc(".pj-version")).to_have_count(3)
             act(page, "settings")
             # Simulate a missing file only in this disposable fixture.
@@ -180,15 +238,20 @@ def test(pw, out):
             cli(work, "backup", archived)
             act(page, "open")
             files(page, "#pj-archive", archived)
+            route_picker(ctx, page, parent)
             act(page, "unpack")
+            page.locator("#pj-switch").click()
             expect(loc(".pj-version")).to_have_count(5)
             copied, _ = backup(page)
             assert copied["id"] != doc["id"]
             assert copied["copiedFrom"] == doc["id"]
             assert copied["versions"][-1]["parentId"] == built["id"]
+            act(page, "leave")
+            verify_directory_import(ctx, page, root, out)
             assert not errors, errors
             return dict(
                 nativeHandles=True,
+                directoryImport=True,
                 oldFilesReadOnly=True,
                 missingFileRelinked=True,
                 folderDelivery=True,

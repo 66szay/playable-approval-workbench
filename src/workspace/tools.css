@@ -1,0 +1,307 @@
+/* Shared inspector actions. Scope these to the editor, never the embedded game. */
+.tool-cluster,
+#params-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+#params-actions {
+  padding: 0 6px 0 0;
+  margin-right: var(--space-1);
+  border-right: var(--rule);
+}
+:is(#assets-pane, #params-pane, #materials-pane) .tool-cluster button:not(.primary) {
+  flex: none;
+  width: calc(var(--control) - 2px);
+  min-height: calc(var(--control) - 2px);
+  padding: 0;
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+  border-radius: var(--radius-control);
+}
+:is(#assets-pane, #params-pane, #materials-pane)
+  .tool-cluster
+  button:enabled:not(.primary):is(:hover, :focus-visible) {
+  background: var(--hover);
+  color: var(--text);
+}
+#params-actions #params-defaults:enabled:is(:hover, :focus-visible),
+#assets-pane .tool-cluster #asset-reset:enabled:is(:hover, :focus-visible) {
+  color: var(--warning);
+}
+#assets-pane .resource-title {
+  padding: var(--space-1) var(--bar-inset);
+  min-height: var(--bar-height);
+  border-bottom: var(--rule);
+}
+#assets-pane {
+  font-family: var(--font-ui);
+  font-size: var(--ui-title);
+}
+#assets-pane button.primary {
+  background: var(--action-fill);
+  color: var(--action-ink);
+  border-color: var(--action-fill);
+}
+#assets-pane button.primary:is(:hover, :focus-visible):enabled {
+  background: var(--action-hover);
+  border-color: var(--action-hover);
+}
+@container (max-width: 300px) {
+  #params-pane .panel-title,
+  #assets-pane .resource-title {
+    padding-inline: 10px;
+  }
+}
+#params-title,
+.param-group summary small,
+.resource-groups summary span {
+  font-variant-numeric: tabular-nums;
+}
+#params-status,
+.lite #params-status {
+  padding-top: var(--space-2);
+  font-size: var(--ui-caption);
+}
+.param-panel {
+  --space: clamp(var(--space-2), 3.5cqi, 14px);
+}
+#params-filter {
+  padding-block: var(--space-2);
+}
+#params-fields:not(:empty),
+#assets-pane .resource-groups {
+  padding: var(--space-2);
+  gap: var(--space-2);
+  background: var(--surface);
+}
+.param-group,
+.asset-card,
+.model-card {
+  border: var(--rule);
+  border-radius: var(--radius-item);
+}
+.param-group summary,
+#assets-pane .resource-groups > details > summary {
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+  min-height: 40px;
+  height: auto;
+  font-size: var(--ui-body);
+  font-weight: 600;
+  background: var(--field);
+  border-color: var(--line-muted);
+  border-radius: var(--radius-item);
+}
+.param-group[open] summary {
+  border-radius: var(--radius-item) var(--radius-item) 0 0;
+  border-bottom: var(--rule);
+}
+.param-group summary:is(:hover, :focus-visible),
+#assets-pane .resource-groups > details > summary:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--hover);
+}
+.param-group summary::after,
+.resource-groups summary::after {
+  border-width: 0 1.5px 1.5px 0;
+  border-color: currentColor;
+}
+.param-group .param-change-badge,
+.param-item.modified .param-label {
+  color: var(--selected-ink);
+}
+.param-group .param-item,
+.lite .param-group .param-item {
+  padding: var(--space-2) 0 10px;
+}
+.param-item .param-field {
+  gap: var(--space-1);
+}
+.param-item .param-hint {
+  line-height: 1.5;
+  user-select: text;
+}
+:is(.param-label, .mat-field) .param-info {
+  display: inline-grid;
+  vertical-align: middle;
+  place-items: center;
+  width: 24px;
+  min-height: 22px;
+  padding: 0;
+  margin-left: 2px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.param-info::before {
+  content: 'i';
+  width: 12px;
+  line-height: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+:is(.param-label, .mat-field) .param-info:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--selected-ink);
+  background: var(--selected-fill);
+  border-color: transparent;
+}
+.param-panel input[type='range'] {
+  --track: linear-gradient(to right, var(--accent) var(--progress), var(--line) var(--progress));
+}
+.param-panel input[type='range']::-webkit-slider-runnable-track {
+  height: 5px;
+}
+.param-panel input[type='range']::-moz-range-track {
+  height: 5px;
+}
+.param-panel input[type='range']::-webkit-slider-thumb {
+  border: 2px solid var(--accent);
+  width: 15px;
+  height: 15px;
+}
+.param-panel input[type='range']::-moz-range-thumb {
+  border: 2px solid var(--accent);
+  width: 11px;
+  height: 11px;
+}
+
+/* Keep the two material scopes accessible even when a selection has no material. */
+#materials-pane .pane-body {
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+}
+#material-status {
+  color: var(--muted);
+}
+#materials-pane :is(#material-fields, #material-info):empty,
+#materials-pane label:has(#material-group:disabled),
+#materials-pane .tool-actions:has(button:disabled) {
+  display: none;
+}
+#materials-pane .tool-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+#materials-pane .tool-actions h3 {
+  grid-column: 1 / -1;
+}
+#materials-pane .field-label {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+#materials-pane .field-label select {
+  background: var(--field);
+}
+#materials-pane .mat-field input[type='range'] {
+  accent-color: var(--solid);
+}
+#material-fields details > summary {
+  padding: var(--space-2);
+  background: var(--field);
+  border-radius: var(--radius-item);
+}
+
+/* Resource browsing */
+#assets-pane .workspace-strip {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--rule);
+}
+#assets-pane .workspace-actions {
+  gap: 6px;
+}
+#assets-pane .workspace-actions input {
+  flex: 1 1 64px;
+}
+#assets-pane .workspace-actions:has(#asset-bind:disabled) {
+  display: none;
+}
+#asset-status:empty,
+.lite .workspace-strip:has(#asset-status:empty),
+.workspace-strip:has(#asset-bind:disabled):has(#asset-status:empty) {
+  display: none;
+}
+.workspace-strip:has(#asset-bind:disabled) #asset-status {
+  margin: 0;
+}
+#assets-pane #asset-bind {
+  padding-inline: 6px;
+}
+#assets-pane button,
+#assets-pane .workspace-actions input,
+.param-panel :is(input:not([type='checkbox']):not([type='range']), textarea, select),
+#params-filter .search {
+  border-radius: var(--radius-control);
+}
+#asset-apply {
+  margin-left: var(--space-1);
+}
+#assets-pane .resource-groups {
+  grid-template-columns: minmax(0, 1fr);
+}
+.resource-groups summary .ui-icon {
+  color: var(--muted);
+}
+.resource-groups details[open] > summary .ui-icon {
+  color: var(--selected-ink);
+}
+#group-image[open] summary span {
+  margin-left: auto;
+}
+#assets-pane :is(#asset-search, #model-search) {
+  width: 100%;
+  min-height: var(--control);
+  padding: 5px var(--space-2);
+  border-radius: var(--radius-control);
+}
+#assets-pane:has(#asset-bind:disabled) #asset-search {
+  display: none;
+}
+.asset-card.modified {
+  border-color: var(--accent);
+}
+#assets-pane .asset-actions button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: var(--ui-caption);
+}
+#assets-pane .asset-actions button:first-child,
+#assets-pane .asset-actions button:is(:hover, :focus-visible) {
+  background: var(--selected-fill);
+  color: var(--selected-ink);
+}
+@container (min-width: 311px) {
+  .asset-actions {
+    grid-auto-flow: dense;
+  }
+  .asset-actions button:first-child {
+    grid-column: 2;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .asset-card:not(:is(.modified, :hover, :focus-within)) .asset-actions button:not(:first-child) {
+    opacity: 0;
+  }
+  .asset-card:is(:hover, :focus-within) {
+    border-color: var(--accent);
+  }
+}
+@media (pointer: coarse) {
+  :is(#params-pane, #materials-pane) .panel-title {
+    padding-block: var(--space-1);
+  }
+  :is(#assets-pane, #params-pane, #materials-pane) .tool-cluster button:not(.primary) {
+    width: 36px;
+    min-height: 38px;
+  }
+  #assets-pane .asset-actions button {
+    min-height: 36px;
+  }
+}

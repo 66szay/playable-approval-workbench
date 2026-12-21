@@ -40,13 +40,16 @@ async function scenario(edition) {
     await p.waitForFunction(() => !document.getElementById('pj-dialog').hasAttribute('aria-busy'));
   };
   try {
+    await p.addInitScript(() => {
+      window.showDirectoryPicker = () => navigator.storage.getDirectory();
+    });
     await p.goto(app.link(edition));
     await p.waitForFunction(() => document.getElementById('co-root').textContent.includes('1 包'));
     await click('#project-menu');
     await pj('convert');
     await $('#pj-name').fill('协同回归 · ' + edition);
     await pj('create');
-    await pj('preview');
+    await $('#game-frame').waitFor();
     await click('[data-work=packages]');
     await click('#ch-open');
     await $('#ch-dialog').waitFor();

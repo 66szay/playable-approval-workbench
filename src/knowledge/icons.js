@@ -1,4 +1,11 @@
 const paths = {
+  close: 'M6 6l12 12M18 6 6 18',
+  enlarge: 'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',
+  manage: 'M4 7h8m4 0h4M4 17h4m4 0h8M16 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  overview: 'M4 4h16v16H4zM4 10h16M10 10v10',
+  import: 'M4 15v5h16v-5M12 3v12m-5-5 5 5 5-5',
+  analyze: 'M4 18V5h6l3 3h7v3M16 12a4 4 0 1 1 0 8 4 4 0 0 1 0-8M19 19l3 3M4 18h5',
+  new: 'M4 12h16M12 4v16',
   all: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
   model: 'm3 7 9-5 9 5v10l-9 5-9-5V7Zm0 0 9 5 9-5M12 12v10',
   effect: 'm12 3 2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3ZM4 3v4M2 5h4M19 16v5M16.5 18.5h5',

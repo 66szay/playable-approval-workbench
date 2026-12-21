@@ -13,11 +13,10 @@ export const showResourceCards = function (w, term, handlers) {
     b.onclick = fn;
     return b;
   };
-  const filtered = w.items.filter((a) =>
-    [a.name, a.resource, ...a.path].join(' ').toLowerCase().includes(term.toLowerCase()),
-  );
+  const needle = term.trim().toLowerCase();
   function card(a) {
     const row = el('article', 'asset-card');
+    row.classList.toggle('modified', w.staged.has(a.i));
     row.dataset.assetPath = a.resource;
     row.dataset.index = a.i;
     const image = a.mime.startsWith('image/'),
@@ -61,11 +60,11 @@ export const showResourceCards = function (w, term, handlers) {
     } else thumb.textContent = '♫';
     const actions = el('div', 'asset-actions');
     const lite = window.reviewPackage.edition === 'lite';
-    if (image && !lite) actions.append(btn('复制', () => handlers.copy(a)));
     actions.append(btn('替换', () => handlers.replace(a)));
+    if (w.staged.has(a.i)) actions.append(btn('恢复', () => handlers.restore(a)));
+    if (image && !lite) actions.append(btn('复制', () => handlers.copy(a)));
     if (image && !lite) actions.append(btn('粘贴', () => handlers.paste(a)));
     if (!lite) actions.append(btn('导出', () => handlers.save(a)));
-    if (w.staged.has(a.i)) actions.append(btn('恢复', () => handlers.restore(a)));
     row.append(thumb, meta, actions);
     return row;
   }
@@ -75,11 +74,16 @@ export const showResourceCards = function (w, term, handlers) {
   ]) {
     const group = $(id),
       all = w.items.filter((a) => a.mime.startsWith('image/') === img);
-    group.querySelector('summary span').textContent = all.length + ' ' + unit;
+    const matches = needle
+      ? all.filter((a) => [a.name, a.resource, ...a.path].join(' ').toLowerCase().includes(needle))
+      : all;
+    group.querySelector('summary span').textContent =
+      (needle ? matches.length + ' / ' : '') + all.length + ' ' + unit;
     const host = img ? $('image-cards') : group.querySelector('.resource-list');
     const render = () => {
-      if (group.open)
-        host.replaceChildren(...filtered.filter((a) => a.mime.startsWith('image/') === img).map(card));
+      if (!group.open) return;
+      const empty = all.length ? '没有匹配的资源' : img ? '未识别到图片' : '未识别到音频';
+      host.replaceChildren(...(matches.length ? matches.map(card) : [el('small', 'quiet', empty)]));
     };
     group.ontoggle = render;
     render();
@@ -102,17 +106,29 @@ export const showResourceCards = function (w, term, handlers) {
       m.users?.some((u) => u.path.toLowerCase().includes(query)) ||
       m.members?.some((part) => part.name.toLowerCase().includes(query)),
   );
+  group.thumbnailObserver?.disconnect();
+  const observer = (group.thumbnailObserver = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      observer.unobserve(target);
+      handlers.previewModel(visible[Number(target.dataset.index)], target);
+    }
+  }));
   const renderModels = () => {
+    observer.disconnect();
     if (!group.open) return;
-    const rows = visible.map((m) => {
+    const rows = visible.map((m, index) => {
       const row = el('article', 'model-card');
       row.dataset.model = m.name;
       const head = el('div', 'model-heading'),
-        preview = btn('3D 预览', () => handlers.previewModel(m));
+        preview = btn('正在生成预览…', () => handlers.previewModel(m));
       preview.className = 'model-open';
       preview.title = '预览 ' + m.name;
-      head.append(el('strong', '', m.name), preview);
-      row.append(head);
+      preview.dataset.index = index;
+      preview.setAttribute('aria-label', '打开 3D 预览 ' + m.name);
+      observer.observe(preview);
+      head.append(el('strong', '', m.name));
+      row.append(head, preview);
       const info = [m.kind, (m.meshCount || 1) + ' 个网格'];
       if (m.refs.length) info.push(m.refs.length + ' 张贴图');
       if (m.users?.length) info.push(m.users.length + ' 个使用对象');

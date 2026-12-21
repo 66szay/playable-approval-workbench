@@ -1,3 +1,5 @@
+import { attachment, pictureSize } from './picture.js';
+
 // Attach a bounded canvas image to a note. Read WebGL inside the render event,
 // before the browser discards the back buffer. The host draws the selection UI.
 let cameraCapture;
@@ -70,9 +72,7 @@ export function setCameraCapture(callback) {
         if (done) return;
         try {
           const copy = document.createElement('canvas');
-          const scale = Math.min(1, 640 / Math.max(canvas.width, canvas.height));
-          copy.width = Math.max(1, Math.round(canvas.width * scale));
-          copy.height = Math.max(1, Math.round(canvas.height * scale));
+          Object.assign(copy, pictureSize(canvas.width, canvas.height));
           const ctx = copy.getContext('2d');
           ctx.drawImage(canvas, 0, 0, copy.width, copy.height);
           if (camera?.hud) ctx.drawImage(camera.hud, 0, 0, copy.width, copy.height);
@@ -80,7 +80,8 @@ export function setCameraCapture(callback) {
           const pixels = ctx.getImageData(0, 0, copy.width, copy.height).data;
           if (!pixels.some((value, index) => index % 4 === 3 && value > 0)) return reply();
           const { left, top, width, height } = canvas.getBoundingClientRect();
-          reply(copy.toDataURL('image/jpeg', 0.72), copy.width, copy.height, {
+          const shot = attachment(copy);
+          reply(shot.image, shot.width, shot.height, {
             x: left,
             y: top,
             w: width,

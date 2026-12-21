@@ -4,6 +4,7 @@ import { createScreen } from './screen.js';
 import { bindPauseKey } from '../runtime/pause-key.js';
 import { createKeyframes } from './keyframes.js';
 import { createStateView } from './state-view.js';
+import { validPicture } from '../runtime/picture.js';
 import { createPresentationTrack, nearestState } from './track.js';
 
 export function createTimeline({
@@ -175,7 +176,7 @@ export function createTimeline({
       (enabled ? '停止录制' : '恢复录制') +
       '\n缓存 ' +
       stats.count +
-      ' 帧 · JPEG ' +
+      ' 帧 · PNG ' +
       size(stats.bytes) +
       (inspection ? ' · 对象索引约 ' + size(stats.indexBytes) + ' / 8 MiB' : '') +
       '。另有重演日志和可用快照。';
@@ -579,17 +580,12 @@ export function createTimeline({
       render();
     } else if (type === 'recordedFrame' && enabled) {
       if (data.generation !== generation) return;
-      const { blob, serial, metrics, viewport, width, height } = data;
+      const { serial, metrics, viewport } = data;
       if (
-        (!data.stateOnly &&
-          (!(blob instanceof Blob) || blob.type !== 'image/jpeg' || !blob.size || blob.size > 300000)) ||
+        (!data.stateOnly && !validPicture(data)) ||
         !Number.isSafeInteger(serial) ||
         !Number.isFinite(metrics?.elapsedMs) ||
-        !(
-          data.stateOnly
-            ? [viewport?.width, viewport?.height]
-            : [width, height, viewport?.width, viewport?.height]
-        ).every((n) => Number.isInteger(n) && n > 0)
+        ![viewport?.width, viewport?.height].every((n) => Number.isInteger(n) && n > 0)
       )
         return;
       const start = frames[0];

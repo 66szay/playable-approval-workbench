@@ -13,29 +13,27 @@
       <div class="brand">
         {{include:ui/brand}}
         <button type="button" id="project-menu" data-pj="center" aria-haspopup="dialog" title="工程与版本管理">工程 <span>⌄</span></button>
-        <h1>试玩审批工作台</h1>
+        <h1>试玩审批工作台</h1><span class="release-tag"></span>
       </div>
       <div class="session-status">
         <i id="status-dot"></i>
         <span id="status-label" role="status">准备就绪</span>
       </div>
       <nav class="work-tabs" aria-label="工作区">
-        <button data-work="review" aria-pressed="true">对象审阅</button>
-        <button data-work="materials" aria-pressed="false">材质调节台</button>
-        <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="false">游戏参数</button>
-        <button type="button" data-work="assets" aria-pressed="false">换皮资产</button>
-        <button type="button" data-work="packages" aria-controls="packages-pane" aria-pressed="false">包体与审批</button>
+        <button data-work="review" aria-pressed="true" aria-label="对象审阅"><span>审阅</span></button>
+        <button data-work="materials" aria-pressed="false" aria-label="材质调节台"><span>材质</span></button>
+        <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="false" aria-label="游戏参数"><span>参数</span></button>
+        <button type="button" data-work="assets" aria-pressed="false" aria-label="换皮资产"><span>换皮</span></button>
+        <button type="button" data-work="packages" aria-controls="packages-pane" aria-pressed="false" aria-label="包体与审批"><span>审批</span></button>
         {{include:collaboration/tab}}
       </nav>
       <div class="header-actions">
         {{include:storage/buttons}}
         <button id="theme-button" type="button" aria-haspopup="true" aria-controls="theme-menu" aria-expanded="false" title="工作台配色" aria-label="切换工作台配色"><span>配色</span></button>
-        <button id="import-button" type="button" title="打开本机的单文件试玩或含单文件试玩的 ZIP">导入<span class="file-types"> HTML / ZIP</span></button>
+        <button id="import-button" type="button" title="打开本机的单文件试玩或含单文件试玩的 ZIP" aria-label="导入 HTML / ZIP">导入<span class="file-types"> HTML / ZIP</span></button>
         <input id="file-input" type="file" accept=".html,.htm,.zip,text/html,application/zip" hidden="" />
-        <button type="button" id="export-game" class="accent-quiet" aria-label="导出当前试玩 HTML">导出<span class="export-current">当前</span>试玩 HTML</button>
-        <button id="export-button" class="accent" type="button" title="导出审阅记录中选中的会话">
-          导出审阅 JSON
-        </button>
+        <button type="button" id="export-game" class="accent-quiet" aria-label="导出当前试玩 HTML">导出试玩<span class="export-format"> HTML</span></button>
+        <button id="export-button" aria-label="导出审阅 JSON" class="accent" type="button" title="导出审阅记录中选中的会话">导出审阅<span class="export-format"> JSON</span></button>
         <button id="skill-guide-button" type="button" aria-haspopup="dialog" aria-controls="skill-guide" title="使用指南" aria-label="使用指南"><span class="sr-only">使用指南</span></button>
       </div>
     </header>

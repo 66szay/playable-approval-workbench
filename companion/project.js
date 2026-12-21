@@ -38,11 +38,12 @@ export function loadRelease() {
 
 // Only the local launcher can register a build command. A playable, chat or MCP
 // request cannot supply a program, arguments, destination, or verification script.
-function loadProfile(path) {
+function loadProfile(path, managed) {
   if (!path) return {};
   check(statSync(path).size < 64 * 1024, '构建配置过大');
   const profile = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
   fields(profile, ['entry', 'build', 'checks']);
+  check(!managed || !profile.build, '工程构建配置包含执行命令，请在协同设置中手动选择可信的构建 JSON');
   if (profile.build) {
     const b = profile.build;
     fields(b, ['executable', 'args', 'timeoutMs']);
@@ -109,19 +110,24 @@ export function createProject(options = {}) {
       constants.COPYFILE_EXCL,
     );
   }
-  const profile = loadProfile(options.profile);
+  const managed = !demo && existsSync(join(root, '.workbench', 'project.json'));
+  const automatic = managed && !options.profile && existsSync(join(root, 'build.json'));
+  const profile = loadProfile(
+    automatic ? projectFile(root, 'build.json') : options.profile,
+    automatic || options.managedProfile,
+  );
   const entry =
     options.entry ||
     profile.entry ||
     (demo
       ? 'approval-demo.html'
-      : ['dist/index.html', 'index.html'].find((p) => existsSync(resolve(root, p))) || null);
+      : ['dist/index.html', 'index.html'].find((p) => existsSync(resolve(root, p))) || (managed ? 'index.html' : null));
   if (entry) {
     check(/\.html?$/i.test(entry), '项目入口需要是单文件 HTML');
     projectFile(root, entry, true);
   }
   check(!profile.build || entry, '使用构建配置时需要指定 HTML 产物入口');
-  const inbox = privateFolder(options.inbox ? resolve(options.inbox) : join(home, 'inbox'));
+  const inbox = privateFolder(options.inbox ? resolve(options.inbox) : join(managed ? root : home, 'inbox'));
   const output = privateFolder(join(home, 'candidates'));
   const build =
       profile.build ||
@@ -144,6 +150,7 @@ export function createProject(options = {}) {
     output,
     build,
     checks,
+    managed,
     canEdit: !!entry && !inside(root, install) && !inside(install, root),
   };
 }

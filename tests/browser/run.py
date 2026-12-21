@@ -44,8 +44,8 @@ def cases(args, out):
             if path:=getattr(args,key):
                 check.extend(['--'+key.replace('_','-'),path.resolve()])
         yield check
-    for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'shortcuts',
-                 'themes', 'viewport', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key', 'rewind',
+    for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'object_note', 'shortcuts',
+                 'themes', 'viewport', 'preview_pixels', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key', 'rewind',
                  'html_replay', 'history_objects', 'replay_swap', 'replay_clock', 'instance_capture', 'history_approval', 'state_scrub'):
         yield name, f'verify_{name}.py'
     yield 'instance-camera', 'verify_instance_camera.py', '--out', out / 'instance-camera'

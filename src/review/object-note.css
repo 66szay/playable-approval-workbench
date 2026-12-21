@@ -1,0 +1,77 @@
+#object-note-button {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid #ffffffbd;
+  border-radius: 50%;
+  background: var(--solid);
+  color: var(--on-solid);
+  box-shadow:
+    0 2px 7px #0006,
+    0 0 0 1px #16254f33;
+}
+#object-note-button .ui-icon {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2;
+}
+#object-note-button:is(:hover, [aria-expanded='true']) {
+  filter: brightness(1.12);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--solid) 28%, transparent),
+    0 2px 7px #0006;
+}
+#object-note-button:disabled {
+  pointer-events: none;
+}
+
+#object-note-dialog {
+  position: fixed;
+  inset: auto;
+  width: min(304px, calc(100vw - 24px));
+  max-height: 88dvh;
+  margin: 0;
+  padding: 0;
+  border: var(--control-border);
+  border-radius: var(--radius-panel);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 12px 40px var(--shadow);
+}
+#object-note-dialog::backdrop {
+  background: #080e1b1a;
+}
+#object-note-dialog .note-composer {
+  padding: 13px;
+  border: 0;
+}
+#object-note-dialog h2 {
+  font-size: 15px;
+}
+#object-note-dialog .note-actions {
+  margin-top: 14px;
+  gap: var(--space-2);
+}
+#object-note-dialog .quiet {
+  margin: 0 auto 0 0;
+}
+#object-note-targets {
+  margin: 12px 0;
+  max-height: 22dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#object-note-targets .object-path {
+  margin: 2px 0 0;
+}
+#object-note-targets strong {
+  display: block;
+}
+#object-note-targets strong:not(:first-child) {
+  margin-top: 8px;
+}

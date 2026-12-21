@@ -4,7 +4,7 @@
 .ch-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   justify-content: space-between;
 }
 .ch-entry {
@@ -22,42 +22,61 @@
   color: var(--text);
   background: var(--surface);
   color-scheme: inherit;
-  border: 1px solid var(--line);
+  border: var(--control-border);
   padding: 0;
-  border-radius: 15px;
-  box-shadow: 0 22px 100px #0006;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--modal-shadow);
   width: min(850px, 96vw);
   max-width: 96vw;
   max-height: 92dvh;
   overflow: auto;
-  font-size: 13px;
+  font-size: var(--ui-body);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 #ch-dialog::backdrop {
-  background: #080c16ad;
+  background: var(--modal-shade);
 }
 #ch-dialog header {
   padding: 17px 22px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--rule);
   position: sticky;
   top: 0;
   z-index: 1;
   background: var(--surface);
 }
 #ch-dialog h2 {
-  font-size: 18px;
+  font-size: var(--ui-dialog);
 }
 #ch-dialog p,
 .ch-meta {
-  font-size: 12px;
+  font-size: var(--ui-caption);
   color: var(--muted);
   margin: 5px 0 0;
   white-space: pre-wrap;
 }
+#ch-dialog p:empty {
+  display: none;
+}
 #ch-dialog h3 {
-  font-size: 14px;
-  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--ui-title);
+  font-weight: 600;
+}
+#ch-dialog .ui-icon {
+  color: var(--muted);
+}
+#ch-dialog .ch-disclosure {
+  padding: 10px var(--space-3);
+  border-radius: var(--radius-item);
+  margin-top: var(--space-3);
+  background: var(--field);
+}
+#ch-dialog .ch-disclosure strong {
+  color: var(--text);
+  font-weight: 600;
 }
 #ch-dialog button {
   flex: none;
@@ -82,7 +101,7 @@
   padding: 17px 22px;
 }
 #ch-form section + section {
-  border-left: 1px solid var(--line);
+  border-left: var(--rule);
 }
 #ch-dialog .ch-line {
   min-height: 27px;
@@ -91,7 +110,7 @@
   display: block;
   font-weight: 600;
   margin: 14px 0 5px;
-  font-size: 12px;
+  font-size: var(--ui-caption);
 }
 #ch-form input,
 #ch-form select {
@@ -101,9 +120,9 @@
   padding: 7px 9px;
   color: var(--text);
   background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-size: 13px;
+  border: var(--control-border);
+  border-radius: var(--radius-control);
+  font-size: var(--ui-body);
 }
 #ch-form input[type='file'] {
   margin-top: 7px;
@@ -112,17 +131,18 @@
   opacity: 0.7;
 }
 #ch-preview {
-  padding: 12px;
+  padding: var(--space-3);
   min-height: 62px;
   max-height: 128px;
   overflow: auto;
   display: block;
   color: var(--text);
   background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: var(--control-border);
+  border-radius: var(--radius-item);
   white-space: pre-wrap;
-  font-size: 12px;
+  font-size: var(--ui-caption);
+  font-family: var(--mono);
 }
 #ch-channels {
   display: flex;
@@ -132,14 +152,15 @@
 }
 #ch-channels span {
   padding: 3px 9px;
-  color: var(--accent);
-  background: var(--tint);
-  border-radius: 6px;
-  font-size: 12px;
+  color: var(--text);
+  background: var(--raised);
+  border: var(--rule);
+  border-radius: var(--radius-control);
+  font-size: var(--ui-caption);
   font-weight: 600;
 }
 #ch-dialog details {
-  font-size: 12px;
+  font-size: var(--ui-caption);
   margin-top: 7px;
 }
 #ch-dialog summary {
@@ -153,7 +174,7 @@
   margin-top: 5px;
 }
 .ch-auth {
-  margin: 9px 0 4px;
+  margin: 9px 0 var(--space-1);
 }
 #ch-dialog .ch-auth label {
   margin: 0;
@@ -167,18 +188,18 @@
 #ch-submit {
   margin-top: 15px;
   width: 100%;
-  font-size: 14px;
+  font-size: var(--ui-title);
   min-height: 39px;
 }
 .ch-status {
-  padding: 12px 22px;
-  border-top: 1px solid var(--line);
+  padding: var(--space-3) 22px;
+  border-top: var(--rule);
   background: var(--field);
-  font-size: 12px;
+  font-size: var(--ui-caption);
   color: var(--muted);
 }
 #ch-local-warning {
-  padding: 0 22px 12px;
+  padding: 0 22px var(--space-3);
 }
 #ch-dialog #ch-local-warning,
 #ch-dialog #ch-errors summary {
@@ -190,11 +211,11 @@
   color: var(--danger);
 }
 #ch-activity {
-  border-top: 1px solid var(--line);
+  border-top: var(--rule);
 }
 .ch-job {
-  border-top: 1px solid var(--line-muted);
-  padding: 12px 0;
+  border-top: var(--rule);
+  padding: var(--space-3) 0;
 }
 .ch-job:first-child {
   margin-top: 10px;
@@ -227,14 +248,14 @@
 }
 #ch-dialog .ch-job button {
   min-height: 25px;
-  padding: 3px 8px;
+  padding: 3px var(--space-2);
 }
 @media (max-width: 690px) {
   #ch-form {
     grid-template-columns: 1fr;
   }
   #ch-form section + section {
-    border-top: 1px solid var(--line);
+    border-top: var(--rule);
     border-left: none;
   }
   #ch-dialog header,

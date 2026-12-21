@@ -79,8 +79,8 @@ export function createApprovalDialog($, downloadJSON, reviewFrame, onReport) {
           (shot ? ' 的录制帧 ' : ' 的状态帧 ') +
           frame.serial;
         $('replay-hint').textContent = shot
-          ? '预览截图可能包含临时调整，仅供定位。审批仍对应导入原件。'
-          : '仅附时间和帧号，不包含截图。';
+          ? '截图可能含临时调整，仅供定位。'
+          : '仅附时间和帧号，无截图。';
         $('replay-reference').hidden = false;
       }
     }

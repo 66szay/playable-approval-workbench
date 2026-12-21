@@ -1,16 +1,3 @@
-body.lite .work-tabs {
-  grid-template-columns: 1fr 1fr 1.16fr 0.8fr;
-  gap: 2px;
-  margin-inline: 6px;
-}
-body.lite .work-tabs [data-work] {
-  padding-inline: 1px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-body.lite .work-tabs .ui-icon {
-  display: none;
-}
 @media (max-width: 860px) {
   body.lite[data-workspace='codex'] .inspector {
     flex: none;
@@ -27,7 +14,6 @@ body.lite .work-tabs .ui-icon {
   }
 }
 #co-tab {
-  color: var(--accent);
   position: relative;
 }
 #co-unread {
@@ -47,50 +33,6 @@ body.lite .work-tabs .ui-icon {
       );
   }
 }
-@media (min-width: 1200px) and (max-width: 1640px) {
-  .masthead {
-    gap: 8px;
-  }
-  .work-tabs button {
-    padding-inline: 6px;
-  }
-  .header-actions {
-    gap: 4px;
-  }
-  .header-actions button {
-    padding-inline: 6px;
-  }
-}
-@media (max-width: 1450px) {
-  .header-actions :is(.export-current, .file-types) {
-    display: none;
-  }
-}
-@media (max-width: 1090px) {
-  body:not(.lite) .work-tabs .ui-icon {
-    display: none;
-  }
-}
-@media (max-width: 893px) {
-  body:not(.lite) .work-tabs button {
-    font-size: 11px;
-    padding-inline: 4px;
-  }
-}
-@media (max-width: 786px) {
-  body:not(.lite) .work-tabs {
-    grid-template-columns: 1fr 1.2fr 1fr 1fr 1.2fr 1fr;
-  }
-  body:not(.lite) .work-tabs button {
-    padding-inline: 0;
-    gap: 1px;
-  }
-}
-@media (max-width: 490px) {
-  body:not(.lite) .work-tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
 body[data-workspace='codex'] .inspector {
   padding: 0;
   overflow: hidden;
@@ -98,10 +40,9 @@ body[data-workspace='codex'] .inspector {
 #codex-pane,
 #co-dialog {
   color: var(--text);
-  font:
-    13px/1.6 'Segoe UI',
-    'Microsoft YaHei UI',
-    sans-serif;
+  font-family: inherit;
+  font-size: var(--ui-body);
+  line-height: 1.6;
   text-align: left;
   letter-spacing: normal;
 }
@@ -131,8 +72,8 @@ body[data-workspace='codex'] .inspector {
 #codex-pane :is(button, select, input, textarea),
 #co-dialog :is(button, select, input, textarea) {
   font-family: inherit;
-  font-size: 12px;
-  min-height: 28px;
+  font-size: var(--ui-caption);
+  min-height: calc(var(--control) - var(--space-1));
 }
 :is(#codex-pane, #co-dialog) :is(p, h2, h3, pre, ul) {
   margin: 0;
@@ -145,7 +86,7 @@ body[data-workspace='codex'] .inspector {
   padding: 5px 10px;
   line-height: 1.45;
   white-space: normal;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   overflow-wrap: anywhere;
 }
 :is(#codex-pane, #co-dialog) :is(button, input, textarea, select):focus-visible {
@@ -167,7 +108,7 @@ body[data-workspace='codex'] .inspector {
 }
 :is(#codex-pane, #co-dialog) :is(pre, code) {
   font:
-    12px/1.6 Consolas,
+    var(--ui-caption)/1.6 Consolas,
     'Microsoft YaHei',
     monospace;
   white-space: pre-wrap;
@@ -175,7 +116,7 @@ body[data-workspace='codex'] .inspector {
 }
 :is(#codex-pane, #co-dialog) pre {
   padding: 9px 11px;
-  border-radius: 8px;
+  border-radius: var(--radius-item);
   background: var(--field);
   color: var(--text);
   max-height: 310px;
@@ -203,12 +144,13 @@ body[data-workspace='codex'] .inspector {
 .co-actions {
   flex-wrap: wrap;
 }
-.co-head {
-  padding: 10px 13px 8px;
-  border-bottom: 1px solid var(--line);
+.co-head .co-headline {
+  min-height: var(--bar-height);
+  padding: 6px var(--bar-inset);
+  border-bottom: var(--rule);
 }
 .co-headline strong {
-  font-size: 15px;
+  font-size: var(--ui-title);
   white-space: nowrap;
 }
 .co-headline button svg,
@@ -241,7 +183,7 @@ body[data-workspace='codex'] .inspector {
   color: var(--success);
 }
 #co-project {
-  margin-top: 3px;
+  padding: var(--space-1) var(--bar-inset) 0;
   font-size: 11px;
   color: var(--muted);
 }
@@ -262,7 +204,7 @@ body[data-workspace='codex'] .inspector {
 }
 #co-mode {
   white-space: nowrap;
-  border: 1px solid var(--line);
+  border: var(--control-border);
   padding: 0 5px;
   border-radius: 5px;
 }
@@ -272,7 +214,7 @@ body[data-workspace='codex'] .inspector {
 }
 .co-notice,
 #co-dialog-error {
-  font-size: 12px;
+  font-size: var(--ui-caption);
   color: var(--warning);
   padding: 7px 14px;
   background: var(--field);
@@ -281,17 +223,17 @@ body[data-workspace='codex'] .inspector {
 }
 .co-tabs {
   display: flex;
-  justify-content: space-between;
-  gap: 4px;
+  justify-content: flex-start;
+  gap: clamp(var(--space-2), 4cqw, 24px);
   flex-shrink: 0;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line-muted);
+  padding: 0 var(--bar-inset);
+  border-bottom: var(--rule);
 }
 #codex-pane .co-tabs button {
   position: relative;
   color: var(--muted);
   border: 0;
-  padding: 8px 4px;
+  padding: var(--space-2) 2px;
   border-radius: 0;
   background: transparent;
 }
@@ -308,16 +250,16 @@ body[data-workspace='codex'] .inspector {
   border-radius: 5px;
 }
 .co-sub {
-  padding: 10px 12px 4px;
+  padding: 10px var(--space-3) var(--space-1);
   flex-wrap: wrap;
 }
 .co-sub strong {
   margin-right: auto;
 }
 .co-intro {
-  padding: 19px 16px;
+  padding: 20px var(--space-4);
   display: grid;
-  gap: 13px;
+  gap: var(--space-3);
   justify-items: start;
 }
 .co-intro h3 {
@@ -352,7 +294,7 @@ body[data-workspace='codex'] .inspector {
   text-align: left;
   justify-content: space-between;
   padding: 9px 11px;
-  border: 1px solid var(--line);
+  border: var(--control-border);
   background: var(--field);
 }
 #codex-pane .co-prompts button:hover {
@@ -367,19 +309,19 @@ body[data-workspace='codex'] .inspector {
   flex: 1;
 }
 #co-stream {
-  padding: 12px 13px;
+  padding: var(--space-3) var(--bar-inset);
 }
 #co-stream .co-intro {
-  padding: 5px 2px;
-  gap: 11px;
+  padding: var(--space-1) 0;
+  gap: var(--space-2);
 }
 #co-input {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  margin: 8px 11px 11px;
+  border: var(--control-border);
+  border-radius: var(--radius-panel);
+  margin: var(--space-2) var(--space-3) var(--space-3);
   background: var(--field);
   padding: 9px;
-  box-shadow: 0 3px 12px var(--shadow);
+  transition: border-color 120ms;
 }
 #co-input:focus-within {
   border-color: var(--accent);
@@ -396,13 +338,13 @@ body[data-workspace='codex'] .inspector {
   max-height: 170px;
   box-shadow: none;
   width: 100%;
-  font-size: 13px;
-  padding: 3px 4px;
+  font-size: var(--ui-body);
+  padding: 3px var(--space-1);
   line-height: 1.55;
 }
 #co-input .co-row {
-  gap: 4px;
-  margin-top: 4px;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
 }
 #co-input .co-row button {
   flex-shrink: 0;
@@ -424,7 +366,7 @@ body[data-workspace='codex'] .inspector {
 }
 #co-refs {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   flex-wrap: wrap;
   max-height: 70px;
   overflow: auto;
@@ -443,14 +385,14 @@ body[data-workspace='codex'] .inspector {
 }
 #co-progress {
   color: var(--accent);
-  font-size: 12px;
-  margin: 12px 0 4px;
+  font-size: var(--ui-caption);
+  margin: var(--space-3) 0 var(--space-1);
 }
 #co-attention {
   background: color-mix(in srgb, var(--warning) 10%, var(--surface));
   color: var(--warning);
-  padding: 8px 11px;
-  font-size: 12px;
+  padding: var(--space-2) 11px;
+  font-size: var(--ui-caption);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -464,11 +406,11 @@ body[data-workspace='codex'] .inspector {
 }
 .co-msg[data-type='user'] {
   background: color-mix(in srgb, var(--accent) 13%, var(--surface));
-  padding: 9px 12px;
+  padding: 9px var(--space-3);
   max-width: 93%;
   width: fit-content;
   margin-left: auto;
-  border-radius: 12px 12px 2px 12px;
+  border-radius: var(--radius-panel) var(--radius-panel) 2px var(--radius-panel);
 }
 .co-msg[data-type='assistant'] {
   line-height: 1.76;
@@ -479,13 +421,13 @@ body[data-workspace='codex'] .inspector {
   display: block;
   font-weight: 600;
   color: var(--accent);
-  font-size: 12px;
-  margin-bottom: 4px;
+  font-size: var(--ui-caption);
+  margin-bottom: var(--space-1);
 }
 .co-msg[data-type='assistant'] code {
   color: var(--accent);
   background: var(--field);
-  padding: 1px 4px;
+  padding: 1px var(--space-1);
   border-radius: 4px;
 }
 .co-msg[data-type='assistant'] > strong {
@@ -495,15 +437,15 @@ body[data-workspace='codex'] .inspector {
 .co-msg .co-table {
   margin-block: 7px;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: var(--control-border);
+  border-radius: var(--radius-item);
   background: var(--field);
   scrollbar-width: thin;
 }
 .co-msg .co-table table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 12px;
+  font-size: var(--ui-caption);
   line-height: 1.55;
 }
 .co-msg .co-table :is(th, td) {
@@ -520,22 +462,22 @@ body[data-workspace='codex'] .inspector {
   color: var(--accent);
 }
 .co-msg .co-table td {
-  border-top: 1px solid var(--line-muted);
+  border-top: var(--rule);
 }
 .co-msg .co-gap {
   height: 7px;
 }
 .co-msg[data-type='notice'] {
   color: var(--warning);
-  font-size: 12px;
+  font-size: var(--ui-caption);
 }
 .co-msg details {
   border-left: 2px solid var(--line);
-  padding: 4px 9px;
+  padding: var(--space-1) 9px;
   background: var(--field);
   color: var(--muted);
   border-radius: 4px;
-  font-size: 12px;
+  font-size: var(--ui-caption);
 }
 .co-msg summary,
 #co-dialog summary {
@@ -545,16 +487,16 @@ body[data-workspace='codex'] .inspector {
 #co-task-list {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 9px 12px 15px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-4);
 }
 .co-card {
   display: grid;
-  gap: 8px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
+  gap: var(--space-2);
+  border-radius: var(--radius-item);
+  border: var(--control-border);
   background: var(--field);
-  padding: 11px;
+  padding: var(--space-3);
 }
 .co-card p,
 .co-muted,
@@ -562,7 +504,7 @@ body[data-workspace='codex'] .inspector {
 .co-msg small,
 #co-dialog small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--ui-caption);
   display: block;
 }
 .co-card .co-row,
@@ -590,11 +532,11 @@ body[data-workspace='codex'] .inspector {
 }
 #co-dialog {
   margin: auto;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  border: var(--control-border);
+  border-radius: var(--radius-panel);
   background: var(--surface);
   padding: 0;
-  box-shadow: 0 24px 80px #0006;
+  box-shadow: 0 16px 56px var(--shadow);
   max-width: calc(100vw - 30px);
   width: 640px;
   max-height: min(88svh, 890px);
@@ -605,11 +547,11 @@ body[data-workspace='codex'] .inspector {
   flex-direction: column;
 }
 #co-dialog::backdrop {
-  background: #060b16a1;
+  background: #01010299;
 }
 #co-dialog .co-headline {
   padding: 13px 20px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--control-border);
 }
 #co-dialog-title {
   flex: 1;
@@ -624,29 +566,29 @@ body[data-workspace='codex'] .inspector {
 #co-dialog-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 17px 20px 22px;
+  gap: var(--space-3);
+  padding: var(--space-4) 20px 20px;
   user-select: text;
 }
 #co-dialog-body > * {
   flex-shrink: 0;
 }
 #co-dialog-body h3 {
-  font-size: 14px;
+  font-size: var(--ui-title);
 }
 #co-dialog-body :is(input:not([type='checkbox']), select, textarea) {
   min-width: 0;
   width: 100%;
   background: var(--field);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--text);
   padding: 7px 9px;
-  border: 1px solid var(--line);
+  border: var(--control-border);
 }
 #co-dialog-body label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 #co-dialog-body label:has(input:not([type='checkbox'])) {
   display: grid;
@@ -667,7 +609,7 @@ body[data-workspace='codex'] .inspector {
 }
 #co-dialog-actions {
   padding: 13px 20px;
-  border-top: 1px solid var(--line);
+  border-top: var(--control-border);
   justify-content: flex-end;
   gap: 9px;
 }
@@ -679,20 +621,20 @@ body[data-workspace='codex'] .inspector {
   max-height: 280px;
   object-fit: contain;
   background: var(--canvas);
-  border-radius: 8px;
+  border-radius: var(--radius-item);
 }
 #co-dialog .co-fields {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 #co-dialog details > .co-card {
-  margin: 8px 0;
+  margin: var(--space-2) 0;
 }
 #co-dialog .co-value {
   color: var(--accent);
   white-space: pre-wrap;
   font:
-    12px/1.6 Consolas,
+    var(--ui-caption)/1.6 Consolas,
     monospace;
 }
 @container (max-width:300px) {
@@ -708,18 +650,17 @@ body[data-workspace='codex'] .inspector {
   .co-headline {
     gap: 2px;
   }
-  #co-tab {
-    padding: 2px;
-  }
-  .co-head {
-    padding: 6px;
+  .co-head .co-headline,
+  #co-project,
+  #co-stream {
+    padding-inline: var(--space-2);
   }
   #codex-pane .co-tabs button {
     font-size: 11px;
     padding-inline: 2px;
   }
   .co-tabs {
-    padding: 0 4px;
+    padding: 0 var(--space-1);
   }
 }
 @media (max-height: 730px) {
@@ -730,6 +671,180 @@ body[data-workspace='codex'] .inspector {
     padding: 6px;
   }
   #co-stream .co-intro {
-    gap: 8px;
+    gap: var(--space-2);
+  }
+}
+#co-tab .ui-icon { display:block !important; width:17px; height:17px }
+#pj-tools #pj-state[hidden] {display:none}
+/* Keep permission state readable in both the conversation and the new-session picker. */
+#codex-pane[data-mode='read'],
+.co-choice[data-mode='read-only'] {
+  --mode-color: var(--muted);
+}
+#codex-pane[data-mode='write'],
+.co-choice[data-mode='workspace-write'] {
+  --mode-color: var(--accent);
+}
+#codex-pane:has(#co-mode.co-full),
+.co-choice[data-mode='danger-full-access'] {
+  --mode-color: var(--warning);
+}
+#codex-pane #co-mode,
+#co-kind {
+  color: var(--mode-color);
+  font-weight: 600;
+}
+#codex-pane #co-mode {
+  border: 0;
+  background: color-mix(in srgb, var(--mode-color) 12%, transparent);
+  padding: 3px var(--space-2);
+}
+#codex-pane #co-switch {
+  color: var(--text);
+  background: var(--field);
+}
+#codex-pane #co-switch:hover:enabled {
+  background: var(--hover);
+  border-color: var(--mode-color);
+}
+#co-kind {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+#codex-pane .co-headline button {
+  padding: 5px 7px;
+  white-space: nowrap;
+}
+#codex-pane .co-headline .co-plain {
+  padding: 5px;
+  min-width: calc(var(--control) - var(--space-1));
+  min-height: calc(var(--control) - var(--space-1));
+}
+#codex-pane .co-headline .ui-icon,
+#co-dialog #co-close .ui-icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+#co-input #co-agent {
+  margin-left: auto;
+}
+#co-input #co-stop {
+  color: var(--danger);
+}
+#co-input #co-send {
+  font-weight: 600;
+}
+#co-dialog .co-choices {
+  display: grid;
+  gap: var(--space-2);
+}
+#co-dialog button.co-choice {
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  border-radius: var(--radius-item);
+  color: var(--mode-color);
+  font-size: var(--ui-title);
+  font-weight: 600;
+  white-space: normal;
+  line-height: 1.5;
+  background: var(--field);
+  border: var(--rule);
+}
+#co-dialog button.co-choice:hover:enabled {
+  border-color: var(--mode-color);
+  background: var(--hover);
+}
+#co-dialog button.co-choice small {
+  font-size: var(--ui-caption);
+  font-weight: 400;
+}
+#co-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+#co-options strong {
+  grid-column: 1 / -1;
+}
+#co-options #co-model {
+  width: 100%;
+  max-width: none;
+}
+#co-options #co-effort {
+  width: auto;
+}
+#co-options #co-refresh-models {
+  grid-column: 3;
+}
+.co-package {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--control-border);
+  border-radius: var(--radius-item);
+}
+.co-package-info {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.co-package button {
+  flex: none;
+}
+@container (max-width: 345px) {
+  #codex-pane:not(:has(#co-mode.co-full)) #co-kind {
+    display: none;
+  }
+  #codex-pane .co-prompts button {
+    padding-block: 6px;
+  }
+  #co-stream {
+    padding-block: var(--space-2);
+  }
+  #co-input #co-agent span,
+  #co-input #co-add span {
+    display: none;
+  }
+  #co-input #co-agent,
+  #co-input #co-add {
+    min-width: 30px;
+    padding: 5px;
+  }
+  #co-project {
+    gap: var(--space-1);
+  }
+  #codex-pane #co-mode,
+  #codex-pane #co-entry,
+  #codex-pane #co-sync {
+    padding-inline: var(--space-1);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 500px) {
+  #co-dialog .co-headline,
+  #co-dialog-actions,
+  #co-dialog-body {
+    padding: var(--space-3);
+  }
+  #co-options {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #co-options #co-refresh-models {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  #co-options #co-effort {
+    grid-column: 1/-1;
+  }
+  #co-dialog-body .co-field {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

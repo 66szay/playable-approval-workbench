@@ -37,7 +37,7 @@ const search = (placeholder) =>
   esc(placeholder) +
   '"></label>';
 const tab = (key, label, chosen) => action('tab', label, key, '', '', chosen ? 'aria-current="page"' : '');
-const subnav = (buttons) => '<div class="pj-subnav">' + buttons + '</div>';
+const subnav = (buttons) => '<nav aria-label="版本详情" class="pj-subnav">' + buttons + '</nav>';
 const buttons = (items) => '<div class="pj-inline">' + items + '</div>';
 const heading = (label, extra = '') =>
   '<div class="pj-between"><h3>' + esc(label) + '</h3>' + extra + '</div>';
@@ -63,9 +63,16 @@ function split(side, main) {
     '</section></div>'
   );
 }
-function more(items) {
+function more(label, items) {
   return (
-    '<details class="pj-actions"><summary>更多 <span>⌄</span></summary><div>' + items + '</div></details>'
+    '<details class="pj-actions"><summary aria-label="' +
+    esc(label) +
+    '" title="' +
+    esc(label) +
+    '"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path stroke-width="3.5" d="M5 12h.01 M12 12h.01 M19 12h.01"/></svg></summary><div>' +
+    items +
+    '</div></details>'
   );
 }
 export function projectPage(c) {
@@ -92,7 +99,7 @@ export function projectPage(c) {
     status:
       engines[doc.engine] +
       '  /  ' +
-      (c.ref.folder ? c.ref.folder.name : '本机浏览器') +
+      (c.ref.folder ? (c.ref.folder.name === doc.name ? '本地目录' : c.ref.folder.name) : '本机浏览器') +
       (doc.archived ? ' · 已归档' : ''),
     body: page(c, doc),
   };
@@ -101,8 +108,8 @@ function versions(c, doc) {
   if (!doc.versions.length) {
     return empty(
       '还没有试玩版本',
-      doc.brief || '添加自包含 HTML、试玩 ZIP 或已有项目的构建目录。',
-      primary('add', '添加首个版本', '', 'plus') + link('log', '记录开发进展'),
+      '生成试玩 HTML 或 ZIP 后，工作台会自动纳入版本并打开。',
+      link('add', '导入外部版本') + link('log', '记录开发进展'),
       'versions',
     );
   }
@@ -110,7 +117,7 @@ function versions(c, doc) {
   const current = locate(doc, doc.current).version;
   const tree = orderedTree(doc);
   const meta =
-    heading('版本 · ' + tree.length, link('add', '添加包体', '', 'plus')) +
+    heading('版本 · ' + tree.length, link('add', '导入外部版本', '', 'plus')) +
     search('名称、分支、文件、指纹、批注');
   const side =
     meta +
@@ -178,12 +185,14 @@ function versions(c, doc) {
   const reviews = doc.records.filter((r) => r.versionId === v.id);
   const editable = c.host.current() && c.bound === doc.current;
   const ops = more(
-    link('fork', '从此版分支') +
-      link('describe', '整理版本信息') +
-      link('relation', '修订父版本') +
-      (current !== v ? link('restore', '恢复为新版本') : '') +
-      link('all-cart', '整版加入交付') +
-      link('log', '添加开发记录'),
+    '更多版本操作',
+    link('fork', '从此版分支', '', 'versions') +
+      link('describe', '整理版本信息', '', 'settings') +
+      link('relation', '修订父版本', '', 'folder') +
+      (current !== v ? link('restore', '恢复为新版本', '', 'back') : '') +
+      '<hr>' +
+      link('all-cart', '整版加入交付', '', 'deliveries') +
+      link('log', '添加开发记录', '', 'activity'),
   );
   const top =
     '<div class="pj-between"><div class="pj-inline">' +
@@ -191,7 +200,7 @@ function versions(c, doc) {
     (v === current ? badge('工作版', 'ok') : '') +
     small(when(v.at)) +
     '</div>' +
-    buttons((editable && v === current ? link('save', '保存新版本') : '') + ops) +
+    buttons((editable && v === current ? link('save', '保存新版本', '', 'plus') : '') + ops) +
     '</div>' +
     '<h2>' +
     esc(v.title) +
@@ -227,6 +236,7 @@ function packs(c, doc, v) {
       primary('preview', active ? '返回编辑' : draft ? '继续草稿' : '打开试玩', f.id, 'play') +
         action('cart', checked ? '已加入' : '加入交付', f.id, checked ? 'accent-quiet' : '') +
         more(
+          '更多包体操作',
           link('original', '导出原件', f.id, 'download') +
             (draft ? link('draft-file', '导出草稿', f.id) + link('discard', '放弃草稿', f.id) : '') +
             link('copy-sha', '复制 SHA-256', f.id),
@@ -249,7 +259,9 @@ function packs(c, doc, v) {
       (draft ? row('草稿修改', when(draft.at)) : '') +
       '</details>';
     return (
-      '<article class="pj-package"><div class="pj-between"><div class="pj-item-title">' +
+      '<article class="pj-package"' +
+      activeAttr(f.id === doc.current) +
+      '><div class="pj-between"><div class="pj-item-title">' +
       icon('file') +
       '<div class="pj-grow"><b>' +
       esc(f.name) +
@@ -259,7 +271,6 @@ function packs(c, doc, v) {
       '<div class="pj-inline">' +
       small(bytesText(f.size)) +
       ' ' +
-      code(short(f.sha256)) +
       (f.spec ? small(f.spec) : '') +
       '</div></div></div>' +
       actions +
@@ -321,6 +332,7 @@ function comparison(doc, v, chain) {
         '登记方式',
         {
           import: '外部导入',
+          detected: '自动检测',
           edit: '工作台保存',
           branch: '分支起点',
           restore: '历史恢复',
@@ -450,7 +462,7 @@ function deliveries(c, doc) {
   if (!doc.versions.length)
     return split(
       side,
-      empty('还没有可交付的包体', '先添加一个试玩版本。', primary('add', '添加版本'), 'deliveries'),
+      empty('还没有可交付的包体', '先添加一个试玩版本。', primary('add', '导入外部版本'), 'deliveries'),
     );
   return split(
     side,
@@ -549,13 +561,28 @@ function settings(c, doc) {
     stack(
       heading('存储与维护') +
         box(
-          row('位置', c.ref.folder ? c.ref.folder.name + ' / .workbench' : '此浏览器 · 清除数据前请备份') +
+          (c.ref.folder
+            ? row('开发目录', c.ref.folder.name) +
+              row('关联构建目录', c.ref.sourceFolder?.name || '仅开发目录') +
+              action('link-builds', c.ref.sourceFolder ? '重新关联构建目录' : '关联构建目录') +
+              (c.ref.sourceFolder ? link('unlink-builds', '取消关联') : '')
+            : row('位置', '旧版浏览器工程 · 请另存到目录')) +
             row('版本', doc.versions.length + ' 版 · ' + packageCount(doc) + ' 份包体') +
             row(
               '内容占用',
               refs.size + ' 份独立内容 · ' + bytesText([...refs.values()].reduce((a, b) => a + b, 0)),
             ) +
-            row('工程标识', doc.id),
+            '<details class="pj-more"><summary>' +
+            (c.ref.folder ? '目录结构与工程标识' : '工程标识') +
+            '</summary>' +
+            (c.ref.folder
+              ? row('试玩入口', 'index.html') +
+                row('构建配置', 'build.json') +
+                row('审批收件', 'inbox/') +
+                row('版本库', '.workbench/')
+              : '') +
+            row('工程标识', doc.id) +
+            '</details>',
         ) +
         buttons(
           primary('backup', '导出工程备份', '', 'archive') +
@@ -565,7 +592,7 @@ function settings(c, doc) {
         ) +
         '<details class="pj-more"><summary>外部构建与脚本登记</summary>' +
         hint(
-          '目录工程可在本地用 Python 3.10+ 运行。先保护旧包，完成构建后登记新包，再从工作台重新读取目录。',
+          '目录工程可在本地用 Python 3.10+ 运行。可先保护旧包，再登记构建信息。工作台会自动读取新增版本。',
         ) +
         link('tool-download', '下载 project_versions.py', '', 'download') +
         '<pre class="pj-json">python project_versions.py --project . protect dist/index.html\npython project_versions.py --project . register dist/index.html --title "本轮调整" --parent current</pre></details>' +

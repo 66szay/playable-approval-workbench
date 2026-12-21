@@ -1,0 +1,200 @@
+/* Motion only decorates controls. No animation on the sandbox, picking layers, time ruler or splitters. */
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  summary,
+  select,
+  .tree-row,
+  .pj-package,
+  .pj-quick,
+  .asset-card,
+  .kb-card,
+  .note-composer textarea,
+  .search {
+    transition-property: background-color, border-color, color, box-shadow, opacity;
+    transition-duration: var(--time-hover);
+    transition-timing-function: var(--ease-out);
+  }
+  :is(
+      .masthead,
+      .work-tabs,
+      .stage-header,
+      #game-actions,
+      .tree-actions,
+      .tool-cluster,
+      .journal-tabs,
+      .pj-entry,
+      .pj-recent-item,
+      #ds-bar
+    )
+    .ui-icon,
+  .pj-entry button::after,
+  .pj-illustration,
+  .pj-cmd summary span,
+  .pj-quick #stage-import .ui-icon,
+  .kb-cover img,
+  .param-group summary::after,
+  .resource-groups summary::after {
+    transition:
+      translate var(--time-switch) var(--ease-out),
+      scale var(--time-switch) var(--ease-out),
+      rotate var(--time-switch) var(--ease-out),
+      transform var(--time-switch) var(--ease-out),
+      color var(--time-hover),
+      background-color var(--time-hover);
+  }
+  /* Press feedback keeps the button hit area and the keyboard outline stationary. */
+  button:enabled:active:not(.tree-item, .tl-key, .tl-tick, #stage-import) {
+    filter: brightness(0.9);
+    transition-duration: var(--time-press);
+  }
+  button:enabled:active > .ui-icon {
+    scale: var(--press-scale);
+    transition-duration: var(--time-press);
+  }
+  .pj-entry button:is(:hover, :focus-visible)::after {
+    translate: var(--space-1) 0;
+    border-color: var(--accent);
+  }
+  .pj-cmd[open] > summary span {
+    rotate: 180deg;
+  }
+  .file-dragging .pj-illustration {
+    translate: 0 calc(-1 * var(--space-1));
+    scale: 1.05;
+  }
+  @media (hover: hover) {
+    :is(
+        .header-actions,
+        #ds-bar,
+        .tree-actions,
+        .stage-header,
+        #game-actions,
+        .tool-cluster,
+        .journal-tabs,
+        .pj-entry
+      )
+      button:enabled:hover:not(:active)
+      > .ui-icon {
+      translate: 0 var(--hover-lift);
+    }
+    .pj-quick:has(#stage-import:hover) .pj-illustration {
+      translate: 0 calc(-1 * var(--space-1));
+    }
+    .pj-recent-item:hover > .ui-icon {
+      translate: 2px 0;
+    }
+    .kb-card:hover .kb-cover img {
+      scale: 1.035;
+    }
+    :is(#restart-button, #refresh-tree, #params-refresh, #material-refresh):hover:enabled .ui-icon {
+      rotate: -28deg;
+    }
+  }
+
+  /* The highlight travels between buttons. Labels and pointer targets never move. */
+  .work-tabs {
+    isolation: isolate;
+  }
+  .work-tabs [data-work][aria-pressed='true'] {
+    background: transparent;
+    box-shadow: none;
+  }
+  .work-tabs [data-work][aria-pressed='true']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--selected-fill);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 13%, transparent);
+    animation: ui-tab var(--time-switch) var(--ease-out);
+    pointer-events: none;
+  }
+  #inspector-panel > :not([hidden]),
+  #lite-note:not([hidden]),
+  .param-hint:not([hidden]),
+  .mat-field > small:not([hidden]),
+  .stage #brush-tools,
+  .pj-actions[open] > div,
+  .pj-cmd[open] > div,
+  #theme-menu:not([hidden]),
+  #type-legend:popover-open,
+  #control-hint:popover-open {
+    animation: ui-reveal var(--time-hover) var(--ease-out);
+  }
+  #toast:not([hidden]),
+  #saved-file:not([hidden]) {
+    animation: ui-rise var(--time-switch) var(--ease-out);
+  }
+
+  /* Transient dialogs can replace their content synchronously on close. */
+  dialog[open] {
+    animation: ui-rise var(--time-dialog) var(--ease-out);
+  }
+  dialog[open]::backdrop {
+    animation: ui-dim var(--time-dialog) var(--ease-out);
+  }
+  #object-note-dialog[open] {
+    animation: ui-dim var(--time-hover) var(--ease-out);
+  }
+  /* Stable dialogs can also fade out natively without delaying close() or focus restoration. */
+  @supports (transition-behavior: allow-discrete) {
+    :is(#skill-guide, #export-settings, #workbench-update-dialog) {
+      animation: none;
+      opacity: 0;
+      translate: 0 var(--enter-offset);
+      transition:
+        opacity var(--time-hover) var(--ease-in),
+        translate var(--time-hover) var(--ease-in),
+        display var(--time-hover) allow-discrete,
+        overlay var(--time-hover) allow-discrete;
+    }
+    :is(#skill-guide, #export-settings, #workbench-update-dialog)[open] {
+      opacity: 1;
+      translate: 0 0;
+      transition-duration: var(--time-dialog);
+      transition-timing-function: var(--ease-out);
+    }
+    :is(#skill-guide, #export-settings, #workbench-update-dialog):not([open]),
+    :is(#skill-guide, #export-settings, #workbench-update-dialog):not([open])::backdrop {
+      pointer-events: none;
+    }
+    @starting-style {
+      :is(#skill-guide, #export-settings, #workbench-update-dialog)[open] {
+        opacity: 0;
+        translate: 0 var(--enter-offset);
+      }
+    }
+  }
+}
+@keyframes ui-tab {
+  from {
+    translate: var(--tab-from, 0px) 0;
+  }
+}
+@keyframes ui-reveal {
+  from {
+    opacity: 0.32;
+    translate: 0 3px;
+  }
+}
+@keyframes ui-rise {
+  from {
+    opacity: 0;
+    translate: 0 var(--enter-offset);
+  }
+}
+@keyframes ui-dim {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after,
+  *::before,
+  dialog::backdrop {
+    transition: none !important;
+    animation: none !important;
+  }
+}

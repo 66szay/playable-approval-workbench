@@ -1,0 +1,463 @@
+/* Keep the file, editing tools and view controls on one baseline when there is room.
+   Only the controls wrap. The sandbox, pick overlays and live preview remain mounted. */
+.stage-header {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: var(--bar-height);
+  padding: 7px 12px 7px var(--bar-inset);
+  border-bottom: var(--rule);
+}
+.stage-header .stage-title {
+  display: contents;
+}
+.stage-header .viewport-controls {
+  grid-column: 3;
+  grid-row: 1;
+}
+.file-heading {
+  gap: var(--space-2);
+}
+.stage .file-heading h2 {
+  font-size: var(--ui-body);
+  font-weight: 500;
+}
+.stage-edit-tools {
+  grid-area: 1 / 2;
+  border: 0;
+  gap: 6px;
+  padding: 0;
+  min-width: 0;
+}
+.stage-header .transform-tools {
+  gap: 2px;
+  padding-inline: 6px;
+  border-inline: 1px solid var(--line);
+}
+.stage-header :is(.transform-tools kbd, #brush-button kbd) {
+  display: none;
+}
+.stage-header :is(#world-toggle, .transform-tools button, #brush-button),
+.stage-title #game-actions button,
+.tree-actions :is(#refresh-tree, #multi-select),
+#legend-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  width: var(--control);
+  min-height: var(--control);
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  font-size: 0;
+}
+.stage-header .stage-edit-tools .ui-icon,
+#game-actions .ui-icon,
+.tree-actions .ui-icon {
+  display: block;
+  width: 17px;
+  height: 17px;
+}
+:is(.stage-header .stage-edit-tools, .tree-actions, .stage-title #game-actions) button:enabled:hover,
+#legend-button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.stage .stage-header :is(#world-toggle, .transform-tools button, #brush-button)[aria-pressed='true'],
+.tree-actions #multi-select[aria-pressed='true'],
+.stage-title #game-actions [aria-pressed='true'] {
+  color: var(--selected-ink);
+  background: var(--selected-fill);
+}
+.stage-title #game-actions #close-game:enabled:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+}
+.stage-title #game-actions {
+  gap: 2px;
+}
+.stage-title #game-actions #viewport-native {
+  font: 12px var(--mono);
+}
+#game-actions #focus-stage {
+  margin-left: 4px;
+}
+.stage .viewport-controls {
+  gap: 6px;
+}
+.stage .ratio-label select {
+  min-height: 30px;
+  font-size: var(--ui-caption);
+  padding-inline: 6px;
+}
+@container stage (min-width: 905px) {
+  .stage-header #brush-button,
+  .stage-title #game-actions :is(#restart-button, #switch-game) {
+    width: auto;
+    gap: 6px;
+    padding-inline: 7px;
+    font-size: var(--ui-caption);
+  }
+}
+@container stage (min-width: 605px) and (max-width: 730px) {
+  .stage-header {
+    --control: 28px;
+    gap: 4px 8px;
+    padding-inline: 12px;
+  }
+}
+@container stage (max-width: 604px) {
+  .stage-header {
+    grid-template-columns: minmax(48px, 1fr) auto;
+    padding: 6px 8px;
+    gap: var(--space-1);
+  }
+  .stage-header .viewport-controls {
+    grid-column: 2;
+  }
+  .stage-edit-tools {
+    grid-area: 2 / 1 / auto / -1;
+    justify-content: center;
+  }
+}
+.stage-header:has(#viewport-size:not([hidden])) .stage-edit-tools {
+  grid-area: 2 / 1 / auto / -1;
+}
+.stage-header:has(#viewport-size:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.stage-header:has(#viewport-size:not([hidden])) .viewport-controls {
+  grid-column: 2;
+}
+@container stage (max-width: 560px) {
+  .stage .stage-title {
+    padding-inline: 8px;
+  }
+  .stage-header:has(#viewport-size:not([hidden])) .viewport-controls {
+    grid-column: 1 / -1;
+  }
+  .stage-title:has(#viewport-size:not([hidden])) .file-heading {
+    display: none;
+  }
+  .stage #viewport-size {
+    flex-wrap: wrap;
+  }
+  .stage .stage-controls {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+  .stage .metrics span + span {
+    padding-left: 6px;
+    margin-left: 6px;
+  }
+  .stage .metrics,
+  .stage .metrics b {
+    font-size: 11px;
+  }
+  .stage .transport button {
+    padding-inline: 6px;
+  }
+}
+@container stage (max-width: 406px) {
+  .stage-header,
+  .stage .stage-title {
+    --control: 28px;
+  }
+  .stage .file-glyph {
+    display: none;
+  }
+  .stage .stage-title .file-heading {
+    flex-basis: 42px;
+  }
+  .stage #game-actions {
+    gap: 0;
+  }
+  .stage .stage-title .viewport-controls {
+    gap: 2px;
+  }
+  .stage .ratio-label select {
+    max-width: 90px;
+  }
+  .stage #pick-multiple {
+    font-size: 0;
+    gap: 0;
+  }
+  .stage .transport #pause-button kbd {
+    display: none;
+  }
+}
+.stage-controls,
+.lite .stage-controls {
+  min-height: 44px;
+  padding: 6px 12px;
+}
+.stage .transport {
+  gap: 6px;
+}
+.stage #pause-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  font-size: var(--ui-body);
+}
+.stage #pause-button kbd {
+  line-height: 16px;
+  padding-inline: 4px;
+}
+.stage #pick-multiple:not([aria-pressed='true']) {
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.stage #pick-multiple:hover:enabled {
+  background: var(--hover);
+  color: var(--text);
+}
+.metrics b {
+  font-weight: 500;
+}
+#stage-well:not([data-native-size]) #frame-wrap {
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 6px 20px var(--shadow);
+}
+
+/* Use the statistics slot for ink controls to keep the preview origin still while drawing. */
+.stage:has(#brush-button[aria-pressed='false']) #brush-tools,
+.stage:has(#brush-button[aria-pressed='true']) :is(.metrics, #timeline-stats) {
+  display: none;
+}
+.stage #brush-tools {
+  gap: 6px;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.stage #brush-tools :is(button, select, label) {
+  font-size: var(--ui-caption);
+  white-space: nowrap;
+}
+.stage #brush-tools :is(button, select) {
+  min-height: 30px;
+}
+.stage #brush-tools #brush-save {
+  padding-inline: 10px;
+  font-weight: 550;
+}
+@container stage (max-width: 795px) {
+  .stage #brush-tools label:not(#brush-proportions),
+  .stage #brush-tools :is(#brush-undo, #brush-clear) {
+    font-size: 0;
+    gap: 0;
+  }
+  .stage #brush-tools :is(#brush-undo, #brush-clear) {
+    width: 30px;
+    padding: 0;
+  }
+  .stage:has(#brush-button[aria-pressed='true']) #pick-multiple {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@container stage (max-width: 565px) {
+  .stage #brush-tools {
+    width: 100%;
+    justify-content: center;
+    gap: var(--space-1);
+  }
+  .stage #brush-tools :is(select, #brush-save) {
+    padding-inline: 4px;
+  }
+  .stage:has(#brush-button[aria-pressed='true']) .stage-controls {
+    justify-content: center;
+  }
+}
+@container stage (max-width: 417px) {
+  .stage #brush-tools {
+    flex-wrap: wrap;
+  }
+}
+
+/* Panel titles, navigation rows and disclosure states. */
+.hierarchy .panel-title {
+  padding-right: 10px;
+}
+.tree-actions {
+  gap: 2px;
+}
+.hierarchy .search {
+  margin: 12px 12px 6px;
+  min-height: 34px;
+  padding: 6px 10px;
+}
+.search input,
+.tree-item {
+  font-size: var(--ui-body);
+}
+.hierarchy .tree-meta {
+  padding: 0 10px 6px 16px;
+  font-size: var(--ui-caption);
+  gap: var(--space-1);
+  align-items: center;
+}
+#node-count {
+  margin-left: auto;
+}
+#legend-button {
+  width: 24px;
+  min-height: 24px;
+}
+#legend-button .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+.tree-list {
+  border-top: var(--rule);
+  padding: 6px 8px;
+}
+.tree-row {
+  min-height: var(--control);
+}
+.tree-row.primary-selection,
+.tree-row.selected {
+  background: var(--selected-fill);
+  color: var(--selected-ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tree-row:not(:is(:hover, :focus-within, .selected)) .tree-visibility[data-visibility='shown'] {
+    opacity: 0;
+  }
+}
+@container tree (max-width: 220px) {
+  .hierarchy .panel-title {
+    padding-inline: 9px 5px;
+    gap: 2px;
+  }
+  .hierarchy .panel-title h2 {
+    font-size: var(--ui-body);
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .hierarchy .panel-title h2 svg {
+    display: none;
+  }
+  .tree-actions {
+    --control: 27px;
+  }
+  .hierarchy .search {
+    margin-inline: 8px;
+  }
+  .hierarchy .tree-meta {
+    padding-inline: 10px 6px;
+    font-size: 11px;
+  }
+  .tree-item {
+    font-size: var(--ui-caption);
+  }
+}
+#inspect-empty strong {
+  font-size: 15px;
+  font-weight: 550;
+}
+#inspect-empty .object-symbol {
+  color: var(--selected-ink);
+  background: var(--selected-fill);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  margin: 0 auto 12px;
+}
+#inspect-empty svg {
+  width: 25px;
+  height: 25px;
+}
+#inspect-empty p {
+  margin-top: 8px;
+}
+#clear-selection:disabled {
+  visibility: hidden;
+}
+.inspector .note-composer {
+  border-top: var(--rule);
+  padding: 14px 16px 16px;
+}
+.note-composer textarea {
+  font-size: var(--ui-body);
+  line-height: 1.55;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: var(--control-border);
+  border-radius: var(--radius-item);
+}
+.note-composer textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 36%, transparent);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+.note-composer .note-actions {
+  font-size: var(--ui-caption);
+  flex-wrap: wrap;
+}
+.note-actions label {
+  font-size: var(--ui-caption);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.note-actions input {
+  margin: 0;
+}
+.note-composer .context-badge,
+.components span {
+  font-size: var(--ui-caption);
+  font-weight: 400;
+  background: var(--field);
+  color: var(--muted);
+}
+#object-name {
+  font-size: var(--ui-heading);
+  line-height: 1.5;
+}
+.inspection-body .object-path {
+  font-size: var(--ui-caption);
+  line-height: 1.5;
+}
+
+/* Hide peripheral panels without changing the user's stored layout. */
+body[data-focus-stage] main,
+body[data-focus-stage] main .workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+body[data-focus-stage] #stage-panel {
+  height: auto;
+  flex: 1;
+  min-width: 0;
+}
+body[data-focus-stage] main > :not(.workspace),
+body[data-focus-stage] .workspace > :not(#stage-panel, #file-drop-hint),
+body[data-focus-stage] #stage-panel > #timeline {
+  display: none;
+}
+body[data-focus-stage] #focus-stage .ui-icon {
+  transform: scale(0.8);
+}
+@media (max-width: 860px) {
+  body[data-focus-stage] {
+    height: 100dvh;
+    min-height: 400px;
+  }
+}

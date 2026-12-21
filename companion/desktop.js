@@ -44,6 +44,7 @@ try {
       project,
       entry,
       profile,
+      managedProfile: request.managedProfile === true,
       inbox,
       codex,
       runningCodex,

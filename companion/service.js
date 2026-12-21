@@ -332,6 +332,12 @@ export async function startService(options = {}) {
     switch (path) {
       case '/api/state':
         return reply(state());
+      case '/api/preview': {
+        const item = chat.threadId && store.messages(chat.threadId).find(
+          (m) => m.type === 'preview' && m.id === data.id);
+        check(item, '请重新选择当前对话中的版本', 'NOT_FOUND', 404);
+        return bytes(res, store.preview(item.hash), 'application/octet-stream', item.name);
+      }
       case '/api/entry': {
         const file = readEntry(project);
         check(file, '请先指定或构建工程入口文件', 'NOT_FOUND', 404);

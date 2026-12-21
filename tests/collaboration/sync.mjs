@@ -153,6 +153,7 @@ async function check(edition) {
     await click('#co-sessions');
     await actions('停止共享');
     await wait(async () => (await search()).shared === 0, '停止共享无效');
+    await click('#co-dialog summary');
     await $('#co-dialog').getByLabel('本次连接自动分析新退回意见').check();
     await wait(() => service.chat.auto, '未开启自动分析');
     await click('#co-close');

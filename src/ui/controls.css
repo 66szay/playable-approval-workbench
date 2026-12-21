@@ -1,0 +1,89 @@
+/* Shared controls. Module files only need to describe placement or a compact size. */
+body {
+  font-size: var(--ui-body);
+  line-height: 1.5;
+  accent-color: var(--solid);
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  line-height: 1.35;
+  color: inherit;
+}
+button,
+select {
+  border: var(--control-border);
+  background: var(--raised);
+  border-radius: var(--radius-control);
+  min-height: var(--control);
+  padding: 5px 11px;
+  font-weight: 500;
+  font-size: var(--ui-caption);
+}
+button,
+summary,
+select,
+input[type='checkbox'] {
+  cursor: pointer;
+}
+button:hover:enabled,
+select:hover {
+  border-color: var(--muted);
+  background: var(--hover);
+}
+:is(button, select, input, textarea, summary):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+button:is(.accent, .primary) {
+  background: var(--action-fill);
+  color: var(--action-ink);
+  border-color: transparent;
+  font-weight: 600;
+}
+button:is(.accent, .primary):hover:enabled {
+  background: var(--action-hover);
+  border-color: transparent;
+}
+button.accent-quiet,
+button[aria-pressed='true']:not([data-filter]) {
+  color: var(--selected-ink);
+  background: var(--selected-fill);
+  border-color: transparent;
+}
+button.accent-quiet:hover:enabled {
+  background: var(--quiet-hover);
+  border-color: transparent;
+}
+.text-button {
+  min-height: 26px;
+  padding: 2px 6px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.ui-icon {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: var(--icon-stroke);
+}
+:is(button, h2):has(> .ui-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+:is(.panel-title, .journal-title, .section-title) h2 .ui-icon {
+  color: var(--muted);
+}

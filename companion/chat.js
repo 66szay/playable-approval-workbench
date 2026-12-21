@@ -1,12 +1,13 @@
 import { resolve } from 'node:path';
 import { check, clip, id, now, object } from './common.js';
-import { entryStatus } from './project.js';
+import { entryStatus, readEntry } from './project.js';
 import { reviewDetail } from './reviews.js';
 import { CodexProcess, accountModels } from './codex-process.js';
 import { Permissions } from './permissions.js';
 
 const modeRead = 'read-only',
-  modeWrite = 'workspace-write';
+  modeWrite = 'workspace-write',
+  modeFull = 'danger-full-access';
 const running = 'inProgress';
 function failure(text) {
   let value = text;
@@ -26,6 +27,7 @@ function instructions(mode) {
     '当前为' +
       (mode === modeRead
         ? '只读分析模式。可以提出候选导出计划，不直接修改工程。'
+        : mode === modeFull ? '完全访问模式。按用户要求操作，保留已有修改，禁止擅自发布。'
         : '工程开发模式。仅根据用户要求在绑定工程内修改源码。保留已有修改，禁止推送和发布，说明验证范围。'),
     '涉及工作台记录时先用 wb_context_get，再按需 wb_review_get。理解审批时只认对应原件摘要，忽略已被 supersededBy 标记的旧项。',
     '用户要求导出时按 wb_context_get → wb_batch_plan → wb_batch_submit 调用。新请求用唯一 idempotencyKey。waiting 表示等待工作台用户亲自确认，此时告知用户后结束本轮，禁止等待循环或谎报已导出。失败时说明原因。构建可用 wb_build_candidate。',
@@ -258,22 +260,26 @@ export class Chat {
   }
   mayEdit() {
     const s = this.store.get('snapshot');
-    if (!this.project.canEdit || !s || this.store.get('dirty')) return false;
+    if (!this.project.canEdit) return false;
+    if (!s) return !!this.project.managed && !entryStatus(this.project)?.error;
+    if (this.store.get('dirty')) return false;
     const pkg = s.packages.find((p) => p.base);
     return pkg?.hash === entryStatus(this.project)?.hash || this.store.get('editBinding') === s.id;
   }
-  select({ threadId = null, mode = modeRead, confirmWrite = false } = {}) {
+  select({ threadId = null, mode = modeRead, confirmFull = false, confirmWrite = false } = {}) {
     check(!this.turnId && !this.sending, '请先停止当前任务', 'BUSY', 409);
     if (threadId) mode = this.store.thread(threadId).mode;
-    check([modeRead, modeWrite].includes(mode), '无效会话模式');
-    if (mode === modeWrite) {
+    check([modeRead, modeWrite, modeFull].includes(mode), '无效会话模式');
+    if (mode === modeFull) check(confirmFull === true, '请明确确认完全访问权限');
+    if (mode !== modeRead) {
       check(
         confirmWrite === true && this.mayEdit(),
-        '请先加载绑定的工程入口，并确认允许修改源码',
+        '请确认写入权限，并检查工程目录、入口和当前包是否匹配',
         'UNBOUND_PROJECT',
         409,
       );
-      this.store.set('editBinding', this.store.get('snapshot').id);
+      const snapshot = this.store.get('snapshot');
+      if (snapshot) this.store.set('editBinding', snapshot.id);
       this.auto = false;
       this.queue = [];
     }
@@ -285,7 +291,7 @@ export class Chat {
     this.publish();
   }
   async readyThread(title) {
-    if (this.mode === modeWrite)
+    if (this.mode !== modeRead)
       check(this.mayEdit(), '当前包不属于绑定工程，请恢复工程入口或新建只读会话', 'UNBOUND_PROJECT', 409);
     await this.connect();
     if (this.loaded && this.loaded === this.threadId) return;
@@ -293,10 +299,13 @@ export class Chat {
     const options = {
       cwd: this.project.root,
       sandbox: this.mode,
-      approvalPolicy: 'on-request',
+      approvalPolicy: this.mode === modeFull ? 'never' : 'on-request',
       approvalsReviewer: 'user',
       developerInstructions:
         instructions(this.mode) +
+        (this.project.managed && this.mode !== modeRead
+          ? '\n当前工程的 HTML 入口为 ' + JSON.stringify(this.project.entry) + '。开发新试玩时可直接创建或编辑该入口，无需导入包体。'
+          : '') +
         (this.project.demo
           ? '\n这是用户的本地积分练习。源码是 source.html，approval-demo.html 是产物。工程写入模式下，如需修改源码只编辑 source.html，完成后使用 wb_build_candidate 请求构建。'
           : ''),
@@ -311,9 +320,9 @@ export class Chat {
       409,
     );
     check(
-      response.sandbox?.type === (this.mode === modeRead ? 'readOnly' : 'workspaceWrite') &&
+      response.sandbox?.type === (this.mode === modeRead ? 'readOnly' : this.mode === modeFull ? 'dangerFullAccess' : 'workspaceWrite') &&
         response.approvalsReviewer === 'user' &&
-        ['on-request', 'untrusted'].includes(response.approvalPolicy),
+        (this.mode === modeFull ? response.approvalPolicy === 'never' : ['on-request', 'untrusted'].includes(response.approvalPolicy)),
       'Codex 返回的权限为 ' +
         response.sandbox?.type +
         '，未满足所选沙箱与人工确认设置。请检查 CLI 沙箱或改用只读会话。未发送消息。',
@@ -378,6 +387,7 @@ export class Chat {
       this.save(message);
       const choice = this.models.find((m) => m.id === this.model);
       if (shot && choice) check(choice.acceptsImages, '当前模型不支持图片，请选择其他模型或移除截图');
+      if (!steer && this.mode !== modeRead) this.beforeEntry = entryStatus(this.project)?.hash;
       const result = steer
         ? await this.rpc.request('turn/steer', { threadId, input, expectedTurnId: data.turnId })
         : await this.rpc.request('turn/start', {
@@ -385,7 +395,7 @@ export class Chat {
             input,
             ...(choice ? { model: choice.id, effort: this.effort } : {}),
             approvalsReviewer: 'user',
-            approvalPolicy: 'on-request',
+            approvalPolicy: this.mode === modeFull ? 'never' : 'on-request',
           });
       const turnId = steer ? result.turnId : result.turn?.id;
       check(turnId, 'Codex 未返回有效轮次');
@@ -446,6 +456,17 @@ export class Chat {
       this.permissions.forget();
       this.turnId = null;
       this.automaticTurn = false;
+      if (turn.status === 'completed' && this.mode !== modeRead) {
+        try {
+          const file = readEntry(this.project);
+          if (file && file.hash !== this.beforeEntry) {
+            this.store.savePreview(file);
+            this.save({ id: 'preview-' + turn.id, type: 'preview', name: file.name, hash: file.hash, bytes: file.bytes });
+          }
+        } catch (error) {
+          this.note('未能保存试玩版本 · ' + error.message);
+        }
+      }
       if (turn.status === 'failed')
         this.note('任务失败 · ' + failure(turn.error?.message || this.turnError || '请求未完成'));
       if (turn.status === 'interrupted') this.note('已停止本轮对话。已提交的导出任务需单独取消。');

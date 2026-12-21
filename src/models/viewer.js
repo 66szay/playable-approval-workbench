@@ -120,17 +120,123 @@ export const reviewModels = (() => {
     return { object, clips: [], missing: asset.keys.length - parts.length };
   }
   const templates =
-    '<header class="mv-head"><h2 data-title></h2><div class="mv-tools">' +
-    '<button data-refresh>刷新预览</button><button data-reset>复位视角</button>' +
+    '<header class="mv-head"><h2 data-title></h2><div class="mv-tools" role="group" aria-label="模型视图">' +
+    '<button data-refresh title="刷新预览" aria-label="刷新预览"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M20 10a8.25 8.25 0 0 0-15-2m-1 6a8.25 8.25 0 0 0 15 2"/></svg></button>' +
+    '<button data-reset title="复位视角 · 也可双击画面" aria-label="复位视角"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="4"/></svg></button>' +
     '<button data-rotate aria-pressed="false">自动旋转</button><button data-light aria-pressed="false">浅色背景</button>' +
-    '<button data-close aria-label="关闭模型预览" autofocus>✕</button></div></header>' +
+    '<button data-help aria-expanded="false" aria-label="视角操作"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2c-1 .8-2 1-2 2.8m0 3h.01"/></svg></button>' +
+    '<button data-close title="关闭模型预览" aria-label="关闭模型预览" autofocus><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div></header>' +
     '<div class="mv-layout"><section class="mv-main"><div class="mv-stage"><div class="mv-status" role="status"></div></div>' +
     '<div class="mv-animation" hidden><select aria-label="预览动画"></select><button data-play>播放</button>' +
     '<input type="range" min="0" max="1" step="0.001" value="0" aria-label="动画进度"><output></output></div>' +
-    '<div class="mv-foot">左键旋转 · 右键平移 · 滚轮缩放 · 双击复位</div></section>' +
-    '<section class="mv-info"><div class="mv-modes"><button data-mode="material" aria-pressed="true">材质</button>' +
+    '<div class="mv-foot" hidden>左键旋转 · 右键平移 · 滚轮缩放 · 双击复位</div></section>' +
+    '<section class="mv-info"><div class="mv-modes" role="group" aria-label="渲染模式"><button data-mode="material" aria-pressed="true">材质</button>' +
     '<button data-mode="solid" aria-pressed="false">实体</button><button data-mode="wire" aria-pressed="false">线框</button></div>' +
     '<div class="mv-stats"></div><h3>网格与材质</h3><div class="mv-parts"></div><p class="mv-caption"></p></section></div>';
+  function dispose(root, entryList = []) {
+    const materials = new Set(),
+      textures = new Set();
+    root?.traverse((node) => {
+      node.geometry?.dispose();
+      const material = entryList.find((e) => e.node === node)?.material || node.material;
+      if (material) for (const m of [].concat(material)) materials.add(m);
+      node.skeleton?.dispose();
+    });
+    for (const m of materials) {
+      for (const t of Object.values(m)) if (t?.isTexture) textures.add(t);
+      m.dispose();
+    }
+    for (const texture of textures) {
+      texture.dispose();
+      texture.image?.close?.();
+    }
+  }
+
+  function illuminate(scene) {
+    const sun = new T.DirectionalLight(0xfff3de, 1.96),
+      rim = new T.DirectionalLight(0xe5f5ff, 0.7);
+    sun.position.set(4, 7, 5);
+    rim.position.set(-4, 3, -5);
+    scene.add(new T.HemisphereLight(0xfffcf6, 0xb9bfcb, 1.9), sun, rim);
+  }
+  function frameObject(object, entryList, camera) {
+    object.updateMatrixWorld(true);
+    const box = new T.Box3();
+    for (const { node } of entryList) if (node.visible) box.expandByObject(node, true);
+    if (box.isEmpty() || !Number.isFinite(box.max.length())) throw Error('没有可显示的网格');
+    const center = box.getCenter(new T.Vector3()),
+      extent = box.getSize(new T.Vector3());
+    const span = Math.max(0.001, extent.length());
+    const direction =
+      extent.z > 1.4 * extent.x ? new T.Vector3(1.2, 0.56, 0.66) : new T.Vector3(0.64, 0.55, 1.12);
+    if (extent.y < Math.max(extent.x, extent.z) * 0.15) direction.y = 1.5;
+    if (extent.z < extent.x * 0.1 && extent.y > extent.x * 0.2) direction.set(0.24, 0.18, 1);
+    direction.normalize();
+    const half = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+    let distance = span * 0.1;
+    const right = new T.Vector3().crossVectors(camera.up, direction).normalize();
+    const up = new T.Vector3().crossVectors(direction, right);
+    for (const x of [-0.5, 0.5])
+      for (const y of [-0.5, 0.5])
+        for (const z of [-0.5, 0.5]) {
+          const corner = new T.Vector3(x * extent.x, y * extent.y, z * extent.z),
+            depth = corner.dot(direction);
+          distance = Math.max(
+            distance,
+            depth + Math.abs(corner.dot(right)) / (half * camera.aspect),
+            depth + Math.abs(corner.dot(up)) / half,
+          );
+        }
+    camera.near = span / 5000;
+    camera.far = span * 150;
+    camera.updateProjectionMatrix();
+
+    camera.position.copy(center).addScaledVector(direction, distance * 1.13);
+    camera.lookAt(center);
+    return { center, span };
+  }
+
+  // Serialize visible thumbnails so a long list shares one WebGL context.
+  let rendererForCards,
+    queue = Promise.resolve();
+  function thumbnail(button, asset, w, get) {
+    queue = queue.then(async () => {
+      if (!button.isConnected || !button.offsetWidth) return;
+      let object;
+      try {
+        const result = asset.kind === 'GLB' ? await glb(asset, w) : await cocos(asset, w, get);
+        object = result.object;
+        if (!button.isConnected) return;
+        const scene = new T.Scene(),
+          camera = new T.PerspectiveCamera(34, 2);
+        illuminate(scene);
+        scene.add(object);
+        const entries = [];
+        object.traverse((node) => {
+          if ((node.isMesh || node.isPoints) && node.geometry.getAttribute('position'))
+            entries.push({ node });
+        });
+        frameObject(object, entries, camera);
+        if (!rendererForCards || rendererForCards.getContext().isContextLost()) {
+          rendererForCards = new T.WebGLRenderer({
+            alpha: true,
+            antialias: true,
+            powerPreference: 'low-power',
+          });
+          rendererForCards.setSize(560, 280);
+        }
+        rendererForCards.render(scene, camera);
+        const image = new Image();
+        image.alt = asset.name;
+        image.src = rendererForCards.domElement.toDataURL('image/webp', 0.9);
+        button.replaceChildren(image);
+      } catch {
+        button.textContent = '缩略图不可用 · 点击打开 3D 预览';
+      } finally {
+        dispose(object);
+      }
+    });
+  }
   let current = null;
   function open(asset, w, get) {
     current?.close();
@@ -151,6 +257,13 @@ export const reviewModels = (() => {
       output = $('output'),
       play = $('[data-play]');
     $('[data-title]').textContent = asset.name;
+    const help = $('[data-help]'),
+      foot = $('.mv-foot');
+    help.title = foot.textContent;
+    help.onclick = () => {
+      foot.hidden = !foot.hidden;
+      help.setAttribute('aria-expanded', String(!foot.hidden));
+    };
     $('[data-close]').onclick = () => dialog.close();
     document.body.append(dialog);
     dialog.showModal();
@@ -174,24 +287,6 @@ export const reviewModels = (() => {
     const render = () => {
       if (object) renderer.render(scene, camera);
     };
-    function dispose(root) {
-      const materials = new Set(),
-        textures = new Set();
-      root?.traverse((node) => {
-        node.geometry?.dispose();
-        const material = entryList.find((e) => e.node === node)?.material || node.material;
-        if (material) for (const m of [].concat(material)) materials.add(m);
-        node.skeleton?.dispose();
-      });
-      for (const m of materials) {
-        for (const t of Object.values(m)) if (t?.isTexture) textures.add(t);
-        m.dispose();
-      }
-      for (const texture of textures) {
-        texture.dispose();
-        texture.image?.close?.();
-      }
-    }
     function clear() {
       cancelAnimationFrame(raf);
       raf = null;
@@ -202,7 +297,7 @@ export const reviewModels = (() => {
       animation.hidden = true;
       if (object) {
         scene.remove(object);
-        dispose(object);
+        dispose(object, entryList);
         object = null;
       }
       parts.replaceChildren();
@@ -223,38 +318,8 @@ export const reviewModels = (() => {
     };
     function fit() {
       if (!object) return;
-      object.updateMatrixWorld(true);
-      const box = new T.Box3();
-      for (const { node } of entryList) if (node.visible) box.expandByObject(node, true);
-      if (box.isEmpty() || !Number.isFinite(box.max.length())) throw Error('没有可显示的网格');
-      const center = box.getCenter(new T.Vector3()),
-        extent = box.getSize(new T.Vector3());
-      const span = Math.max(0.001, extent.length());
-      const direction =
-        extent.z > 1.4 * extent.x ? new T.Vector3(1.2, 0.56, 0.66) : new T.Vector3(0.64, 0.55, 1.12);
-      if (extent.y < Math.max(extent.x, extent.z) * 0.15) direction.y = 1.5;
-      if (extent.z < extent.x * 0.1 && extent.y > extent.x * 0.2) direction.set(0.24, 0.18, 1);
-      direction.normalize();
-      const half = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
-      let distance = span * 0.1;
-      const right = new T.Vector3().crossVectors(camera.up, direction).normalize();
-      const up = new T.Vector3().crossVectors(direction, right);
-      for (const x of [-0.5, 0.5])
-        for (const y of [-0.5, 0.5])
-          for (const z of [-0.5, 0.5]) {
-            const corner = new T.Vector3(x * extent.x, y * extent.y, z * extent.z),
-              depth = corner.dot(direction);
-            distance = Math.max(
-              distance,
-              depth + Math.abs(corner.dot(right)) / (half * camera.aspect),
-              depth + Math.abs(corner.dot(up)) / half,
-            );
-          }
-      camera.near = span / 5000;
-      camera.far = span * 150;
-      camera.updateProjectionMatrix();
+      const { center, span } = frameObject(object, entryList, camera);
       controls.target.copy(center);
-      camera.position.copy(center).addScaledVector(direction, distance * 1.13);
       controls.minDistance = span * 0.025;
       controls.maxDistance = span * 30;
       controls.update();
@@ -398,8 +463,8 @@ export const reviewModels = (() => {
         fit();
         const caption =
           asset.kind === 'GLB'
-            ? '使用当前内嵌模型和贴图。'
-            : '按源网格、主贴图和预览光照展示。骨骼使用绑定姿势，自定义着色效果以游戏画面为准。';
+            ? ''
+            : '预览使用主贴图和绑定姿势，光照与着色以游戏为准。';
         const points = entryList.some((e) => e.node.isPoints)
           ? '点集按原始顶点展示，未展开的粒子不显示三角面。'
           : '';
@@ -434,11 +499,7 @@ export const reviewModels = (() => {
     controls.mouseButtons.MIDDLE = controls.mouseButtons.RIGHT;
     controls.autoRotateSpeed = 1.65;
     controls.addEventListener('change', render);
-    const sun = new T.DirectionalLight(0xfff3de, 1.96),
-      rim = new T.DirectionalLight(0xe5f5ff, 0.7);
-    sun.position.set(4, 7, 5);
-    rim.position.set(-4, 3, -5);
-    scene.add(new T.HemisphereLight(0xfffcf6, 0xb9bfcb, 1.9), sun, rim);
+    illuminate(scene);
     function size() {
       const width = Math.max(1, stage.clientWidth),
         height = Math.max(1, stage.clientHeight);
@@ -470,5 +531,5 @@ export const reviewModels = (() => {
       };
     load();
   }
-  return { combine, open };
+  return { combine, open, thumbnail };
 })();

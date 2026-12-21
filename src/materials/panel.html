@@ -1,7 +1,11 @@
 <section id="materials-pane" class="tool-pane" hidden="">
   <div class="panel-title">
     <h2>材质调节台</h2>
-    <button id="material-refresh" type="button">刷新</button>
+    <div class="tool-cluster">
+      <button id="material-refresh" type="button" title="刷新当前场景材质" aria-label="刷新">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M20 10a8.25 8.25 0 0 0-15-2m-1 6a8.25 8.25 0 0 0 15 2"/></svg>
+      </button>
+    </div>
   </div>
   <div class="pane-body">
     <p id="material-status" role="status"></p>
@@ -26,16 +30,16 @@
       <div id="material-users"></div>
     </details>
     <div id="material-fields"></div>
-    <div class="tool-actions">
+    <div class="tool-actions" role="group" aria-label="恢复材质">
       <button id="mat-reset">恢复本材质</button>
       <button id="mat-reset-all">恢复全部</button>
     </div>
-    <h3>材质配置</h3>
-    <div class="tool-actions">
+    <div class="tool-actions mat-config" role="group" aria-label="材质配置">
+      <h3>材质配置</h3>
       <button id="mat-save">保存到本机</button>
       <button id="mat-load">载入本机配置</button>
-      <button id="mat-export">导出 JSON</button>
       <button id="mat-import">导入 JSON</button>
+      <button id="mat-export">导出 JSON</button>
     </div>
     <input id="mat-file" type="file" accept=".json" hidden="" />
   </div>

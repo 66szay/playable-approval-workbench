@@ -1,6 +1,7 @@
 // Sampling runs on game time, encoding runs asynchronously. At most one regular
 // sample and a final pause sample can be in flight, even with a slow encoder.
 import { trackWebGL, paintRecording } from './recording-surface.js';
+import { encodeRecording, sizeRecording } from './picture.js';
 import { createRewind } from './rewind.js';
 import { createStateRecorder } from './state-recorder.js';
 
@@ -94,9 +95,7 @@ export function createRecorder(options) {
   }
   async function render() {
     const canvas = document.createElement('canvas');
-    const ratio = Math.min(1, 640 / Math.max(innerWidth, innerHeight));
-    canvas.width = Math.max(1, Math.round(innerWidth * ratio));
-    canvas.height = Math.max(1, Math.round(innerHeight * ratio));
+    sizeRecording(canvas, innerWidth, innerHeight);
     await paintRecording(canvas.getContext('2d'), gl, innerWidth, innerHeight);
     return fingerprint(samplePixels(canvas));
   }
@@ -145,9 +144,7 @@ export function createRecorder(options) {
       pool.pop() ||
       (typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1) : document.createElement('canvas'));
     try {
-      const scale = Math.min(1, 640 / Math.max(innerWidth, innerHeight));
-      canvas.width = Math.max(1, Math.round(innerWidth * scale));
-      canvas.height = Math.max(1, Math.round(innerHeight * scale));
+      sizeRecording(canvas, innerWidth, innerHeight);
       info.surface = await paintRecording(canvas.getContext('2d'), gl, innerWidth, innerHeight);
       if (info.generation !== rewind.generation || !enabled) {
         rewind.discard(info.serial);
@@ -158,16 +155,13 @@ export function createRecorder(options) {
       const readPixels = () => (pixels ||= samplePixels(canvas));
       if (checkpoint) checkpoint.pixels = fingerprint(readPixels());
       info.highlight = highlight(info, input, readPixels);
-      const blob = canvas.convertToBlob
-        ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.78 })
-        : await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78));
-      if (!blob || blob.size > 300000) throw Error('录制帧不可用');
+      const shot = await encodeRecording(canvas);
       if (info.generation !== rewind.generation || !enabled) {
         rewind.discard(info.serial);
         replay.discard(info.serial);
         return;
       }
-      send('recordedFrame', { ...info, blob, width: canvas.width, height: canvas.height });
+      send('recordedFrame', { ...info, ...shot });
       failed = false;
     } catch {
       rewind.discard(info.serial);

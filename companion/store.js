@@ -16,6 +16,7 @@ export class Store {
         hash TEXT, title TEXT NOT NULL, payload TEXT NOT NULL, at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS by_source_hash ON events(hash,seq);
+      CREATE TABLE IF NOT EXISTS previews (hash TEXT PRIMARY KEY, bytes BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, bytes BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS jobs (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, digest TEXT NOT NULL,
@@ -106,6 +107,20 @@ export class Store {
     const bytes = this.db.prepare('SELECT bytes FROM blobs WHERE hash=?').get(hash)?.bytes;
     check(bytes && sha(bytes) === hash, '候选输入快照丢失或已损坏', 'SNAPSHOT_UNAVAILABLE', 409);
     return Buffer.from(bytes).toString('utf8');
+  }
+  savePreview(file) {
+    if (this.db.prepare('SELECT 1 FROM previews WHERE hash=?').get(file.hash)) return;
+    this.tx(() => {
+      this.db.prepare('INSERT INTO previews VALUES (?,?)').run(file.hash, Buffer.from(file.html));
+      this.db.exec(`DELETE FROM previews WHERE rowid IN (
+        SELECT rowid FROM (SELECT rowid, SUM(length(bytes)) OVER (ORDER BY rowid DESC) AS total FROM previews)
+        WHERE total > 650 * 1024 * 1024)`);
+    });
+  }
+  preview(hash) {
+    const bytes = this.db.prepare('SELECT bytes FROM previews WHERE hash=?').get(hash)?.bytes;
+    check(bytes && sha(bytes) === hash, '该版本已过期或损坏，请刷新工程预览', 'NOT_FOUND', 404);
+    return Buffer.from(bytes);
   }
   hasBlob(hash) {
     return !!this.db.prepare('SELECT 1 FROM blobs WHERE hash=?').get(hash);

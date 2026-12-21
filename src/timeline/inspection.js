@@ -46,7 +46,7 @@ function decode(block) {
 const rounded = (v) => String(Number(v.toFixed(3)));
 const tuple = (items) => items.map(rounded).join('  ');
 
-function renderNode(node, hasForm) {
+function renderNode(node) {
   $('history-values').hidden = !node;
   if (!node) return;
   $('history-name').textContent = node.name;
@@ -70,7 +70,7 @@ function renderNode(node, hasForm) {
     scale: '缩放',
     worldPosition: '世界位置',
   }))
-    if (node[key] && (!hasForm || key === 'worldPosition')) field(label, tuple(node[key]));
+    if (node[key]) field(label, tuple(node[key]));
   if (node.instance)
     field('实例', node.instance.batch + ' 组 · ' + node.instance.index + '/' + node.instance.total);
   if (node.lens) field(node.lens.key, rounded(node.lens.value));
@@ -134,7 +134,7 @@ export function createFrameInspector({
       point = null;
       hits = [];
       tree.publish(nodes, true);
-      render(nodes.length ? '已从历史层级选中 · 操作写入历史批注' : '');
+      render(nodes.length ? '已从历史层级选中' : '');
       sync();
     },
   });
@@ -177,7 +177,7 @@ export function createFrameInspector({
     $('history-propose').hidden = !ready || busy || (!node && !frame.params?.length);
     $('history-next').hidden = busy || hits.length < 2;
     $('history-query').hidden = busy || !point || !canQuery() || node?.history.source !== 'recorded-bounds';
-    renderNode(node, edits.editable);
+    renderNode(node);
     const { width, height } = frame.viewport;
     for (const item of nodes) {
       const b = item.bounds;

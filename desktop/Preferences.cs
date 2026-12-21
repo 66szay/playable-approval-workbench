@@ -7,12 +7,26 @@ using System.Windows.Forms;
 
 namespace PlayableWorkbench
 {
-    // Only file pickers in this assembly can change executable or project paths.
+    // Executable paths require native selection. Project roots can also come from a WebView file.
     sealed class Preferences
     {
         public string project { get; set; }
         public string entry { get; set; }
         public string profile { get; set; }
+        public bool managedProfile { get; set; }
+        public void BindProject(string path)
+        {
+            project = path;
+            entry = profile = inbox = null;
+            managedProfile = false;
+            if (path == null || !File.Exists(Path.Combine(path, ".workbench", "project.json"))) return;
+            if (File.Exists(Path.Combine(path, "index.html"))) entry = "index.html";
+            if (File.Exists(Path.Combine(path, "build.json"))) {
+                profile = Path.Combine(path, "build.json");
+                managedProfile = true;
+            }
+            inbox = Path.Combine(path, "inbox");
+        }
         public string inbox { get; set; }
         public string codex { get; set; }
         public bool auto { get; set; } = true;
@@ -47,8 +61,7 @@ namespace PlayableWorkbench
                 if (field == "inbox") inbox = path;
                 else if (!string.Equals(path, project, StringComparison.OrdinalIgnoreCase))
                 {
-                    project = path;
-                    entry = profile = inbox = null;
+                    BindProject(path);
                 }
                 return;
             }
@@ -69,7 +82,7 @@ namespace PlayableWorkbench
                         throw new InvalidOperationException("入口必须在所选开发目录内。");
                     entry = clear ? null : file.Substring(root.Length);
                 }
-                if (field == "profile") profile = file;
+                if (field == "profile") { profile = file; managedProfile = false; }
                 if (field == "codex")
                 {
                     if (!clear && !string.Equals(Path.GetFileName(file), "codex.exe", StringComparison.OrdinalIgnoreCase))

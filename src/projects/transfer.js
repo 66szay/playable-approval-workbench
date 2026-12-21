@@ -5,6 +5,9 @@ import { hash, limits, textDecoder } from '../knowledge/zip.js';
 import { project, logEvent, locate, contents, short } from './model.js';
 import {
   openFolder,
+  nativeDirectory,
+  ensureDirectoryAccess,
+  projectDirectory,
   openRecent,
   newStore,
   collectAll,
@@ -15,7 +18,7 @@ import {
   objectBytes,
   readContent,
 } from './storage.js';
-import { scan, importRows } from './import.js';
+import { scan, importRows, buildFiles } from './import.js';
 import { appendRecord, classifyReport, recordSubject } from './records.js';
 import { importSnapshot } from './editing.js';
 import { ID, hint, esc, row, when } from './ui.js';
@@ -26,15 +29,58 @@ export function transfer(c) {
   const { go, change, activate, notice, editing, api } = c;
   const progress = (i, n) => notice('校验文件 · ' + i + ' / ' + n);
   const writing = (i, n) => notice(i < n ? '目录写入并回读 · ' + i + ' / ' + n : '保存工程清单…');
+  // A directory import already supplies a project root. Other flows pick a parent.
+  const importRoot = () => (c.page === 'scan' && c.scan.sourceFolder ? c.folder || c.scan.sourceFolder : null);
   function folderLabel() {
-    ID('folder-name').textContent = c.folder ? c.folder.name + ' / .workbench' : '此浏览器 · 本机保存';
-    ID('store-help').textContent = c.folder
-      ? '在所选目录下新建 .workbench，保留已有源文件与构建目录。'
-      : '长期维护建议选目录。浏览器数据清除前，请先导出工程备份。';
+    const root = importRoot();
     const clear = ID('dialog').querySelector('[data-pj=unpick]');
     if (clear) clear.hidden = !c.folder;
+    if (root) {
+      ID('folder-name').textContent = root.name;
+      ID('store-help').textContent =
+        '直接在该目录保存版本库 .workbench/，补齐缺少的 index.html、build.json 和 inbox/，保留已有文件。';
+      return;
+    }
+    ID('folder-name').textContent = c.folder
+      ? c.folder.name + ' / ' + outputName(value('name') || c.restored?.doc.name || '工程名')
+      : document.body.hasAttribute('data-native')
+        ? '文档 / 试玩工作台工程'
+        : '创建时选择父目录';
+    ID('store-help').textContent =
+      window.showDirectoryPicker || document.body.hasAttribute('data-native')
+        ? '自动创建独立开发目录，包含 index.html、build.json、审批收件箱 inbox/ 和版本库 .workbench/。同名目录自动编号。'
+        : '请使用桌面版或 Chrome、Edge 打开工作台并授权写入目录。';
   }
-  const pick = () => window.showDirectoryPicker({ mode: 'readwrite', id: 'playable-project' });
+  async function pick(root = false) {
+    if (document.body.hasAttribute('data-native')) return nativeDirectory(root ? 'pickRoot' : 'pickParent');
+    if (!window.showDirectoryPicker) throw Error('当前浏览器无法写入工程目录，请使用桌面版或 Chrome、Edge');
+    return window.showDirectoryPicker({ mode: 'readwrite', id: 'playable-project' });
+  }
+  async function defaultParent() {
+    if (!document.body.hasAttribute('data-native')) return pick();
+    return nativeDirectory('projectParent');
+  }
+  async function copyToDisk(source, dir) {
+    const doc = structuredClone(source.doc),
+      blobs = new Map();
+    await collectAll(source, progress, (sha, data) => blobs.set(sha, new Blob([data])));
+    doc.generation = 0;
+    logEvent(doc, '从浏览器另存到工程目录');
+    return commit(newStore(doc, await projectDirectory(dir, doc.name)), doc, blobs, writing);
+  }
+  async function resume(key) {
+    const ref = await openRecent(key);
+    if (ref.folder) return activate(ref);
+    if (!editing.canLeave()) return;
+    const disk = await copyToDisk(ref, await defaultParent());
+    await activate(disk, true);
+    notice('旧工程已保存到独立开发目录，浏览器中的原副本已保留。');
+  }
+  async function parent() {
+    if (!c.folder) c.folder = await defaultParent();
+    folderLabel();
+    return c.folder;
+  }
   function toggleMode() {
     if (!ID('mode')) return;
     ID('version-title').disabled = ID('mode').value !== 'one';
@@ -73,7 +119,18 @@ export function transfer(c) {
     if (!ID('dialog').open) go(adding ? 'add' : 'import');
     c.folder = null;
     c.adding = adding;
-    const result = await scan(files, (label, path) => notice(label + ' · ' + path.slice(-80)));
+    if (!files.length && !files.sourceFolder) throw Error('未找到可读取的项目文件');
+    const result = files.length
+      ? await scan(files, (label, path) => notice(label + ' · ' + path.slice(-80)))
+      : {
+          name: files.sourceFolder.name,
+          source: files.sourceFolder.name,
+          engine: 'auto',
+          files: [],
+          notes: [],
+          aliases: 0,
+        };
+    if (!adding) result.sourceFolder = files.sourceFolder;
     c.scan = result;
     c.chosen = new Set(result.files.filter((f) => f.kind === '可试玩').map((f) => f.sha256));
     go('scan', true);
@@ -101,6 +158,7 @@ export function transfer(c) {
     });
     const blobs = new Map();
     if (!converting && !editing.canLeave()) return;
+    await parent();
     if (converting) {
       if (c.temp.sequence !== c.host.current()?.sequence) throw Error('当前试玩已切换，请重新选择');
       if (
@@ -113,16 +171,19 @@ export function transfer(c) {
     }
     logEvent(doc, converting ? '由当前试玩转为工程' : '创建空白工程');
     if (!converting) await editing.flush(true);
-    const ref = await commit(newStore(doc, c.folder), doc, blobs, writing);
+    const ref = await commit(newStore(doc, await projectDirectory(c.folder, doc.name)), doc, blobs, writing);
     if (converting) api.archived?.(c.temp.session);
     await activate(ref, true);
-    if (converting) notice('已保存原件和本次会话。点击包体即可继续编辑。');
+    if (converting) notice('已保存原件和本次会话。');
   }
   async function confirmScan() {
     const a = c.scan;
     const rows = a.files.filter((f) => c.chosen.has(f.sha256));
     if (!rows.length && (c.adding || a.files.length)) throw Error('请至少选择一份试玩包体');
     if (!editing.canLeave()) return;
+    const root = importRoot();
+    if (root) await ensureDirectoryAccess(root);
+    else if (!c.adding) await parent();
     await editing.flush(true);
     const doc = c.adding
       ? structuredClone(c.ref.doc)
@@ -146,7 +207,12 @@ export function transfer(c) {
       source: a.source,
     };
     await importRows(doc, rows, settings, blobs, progress);
-    const ref = await commit(c.adding ? c.ref : newStore(doc, c.folder), doc, blobs, writing);
+    const target = c.adding ? c.ref : newStore(doc, root || (await projectDirectory(c.folder, doc.name)));
+    if (root) {
+      if (root !== a.sourceFolder) target.sourceFolder = a.sourceFolder;
+      target.ignoredBuilds = a.files.filter((f) => !c.chosen.has(f.sha256)).map((f) => f.sha256);
+    }
+    const ref = await commit(target, doc, blobs, writing);
     if (c.adding) {
       await editing.unmount(true);
       c.scan = null;
@@ -154,9 +220,9 @@ export function transfer(c) {
       c.selected = locate(doc, doc.current).version.id;
       c.tab = 'packages';
       c.refresh();
-      go('versions');
+      await editing.launch(doc.current);
     } else await activate(ref, true);
-    notice('已纳入 ' + rows.length + ' 份内容，原目录保持原样。');
+    notice('已纳入 ' + rows.length + ' 份内容，原文件已保留。');
   }
   function updateChosen() {
     const inputs = [...ID('page').querySelectorAll('[data-pick]')];
@@ -272,7 +338,28 @@ export function transfer(c) {
       case 'tool-download':
         download('project_versions.py', window.reviewVersionTool, 'text/plain;charset=utf-8');
         return;
+      case 'link-builds':
+      case 'unlink-builds': {
+        const dir = id === 'link-builds' ? await pick(true) : null;
+        await editing.flush(true);
+        const ref = c.ref;
+        ref.ignoredBuilds = [];
+        ref.sourceFolder = dir && !(await ref.folder.isSameEntry(dir)) ? dir : null;
+        await change((doc) => logEvent(doc, dir ? '关联构建目录 · ' + dir.name : '取消关联构建目录'));
+        return activate(ref, true);
+      }
       case 'folder':
+        if (
+          c.page === 'import' &&
+          (window.showDirectoryPicker || document.body.hasAttribute('data-native'))
+        ) {
+          const dir = await pick(true);
+          const files = await buildFiles(dir, null, true);
+          files.sourceFolder = dir;
+          return readFiles(files, false);
+        }
+        ID('folder').click();
+        return;
       case 'files':
       case 'archive-file':
         ID(id === 'archive-file' ? 'archive' : id).click();
@@ -281,14 +368,29 @@ export function transfer(c) {
         ID('archive').click();
         return;
       case 'disk': {
-        const dir = await pick();
+        const dir = await pick(true);
         await editing.flush(true);
         return activate(await openFolder(dir));
       }
-      case 'pick':
-        c.folder = await pick();
+      case 'open-folder': {
+        const folder = c.ref?.folder;
+        const pipe = window.chrome?.webview;
+        if (pipe && folder?.nativeKey) pipe.postMessage('openProjectFolder/' + folder.nativeKey);
+        else if (pipe?.postMessageWithAdditionalObjects && folder?.droppedFile)
+          pipe.postMessageWithAdditionalObjects('openProjectFolder', [folder.droppedFile]);
+        else throw Error('请重新打开工程目录后再试。');
+        return;
+      }
+      case 'pick': {
+        const root = importRoot();
+        const selected = await pick(!!root);
+        if (root && (await selected.isSameEntry(c.scan.sourceFolder))) {
+          c.scan.sourceFolder = selected;
+          c.folder = null;
+        } else c.folder = selected;
         folderLabel();
         return;
+      }
       case 'unpick':
         c.folder = null;
         folderLabel();
@@ -308,6 +410,7 @@ export function transfer(c) {
         updateChosen();
         return;
       case 'unpack': {
+        await parent();
         if (!editing.canLeave()) return;
         await editing.flush(true);
         const doc = structuredClone(c.restored.doc);
@@ -318,22 +421,20 @@ export function transfer(c) {
         }
         doc.generation = 0;
         logEvent(doc, '从已校验的工程备份恢复');
-        const restored = await commit(newStore(doc, c.folder), doc, c.restored.blobs, writing);
+        const restored = await commit(
+          newStore(doc, await projectDirectory(c.folder, doc.name)),
+          doc,
+          c.restored.blobs,
+          writing,
+        );
         await activate(restored, true);
-        notice('备份已恢复。请确认来源可信后再打开试玩。');
+        notice('工程备份已恢复。');
         return;
       }
       case 'move-to-disk': {
         const dir = await pick();
         await editing.flush(true);
-        const doc = structuredClone(c.ref.doc),
-          blobs = new Map();
-        await collectAll(c.ref, progress, (sha, data) => blobs.set(sha, new Blob([data])));
-        doc.generation = 0;
-        logEvent(doc, '从浏览器另存到工程目录');
-        c.ref = await commit(newStore(doc, dir), doc, blobs, writing);
-        c.refresh();
-        c.redraw();
+        await activate(await copyToDisk(c.ref, dir), true);
         notice('已切换到目录。浏览器中的旧副本单独保留，不再同步。');
         return;
       }
@@ -408,6 +509,8 @@ export function transfer(c) {
   }
   return {
     execute,
+    defaultParent,
+    resume,
     check,
     readFiles,
     unpack,

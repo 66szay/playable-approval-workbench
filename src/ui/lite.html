@@ -13,14 +13,14 @@
       <div class="brand">
         {{include:ui/brand}}
         <button type="button" id="project-menu" data-pj="center" aria-haspopup="dialog" title="工程与版本管理">工程 <span>⌄</span></button>
-        <h1>试玩审批工作台</h1><span class="edition">精简版</span>
+        <h1>试玩审批工作台</h1><span class="release-tag"></span><span class="edition">精简版</span>
       </div>
       <div class="header-actions">
         {{include:storage/buttons}}
-        <button id="import-button" type="button">导入试玩</button>
+        <button id="import-button" type="button" aria-label="导入试玩" title="导入 HTML / ZIP">导入试玩</button>
         <input id="file-input" type="file" accept=".html,.htm,.zip,text/html,application/zip" hidden>
-        <button id="export-game" type="button" class="accent" aria-label="导出当前试玩 HTML" disabled>导出试玩 HTML</button>
-        <button id="export-button" type="button" class="accent-quiet" title="包含当前试玩的文字、笔迹和可用截图" disabled>导出审阅 JSON</button>
+        <button id="export-game" type="button" class="accent" aria-label="导出当前试玩 HTML" disabled>导出试玩<span class="export-format"> HTML</span></button>
+        <button id="export-button" aria-label="导出审阅 JSON" type="button" class="accent-quiet" title="包含当前试玩的文字、笔迹和可用截图" disabled>导出审阅<span class="export-format"> JSON</span></button>
         <button id="theme-button" type="button" aria-label="切换工作台配色" aria-expanded="false" aria-controls="theme-menu" title="工作台配色"><span>配色</span></button>
         <button id="skill-guide-button" type="button" aria-label="使用指南" aria-controls="skill-guide" title="使用指南"></button>
       </div>
@@ -35,12 +35,7 @@
           <div id="stage-well" class="stage-well">
             <div id="stage-empty" class="empty-state">
               {{include:projects/welcome}}
-              <div class="pj-quick">
-                <span>临时审阅</span>
-                <button id="stage-import" type="button">打开单个试玩</button>
-                <button id="try-example" class="text-button" type="button">打开示例试玩</button>
-                <button type="button" data-pj="empty" class="text-button">进入编辑区 ›</button>
-              </div>
+              <button id="try-example" class="text-button" type="button">打开示例试玩</button>
             </div>
             <div id="viewport-preview">
               <div id="frame-wrap" hidden>
@@ -75,16 +70,16 @@
             </div>
             <div class="note-composer">
               <label for="note-text">批注内容</label>
-              <textarea id="note-text" rows="4" maxlength="12000" placeholder="在画面上标记，或写下希望调整的内容…"></textarea>
+              <textarea id="note-text" rows="4" maxlength="12000" placeholder="写下问题或调整建议…"></textarea>
               <button id="brush-save" class="accent" type="button" hidden disabled>记录画笔和批注</button>
               <button id="add-note" class="accent" type="button" disabled>记录批注</button>
-              <p class="quiet">可连续记录多条。点击「导出审阅 JSON」保存本次批注，关闭页面前请先导出。</p>
+              <p class="quiet">关闭前请导出审阅 JSON 保存批注。</p>
             </div>
           </section>
           <nav class="work-tabs" aria-label="编辑工具">
-            <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="true">游戏参数</button>
-            <button type="button" data-work="assets" aria-controls="assets-pane" aria-pressed="false">换皮资产</button>
-            <button type="button" data-work="packages" aria-controls="packages-pane" aria-pressed="false">包体与审批</button>
+            <button type="button" data-work="params" aria-controls="params-pane" aria-pressed="true" aria-label="游戏参数"><span>参数</span></button>
+            <button type="button" data-work="assets" aria-controls="assets-pane" aria-pressed="false" aria-label="换皮资产"><span>换皮</span></button>
+            <button type="button" data-work="packages" aria-controls="packages-pane" aria-pressed="false" aria-label="包体与审批"><span>审批</span></button>
             {{include:collaboration/tab}}
           </nav>
           <aside class="panel inspector" id="inspector-panel">
@@ -108,8 +103,8 @@
       </section>
       <section>
         <h3>2　调整并预览</h3>
-        <p>在「游戏参数」调整试玩开放的数值或文字。若没有可调项，进入游戏后点「重新读取」。</p>
-        <p>在「换皮资产」为图片或音频选择替换文件，保持格式和图片尺寸一致，再点「应用」。应用会重新启动试玩。</p>
+        <p>在「参数」调整试玩开放的数值或文字。若没有可调项，进入游戏后点「重新读取」。</p>
+        <p>在「换皮」为图片或音频选择替换文件，保持格式和图片尺寸一致，再点「应用」。应用会重新启动试玩。</p>
       </section>
       <section>
         <h3>3　画笔批注与导出</h3>

@@ -14,6 +14,37 @@ export const basename = (path) => path.split(/[\/!]/).pop();
 const isGame = (name) => /\.html?$/i.test(name);
 const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+const skipBuildDir =
+  /^(?:assets|inbox|交付包|验收|history|archive|snapshots|settings|profiles|extensions|vendor|\.cache)$/i;
+export async function buildFiles(root, projectFolder, includeMetadata = false) {
+  const files = [];
+  async function walk(dir, path) {
+    for await (const entry of dir.values()) {
+      const relative = path + entry.name;
+      if (entry.kind === 'directory') {
+        if (excluded.test(relative + '/') || evidence.test(relative + '/') || skipBuildDir.test(entry.name))
+          continue;
+        if (
+          root !== projectFolder &&
+          entry.name === projectFolder?.name &&
+          (await projectFolder.isSameEntry(entry))
+        )
+          continue;
+        await walk(entry, relative + '/');
+      } else if (
+        ((includeMetadata && metadata.test(relative)) || /\.(html?|zip)$/i.test(entry.name)) &&
+        !/\.(playproj|playkb)\.zip$/i.test(entry.name)
+      ) {
+        const file = await entry.getFile();
+        Object.defineProperty(file, 'webkitRelativePath', { value: root.name + '/' + relative });
+        files.push(file);
+      }
+    }
+  }
+  await walk(root, '');
+  return files;
+}
+
 export async function droppedFiles(data) {
   const items = Array.from(data.items || []);
   const roots = items.map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
@@ -45,7 +76,10 @@ export async function droppedFiles(data) {
   // Obtain the handle in the original drop gesture. On Windows the legacy
   // entry reader can reject valid non-ASCII child names as malformed URLs.
   const dir = await items[0].getAsFileSystemHandle?.().catch(() => null);
+  // Only the original dropped File carries a Windows path back to the desktop host.
+  if (dir && document.body.hasAttribute('data-native')) dir.droppedFile = direct[0];
   await collect(dir || roots[0], dir?.name || roots[0].name);
+  files.sourceFolder = dir;
   return files;
 }
 
@@ -66,7 +100,7 @@ function classify(path, html) {
   )
     return '工具与资料';
   if (
-    /(?:^|[\/!])(?:web-mobile|web-desktop|build|builds)\//i.test(path) ||
+    /(?:^|[\/!])(?:web-mobile|web-desktop)\//i.test(path) ||
     /<(?:script\b[^>]*?\bsrc|link\b[^>]*?\bhref)\s*=\s*["'](?!data:|blob:|#)[^"']+\.(?:m?js|css)(?:[?#][^"']*)?["']/i.test(
       html.slice(0, 65536),
     )
@@ -84,6 +118,7 @@ async function fromZip(file, prefix) {
   const zip = await openZip(file);
   return [...zip.members].map(([path, { bytes }]) => ({
     path: prefix + '!' + path,
+    modified: file.lastModified,
     size: bytes,
     read: () => zip.get(path),
   }));
@@ -201,6 +236,7 @@ export async function scan(files, progress = () => {}) {
       sha256,
       size,
       kind,
+      modified: source.modified || source.file?.lastModified || 0,
       read: source.read,
       group: groupLabel(path),
       spec: '',

@@ -1,42 +1,81 @@
 #pkg-approval {
-  width: min(570px, 92vw);
+  width: min(920px, 94vw);
   max-height: 90vh;
   overflow: auto;
   box-sizing: border-box;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: var(--control-border);
+  border-radius: var(--radius-panel);
   color: var(--text);
-  padding: 18px;
+  padding: clamp(var(--space-3), 2vw, var(--space-5));
+  box-shadow: var(--modal-shadow);
 }
-#pkg-approval form {
+#pkg-approval form,
+.pkg-observations {
   display: grid;
-  gap: 11px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+}
+#pkg-approval .panel-head,
+#pkg-approval #pkg-subject {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+#pkg-approval-title {
+  font-size: var(--ui-heading);
+}
+#pkg-approval .pkg-actions {
+  border-top: var(--rule);
+  padding-top: var(--space-3);
+  margin: 0;
+  justify-content: end;
+}
+#pkg-approval .pkg-actions button {
+  padding: var(--space-2) var(--space-3);
+}
+#pkg-approval #pkg-review-status:empty {
+  display: none;
 }
 #pkg-approval label {
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  font-size: var(--ui-body);
 }
 #pkg-approval textarea {
   resize: vertical;
-  min-height: 55px;
+  min-height: 74px;
 }
 #pkg-summary {
   max-height: 30vh;
   overflow: auto;
   white-space: pre-wrap;
   line-height: 1.75;
-  padding: 12px;
+  font-family: var(--mono);
+  padding: var(--space-3);
   background: var(--field);
-  border-radius: 6px;
+  border: var(--rule);
+  border-radius: var(--radius-item);
+}
+@media (min-width: 760px) {
+  #pkg-approval form {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    column-gap: var(--space-5);
+  }
+  #pkg-summary {
+    max-height: 64dvh;
+  }
+  #pkg-approval textarea {
+    min-height: 92px;
+  }
 }
 #pkg-approval::backdrop {
-  background: rgb(0 0 0 / 0.4);
+  background: var(--modal-shade);
 }
 #pkg-replay-reference, #pkg-replay-reference label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 #pkg-replay-picture {
   width: 68px;

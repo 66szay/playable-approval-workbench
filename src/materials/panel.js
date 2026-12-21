@@ -1,5 +1,6 @@
 import { exportJSON } from '../storage/exports.js';
 import { $, say, title } from '../ui/dom.js';
+import { addFieldHint } from '../parameters/hint.js';
 export function createMaterialPanel({
   onEdit,
   current,
@@ -155,7 +156,8 @@ export function createMaterialPanel({
       s.engine = found.engine;
       $('mat-layer-label').hidden = !found.advanced;
       const count = configureMaterials(s, found.groups);
-      for (const id of materialInputs) $(id).disabled = !count;
+      // Users can retry discovery after the scene changes, even if this frame has no editable material.
+      for (const id of materialInputs) $(id).disabled = !count && id !== 'material-refresh';
       say(
         'material-status',
         count
@@ -165,7 +167,7 @@ export function createMaterialPanel({
               ' 组'
           : s.scope
             ? '所选对象及其子节点没有可编辑材质。'
-            : '当前画面未检测到可编辑材质。',
+            : '暂无可编辑材质，进入关卡后刷新。',
       );
       await showFields();
       if (!s.scope && !count && retries < 3)
@@ -182,6 +184,7 @@ export function createMaterialPanel({
     n.setAttribute('aria-label', label);
     return n;
   }
+  let hintIndex = 0;
   function renderField(s, id, f) {
     const layer = $('mat-layer').value;
     const row = document.createElement('div');
@@ -190,9 +193,13 @@ export function createMaterialPanel({
     const head = document.createElement('strong');
     head.textContent = f.label;
     row.append(head);
-    const info = document.createElement('small');
-    info.textContent = f.info || '';
-    row.append(info);
+    if (f.info) {
+      const info = document.createElement('small');
+      info.id = 'material-hint-' + ++hintIndex;
+      info.textContent = f.info;
+      addFieldHint(head, info, '材质说明');
+      row.append(info);
+    }
     const controls = document.createElement('div');
     controls.className = 'mat-values';
     row.append(controls);

@@ -1,6 +1,6 @@
 <aside class="panel hierarchy" id="hierarchy-panel">
   <div class="panel-title">
-    <h2 id="tree-heading" title="场景节点树">对象层级</h2>
+    <h2 title="场景节点树"><span id="tree-heading">对象层级</span></h2>
     <div class="tree-actions">
       <button id="multi-select" type="button" aria-pressed="false" title="连续点选可增减选中对象">多选</button>
       <button id="refresh-tree" class="text-button" type="button">刷新</button>
@@ -19,7 +19,8 @@
   <div class="tree-meta">
     <span id="adapter-label">等待连接</span>
     <span id="node-count">0 个对象</span>
+    <button type="button" id="legend-button" popovertarget="type-legend" aria-label="对象图标图例" title="对象图标图例"></button>
   </div>
-  <div id="type-legend" aria-label="对象图标图例"></div>
+  <div id="type-legend" popover aria-label="对象图标图例"></div>
   <div id="tree-list" class="tree-list" aria-label="对象列表"></div>
 </aside>

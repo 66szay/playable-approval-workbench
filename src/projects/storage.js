@@ -51,7 +51,8 @@ async function transaction(stores, mode, run) {
 const lookup = (key) => transaction(['catalog'], 'readonly', (s) => s('catalog').get(key));
 export const recentProjects = async () => {
   const rows = await transaction(['catalog'], 'readonly', (s) => s('catalog').getAll());
-  return rows.sort((a, b) => b.last.localeCompare(a.last));
+  const onDisk = new Set(rows.filter((r) => r.folder).map((r) => r.id));
+  return rows.filter((r) => r.folder || !onDisk.has(r.id)).sort((a, b) => b.last.localeCompare(a.last));
 };
 export const forgetFolder = (key) => {
   if (!key.startsWith('disk:')) throw Error('只能移除目录快捷方式');
@@ -61,11 +62,15 @@ const summary = (ref, doc) => ({
   key: ref.key,
   id: doc.id,
   folder: ref.folder,
+  sourceFolder: ref.sourceFolder,
+  ignoredBuilds: ref.ignoredBuilds,
+  nativeKey: ref.folder?.nativeKey,
   name: doc.name,
   engine: doc.engine,
   last: now(),
   updatedAt: doc.updatedAt,
   archived: doc.archived,
+  example: !!doc.example,
   count: doc.versions.length,
   drafts: doc.drafts.length,
   base: doc.current ? locate(doc, doc.current).version.title : '尚无版本',
@@ -85,7 +90,7 @@ export function newStore(doc, folder = null) {
 export async function browserExists(id) {
   return !!(await lookup('browser:' + id));
 }
-async function permission(folder) {
+export async function ensureDirectoryAccess(folder) {
   if (!folder?.getDirectoryHandle) throw Error('请重新选择工程根目录');
   const options = { mode: 'readwrite' };
   if (
@@ -109,20 +114,130 @@ async function getFile(dir, name) {
   if (file.size > limits.file) throw Error('文件超出限额 · ' + name);
   return new Uint8Array(await file.arrayBuffer());
 }
+export function nativeDirectory(action, previousKey) {
+  const pipe = window.chrome.webview;
+  return new Promise((resolve, reject) => {
+    function receive(event) {
+      if (event && !['projectParent', 'warning'].includes(event.data?.type)) return;
+      clearTimeout(timer);
+      pipe.removeEventListener('message', receive);
+      const folder = event?.additionalObjects?.[0];
+      if (folder) {
+        folder.nativeKey = previousKey || event.data.key + '/';
+        resolve(folder);
+      } else if (event?.data?.cancelled) reject(new DOMException('取消', 'AbortError'));
+      else reject(Error(event?.data?.message || '无法访问目录，请重新打开工程目录'));
+    }
+    const timer = setTimeout(receive, action.startsWith('pick') ? 300000 : 8000);
+    pipe.addEventListener('message', receive);
+    pipe.postMessage(action);
+  });
+}
+
+export async function projectDirectory(parent, name) {
+  await ensureDirectoryAccess(parent);
+  const base = Array.from(name).slice(0, 76).join('');
+  for (let n = 0; n < 1000; n++) {
+    const label = outputName(base, n);
+    try {
+      await parent.getDirectoryHandle(label);
+    } catch (e) {
+      if (e.name === 'TypeMismatchError') continue;
+      if (e.name !== 'NotFoundError') throw e;
+      const folder = await parent.getDirectoryHandle(label, { create: true });
+      if (parent.nativeKey) folder.nativeKey = parent.nativeKey + folder.name;
+      return folder;
+    }
+  }
+  throw Error('同名工程过多，请更换名称或父目录');
+}
+
+async function scaffold(ref, doc, firstImport = false) {
+  const starter = encode(window.reviewPackage.blank);
+  const dir = ref.folder;
+  await dir.getDirectoryHandle('inbox', { create: true });
+  async function seed(name, content, replaceStarter = false) {
+    let handle;
+    try {
+      handle = await dir.getFileHandle(name);
+      if (!replaceStarter) return;
+      const file = await handle.getFile();
+      if (
+        file.size !== starter.length ||
+        (await hash(new Uint8Array(await file.arrayBuffer()))) !== (await hash(starter))
+      )
+        return;
+    } catch (error) {
+      if (error.name !== 'NotFoundError') throw error;
+    }
+    const bytes = await content();
+    const existing = !!handle;
+    handle ??= await dir.getFileHandle(name, { create: true });
+    await writeFile(handle, bytes, async (file) => {
+      if (
+        existing
+          ? file.size !== starter.length ||
+            (await hash(new Uint8Array(await file.arrayBuffer()))) !== (await hash(starter))
+          : file.size
+      )
+        throw Error(conflict);
+    });
+    if ((await hash(await getFile(dir, name))) !== (await hash(bytes)))
+      throw Error('开发文件写入校验失败 · ' + name);
+  }
+  await seed(
+    'index.html',
+    () => (doc.current ? readContent(ref, locate(doc, doc.current).item) : starter),
+    firstImport,
+  );
+  await seed('build.json', () => encode(JSON.stringify({ entry: 'index.html', checks: [] }, null, 2) + '\n'));
+}
+
+// Accept only appended script versions. Other writers still use conflict recovery.
+export async function scriptUpdate(ref, previousStamp) {
+  const meta = await ref.folder.getDirectoryHandle(FOLDER);
+  const file = await (await meta.getFileHandle(NAME)).getFile();
+  const stamp = file.lastModified + '-' + file.size;
+  if (stamp === previousStamp || file.size > limits.manifest) return { stamp };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const digest = await hash(bytes);
+  if (ref.stamp === digest) return { stamp };
+  const doc = parseManifest(bytes);
+  const old = ref.doc;
+  const added = doc.versions.slice(old.versions.length);
+  if (
+    doc.id !== old.id ||
+    doc.generation <= old.generation ||
+    !added.length ||
+    !added.every((v) => v.kind === 'script') ||
+    old.versions.some((v, i) => v.id !== doc.versions[i].id)
+  )
+    return { stamp };
+  return { stamp, doc, digest };
+}
+
 export async function openFolder(folder) {
-  await permission(folder);
+  await ensureDirectoryAccess(folder);
   try {
     const root = await folder.getDirectoryHandle(FOLDER);
     const bytes = await getFile(root, NAME);
     const ref = newStore(parseManifest(bytes), folder);
     ref.stamp = await hash(bytes);
     const previous = await lookup(ref.key).catch(() => null);
-    if (
-      previous?.folder &&
-      !(await previous.folder.isSameEntry(folder)) &&
-      !confirm('此工程在另一目录已有记录。将最近工程指向当前目录？原目录仍会保留。')
-    )
-      throw new DOMException('取消', 'AbortError');
+    if (previous?.folder) {
+      if (await previous.folder.isSameEntry(folder)) {
+        ref.sourceFolder = previous.sourceFolder;
+        ref.ignoredBuilds = previous.ignoredBuilds;
+      } else if (!confirm('此工程在另一目录已有记录。将最近工程指向当前目录？原目录仍会保留。'))
+        throw new DOMException('取消', 'AbortError');
+    }
+    try {
+      await scaffold(ref, ref.doc);
+    } catch (e) {
+      await remember(ref);
+      ref.warning = '开发目录未配齐，请检查工程文件并重新打开 · ' + e.message;
+      return ref;
+    }
     await remember(ref);
     return ref;
   } catch (e) {
@@ -134,7 +249,16 @@ export async function openFolder(folder) {
 export async function openRecent(key) {
   const row = await lookup(key);
   if (!row) throw Error('此工程已移除，请重新打开');
-  if (row.folder) return openFolder(row.folder);
+  if (row.folder) {
+    if (row.nativeKey && window.chrome?.webview)
+      return openFolder(await nativeDirectory('recentProject/' + row.nativeKey, row.nativeKey));
+    if (document.body.hasAttribute('data-native')) {
+      const dir = await nativeDirectory('pickRoot');
+      if (!(await row.folder.isSameEntry(dir))) throw Error('请使用「打开工程目录」打开其他工程');
+      return openFolder(dir);
+    }
+    return openFolder(row.folder);
+  }
   const ref = newStore(validate(row.doc));
   if (ref.key !== key) throw Error('工程标识不一致');
   // Never write a stale browser manifest back just to update "recently opened".
@@ -203,7 +327,7 @@ async function saveDisk(ref, doc, blobs, old, progress) {
   if (ref.stamp === null) {
     try {
       await meta.getFileHandle(NAME);
-      throw Error('此目录已有工程或未完成的记录，请另选位置或检查 project.json');
+      throw Error('此目录已有工作台工程记录。请用「打开工程」继续，或更改保存目录。');
     } catch (e) {
       if (e.name !== 'NotFoundError') throw e;
     }
@@ -243,6 +367,7 @@ async function saveDisk(ref, doc, blobs, old, progress) {
   await Promise.all(Array.from({ length: Math.min(3, work.length) }, worker));
   if (failure) throw failure;
   await unlocked();
+  if (ref.stamp === null || (!ref.doc.current && doc.current)) await scaffold(ref, doc, ref.stamp !== null);
   const manifest = encode(JSON.stringify(doc, null, 2) + '\n');
   if (manifest.length > limits.manifest) throw Error('工程清单过大');
   const target = await meta.getFileHandle(NAME, { create: ref.stamp === null });

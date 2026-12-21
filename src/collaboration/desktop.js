@@ -19,10 +19,10 @@ export function mountDesktop({
   client,
   state,
   offline,
-  openChat,
   confirmLeave,
   toast,
   sync,
+  openChat,
   projectChanged,
 }) {
   const pipe = window.chrome.webview,
@@ -72,7 +72,7 @@ export function mountDesktop({
   function render() {
     const running = phase === 'running',
       disabled = ['starting', 'stopping'].includes(phase);
-    $('ds-bar').dataset.status = phase;
+    $('ds-bar').dataset.status = dialog.dataset.status = phase;
     $('ds-status').textContent = phases[phase];
     $('ds-status').title = running ? address : reason;
     $('ds-power').textContent = running ? '停止服务' : '启动服务';
@@ -126,7 +126,9 @@ export function mountDesktop({
       clear.disabled = !draft[key];
       pick.disabled = !draft.project && ['entry', 'profile'].includes(key);
     }
-    $('ds-apply').disabled = !fields.some(([key]) => draft[key] !== settings[key]);
+    $('ds-apply').disabled =
+      !fields.some(([key]) => draft[key] !== settings[key]) &&
+      draft.managedProfile === settings.managedProfile;
   }
   $('ds-power').onclick = () => {
     const stop = phase === 'running';
@@ -138,11 +140,25 @@ export function mountDesktop({
   $('co-start-service').onclick = () => post('start');
   $('ds-auto').onchange = () => post('toggleAuto');
   $('ds-codex').onclick = openChat;
+  $('co-service').hidden = false;
+  $('co-service').onclick = () => post('edit');
   $('ds-channel').onclick = () => $('ch-open').click();
   $('ds-root').onclick = $('ds-settings').onclick = () => post('edit');
   $('ds-cancel').onclick = $('ds-close').onclick = () => dialog.close();
   $('ds-inbox').onclick = () => post('open/inbox');
   $('ds-output').onclick = () => post('open/output');
+  window.addEventListener('workbench-project-open', ({ detail }) => {
+    if (!canStop() || ($('co-text').value.trim() && !confirm('切换开发目录会清空未发送的对话，继续？'))) {
+      message('协同服务仍绑定原目录，请在协同设置中切换开发目录。');
+      return;
+    }
+    try {
+      draft = {};
+      post('bindProject/' + detail);
+    } catch {
+      message('请在协同设置中选择当前工程目录。');
+    }
+  });
   $('ds-apply').onclick = () => {
     if (!canStop()) return;
     if (
@@ -205,6 +221,9 @@ export function mountDesktop({
       case 'shortcut':
         $('ds-shortcut').textContent = packet.message;
         $('ds-shortcut').disabled = true;
+        break;
+      case 'folderError':
+        toast(packet.message);
         break;
       case 'warning':
         editDraft();

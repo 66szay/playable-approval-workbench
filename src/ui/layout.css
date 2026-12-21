@@ -1,27 +1,4 @@
 /* Application chrome. Keep a wide pointer target around the fine panel rules. */
-body {
-  font-size: 13px;
-  line-height: 1.45;
-}
-button,
-select,
-input,
-textarea {
-  line-height: 1.35;
-}
-button,
-select {
-  font-weight: 500;
-}
-button {
-  transition:
-    background-color 0.12s,
-    border-color 0.12s,
-    color 0.12s;
-}
-button:disabled {
-  opacity: 0.45;
-}
 h1 {
   font-size: 17px;
   letter-spacing: 0.02em;
@@ -29,36 +6,8 @@ h1 {
 }
 h2,
 h3 {
-  font-size: 13px;
+  font-size: var(--ui-body);
   font-weight: 600;
-}
-.ui-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.7;
-}
-:is(button, h2):has(> .ui-icon) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-:is(.panel-title, .journal-title, .section-title) h2 .ui-icon {
-  color: var(--muted);
-}
-.masthead {
-  min-height: 58px;
-  gap: 18px;
-  background: var(--surface);
-  padding: 10px 16px;
-}
-.brand {
-  gap: 8px;
 }
 .session-status {
   padding-left: 0;
@@ -69,80 +18,6 @@ h3 {
   width: 6px;
   height: 6px;
 }
-.work-tabs {
-  margin-left: 5px;
-  gap: 0;
-  background: var(--field);
-  padding: 3px;
-  border: none;
-  border-radius: 9px;
-}
-.work-tabs button {
-  border-radius: 6px;
-  padding: 5px 12px;
-  font-weight: 500;
-}
-.work-tabs [data-work][aria-pressed='true'] {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 5px var(--shadow);
-}
-.work-tabs [aria-pressed='true'] .ui-icon {
-  color: var(--accent);
-}
-.header-actions {
-  gap: 8px;
-}
-.header-actions button {
-  min-height: 32px;
-  border-radius: 7px;
-  white-space: nowrap;
-  gap: 6px;
-}
-.header-actions :is(#theme-button, #skill-guide-button, #update-button:not([data-available])) {
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--muted);
-  padding: 5px 7px;
-}
-.header-actions :is(#theme-button, #skill-guide-button, #update-button):is(:hover, [aria-expanded='true']) {
-  color: var(--text);
-  background: var(--hover);
-}
-#theme-button .ui-icon {
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
-}
-#skill-guide-button .ui-icon {
-  width: 18px;
-  height: 18px;
-}
-#skill-guide-button {
-  order: 3;
-}
-#update-button {
-  order: 2;
-}
-#theme-button {
-  order: 1;
-  margin-left: 6px;
-}
-#import-button {
-  background: var(--surface);
-}
-#import-button:hover {
-  background: var(--hover);
-}
-.header-actions #import-button {
-  gap: 4px;
-}
-#import-button .file-types {
-  margin-left: -2px;
-}
-#export-game .export-current {
-  margin-inline: -6px;
-}
 main {
   --grip: 7px;
   padding: 0;
@@ -152,11 +27,6 @@ main {
 .panel {
   border: 0;
   border-radius: 0;
-}
-.panel-title {
-  min-height: 45px;
-  padding: 8px 14px;
-  flex: none;
 }
 .splitter::after {
   content: '';
@@ -192,7 +62,7 @@ main {
 }
 .file-heading h2 {
   font-weight: 550;
-  font-size: 13px;
+  font-size: var(--ui-body);
 }
 .file-glyph {
   border-width: 1.4px;
@@ -206,71 +76,25 @@ main {
   border-color: transparent;
   border-radius: 6px;
   padding: 4px 7px;
-  font-size: 12px;
+  font-size: var(--ui-caption);
 }
 .ratio-label select:hover,
 .journal-tools select:hover,
 #brush-tools select:hover {
   border-color: var(--line);
 }
-.stage-edit-tools {
-  padding: 6px 12px;
-  gap: 6px;
-  min-height: 42px;
-}
-.stage-edit-tools button,
-.tree-actions button {
-  background: transparent;
-  border-color: transparent;
-  color: var(--muted);
-  border-radius: 6px;
-}
-.stage-edit-tools button:hover:enabled,
-.tree-actions button:hover:enabled {
-  background: var(--hover);
-  border-color: transparent;
-  color: var(--text);
-}
-.transform-tools {
-  padding: 0 8px;
-  border-inline: 1px solid var(--line);
-  gap: 3px;
-}
 kbd {
   display: inline-block;
   font: 11px/1.5 var(--mono);
   background: var(--field);
-  border: 1px solid var(--line);
+  border: var(--control-border);
   border-radius: 4px;
   padding: 0 5px;
   color: var(--muted);
 }
-.transform-tools kbd {
-  font: 11px var(--mono);
-  background: transparent;
-  border: none;
-  color: inherit;
-  opacity: 0.75;
-  padding: 0;
-}
-.stage-edit-tools #brush-tools {
-  gap: 6px 8px;
-}
-.stage-edit-tools:has(#brush-button[aria-pressed='true']) :is(#world-toggle, .transform-tools button) {
-  font-size: 0;
-  gap: 0;
-  padding-inline: 5px;
-}
-.stage-edit-tools:has(#brush-button[aria-pressed='true']) kbd {
-  display: none;
-}
-.stage-edit-tools #pick-button {
-  font-size: 12px;
-  gap: 4px;
-}
 #brush-tools #brush-save {
-  background: var(--solid);
-  color: var(--on-solid);
+  background: var(--action-fill);
+  color: var(--action-ink);
 }
 .stage-well {
   background-size: 18px 18px;
@@ -298,7 +122,7 @@ kbd {
   letter-spacing: 0.02em;
 }
 #stage-empty p {
-  font-size: 13px;
+  font-size: var(--ui-body);
   margin-top: 4px;
   max-width: 100%;
 }
@@ -306,14 +130,14 @@ kbd {
   min-height: 36px;
   margin-top: 18px;
   padding: 7px 16px;
-  font-size: 13px;
+  font-size: var(--ui-body);
   box-shadow: 0 2px 6px var(--shadow);
 }
 .stage-controls {
   padding: 6px 12px;
 }
 .transport button {
-  font-size: 12px;
+  font-size: var(--ui-caption);
   min-height: 28px;
 }
 .metrics {
@@ -326,7 +150,7 @@ kbd {
   border-left: 1px solid var(--line);
 }
 .metrics b {
-  font-size: 12px;
+  font-size: var(--ui-caption);
 }
 .hierarchy {
   container: tree / inline-size;
@@ -335,7 +159,7 @@ kbd {
   margin: 12px;
   border: 1px solid transparent;
   background: var(--field);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   padding: 7px 10px;
 }
 .search:focus-within,
@@ -466,7 +290,7 @@ kbd {
   background: var(--accent);
 }
 .axis input[type='number'] {
-  font-size: 12px;
+  font-size: var(--ui-caption);
 }
 .vector {
   gap: 6px;
@@ -481,17 +305,18 @@ kbd {
   background: var(--field);
   min-height: 76px;
   border-color: transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   padding: 10px;
 }
 #add-note,
 #apply-transform {
-  background: var(--solid);
-  color: var(--on-solid);
+  background: var(--action-fill);
+  color: var(--action-ink);
 }
+#brush-tools #brush-save:hover:enabled,
 #add-note:hover:enabled,
 #apply-transform:hover:enabled {
-  filter: brightness(1.1);
+  background: var(--action-hover);
 }
 .journal-heading {
   min-height: 46px;
@@ -525,241 +350,6 @@ kbd {
   text-align: center;
   padding: 16px 10px;
 }
-@container tree (max-width:215px) {
-  .hierarchy .panel-title {
-    padding-inline: 5px;
-    gap: 2px;
-  }
-  .panel-title h2 .ui-icon {
-    display: none;
-  }
-  .tree-actions button {
-    padding-inline: 3px;
-  }
-  .search {
-    margin: 7px;
-  }
-  #type-legend {
-    gap: 6px;
-    padding-inline: 7px;
-  }
-}
-@container stage (max-width:680px) {
-  .transform-tools kbd {
-    display: none;
-  }
-  .stage-edit-tools {
-    padding: 5px 7px;
-    gap: 5px;
-  }
-  .transform-tools {
-    padding-inline: 4px;
-  }
-  .transform-tools button {
-    padding: 3px 6px;
-  }
-  #brush-tools {
-    gap: 4px;
-  }
-}
-@container stage (max-width:510px) {
-  .stage-edit-tools .transform-tools button {
-    font-size: 0;
-    gap: 0;
-    padding: 4px 6px;
-  }
-  .stage-edit-tools .transform-tools {
-    gap: 1px;
-  }
-  .stage-controls {
-    gap: 4px;
-    padding: 5px;
-  }
-  .transport button {
-    padding: 3px 5px;
-  }
-  .metrics span + span {
-    margin-left: 4px;
-    padding-left: 4px;
-  }
-  .stage .panel-title {
-    padding: 5px 8px;
-  }
-  .stage-title:has(#viewport-size:not([hidden])) .file-heading {
-    display: none;
-  }
-  .viewport-controls {
-    justify-content: flex-start;
-    margin: 0;
-  }
-}
-@container stage (max-width:375px) {
-  #world-toggle,
-  #brush-tools #brush-button {
-    font-size: 0;
-    gap: 0;
-  }
-  .stage .metrics {
-    font-size: 10px;
-  }
-  .stage .metrics b {
-    font-size: 11px;
-  }
-  #stage-empty .drop-art {
-    width: 106px;
-  }
-}
-@media (max-height: 660px) {
-  #stage-empty .drop-art {
-    width: 90px;
-    margin-bottom: 6px;
-  }
-  #stage-import {
-    margin-top: 10px;
-  }
-}
-/* Reserve space for the longer title and every status. A status change must
-   not wrap the toolbar and resize the game underneath it. */
-@media (min-width: 1200px) {
-  .session-status {
-    min-width: 68px;
-    white-space: nowrap;
-  }
-}
-@media (max-width: 1499px) {
-  .masthead {
-    gap: 10px;
-    padding-inline: 10px;
-    flex-wrap: wrap;
-  }
-  .work-tabs button {
-    padding: 5px 7px;
-  }
-  .header-actions {
-    gap: 4px;
-  }
-  .header-actions button {
-    padding-inline: 7px;
-  }
-}
-@media (max-width: 1379px) {
-  .header-actions :is(.export-current, .file-types) {
-    display: none;
-  }
-}
-@media (max-width: 1199px) {
-  .masthead {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
-    gap: 7px 6px;
-    padding: 7px 12px;
-  }
-  .brand {
-    grid-area: 1/1;
-  }
-  .session-status {
-    grid-area: 1/2;
-  }
-  #theme-button {
-    grid-area: 1/3;
-  }
-  #skill-guide-button {
-    grid-area: 1/4;
-  }
-  .work-tabs {
-    grid-area: 2/1;
-    justify-self: start;
-    margin: 0;
-  }
-  .header-actions {
-    display: contents;
-  }
-  .header-actions button {
-    min-height: 28px;
-    font-size: 12px;
-  }
-  #import-button {
-    grid-area: 2/2;
-  }
-  #export-game {
-    grid-area: 2/3;
-  }
-  #export-button {
-    grid-area: 2/4;
-  }
-  #update-button {
-    grid-area: 1/1;
-    justify-self: end;
-  }
-}
-@media (max-width: 786px) {
-  .masthead {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    padding: 7px 8px;
-    gap: 5px;
-  }
-  .brand {
-    grid-area: 1/1/2/4;
-  }
-  .brand h1 {
-    font-size: 15px;
-  }
-  .brand-mark {
-    width: 24px;
-    height: 24px;
-  }
-  .session-status {
-    grid-area: 1/3/2/5;
-    justify-self: center;
-    font-size: 11px;
-  }
-  #theme-button {
-    grid-area: 1/5;
-    justify-self: end;
-    padding-inline: 3px;
-    margin: 0;
-  }
-  #skill-guide-button {
-    grid-area: 1/6;
-    justify-self: end;
-  }
-  .work-tabs {
-    grid-area: 2/1/3/6;
-    display: grid;
-    grid-template-columns: 1fr 1.2fr 1fr 1fr 1.2fr;
-    justify-self: stretch;
-  }
-  .work-tabs button {
-    font-size: 11px;
-    gap: 4px;
-    padding-inline: 0;
-  }
-  #update-button {
-    grid-area: 2/6;
-    justify-self: end;
-    font-size: 11px;
-    padding: 4px 0;
-  }
-  #update-button[data-available] {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    max-width: 100%;
-  }
-  #import-button {
-    grid-area: 3/1/4/3;
-  }
-  #export-game {
-    grid-area: 3/3/4/5;
-  }
-  #export-button {
-    grid-area: 3/5/4/7;
-  }
-  .header-actions button {
-    font-size: 11px;
-    gap: 4px;
-    padding-inline: 2px;
-  }
-}
 @media (max-width: 860px) {
   main {
     --grip: 12px;
@@ -771,22 +361,5 @@ kbd {
   .splitter::before {
     width: 40px;
     height: 3px;
-  }
-}
-@media (max-width: 506px) {
-  .work-tabs .ui-icon,
-  #export-button .ui-icon,
-  #export-game .ui-icon {
-    display: none;
-  }
-  .brand {
-    gap: 4px;
-  }
-  .session-status {
-    justify-self: end;
-    padding-right: 4px;
-  }
-  #theme-button span {
-    display: none;
   }
 }

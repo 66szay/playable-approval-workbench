@@ -1,16 +1,26 @@
 <section id="params-pane" class="tool-pane" aria-labelledby="params-title" hidden>
   <div class="panel-title">
     <h2 id="params-title">游戏参数 <span id="params-count" class="count">0 项</span></h2>
-    <button type="button" id="params-refresh" class="text-button" disabled>重新读取</button>
+    <div class="tool-cluster" role="group" aria-label="参数操作">
+      <div class="param-actions" id="params-actions" role="group" aria-label="参数方案" hidden>
+        <button type="button" id="params-import" title="导入方案 · JSON" aria-label="导入方案" disabled>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a1 1 0 0 1 1-1h6l2 2h8a1 1 0 0 1 1 1v2M3 18l2.5-7H22l-2 7a1.5 1.5 0 0 1-1.5 1H4a1 1 0 0 1-1-1Z"/></svg>
+        </button>
+        <button type="button" id="params-export" title="导出方案 · JSON" aria-label="导出方案" disabled>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+        </button>
+        <button type="button" id="params-defaults" title="全部恢复默认" aria-label="全部恢复默认" disabled>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1.2 6M12 8v5l3 2"/></svg>
+        </button>
+        <input type="file" id="params-file" accept=".json,application/json" hidden />
+      </div>
+      <button type="button" id="params-refresh" title="重新读取游戏参数" aria-label="重新读取" disabled>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M20 10a8.25 8.25 0 0 0-15-2m-1 6a8.25 8.25 0 0 0 15 2"/></svg>
+      </button>
+    </div>
   </div>
   <div class="param-panel">
     <p id="params-status" role="status">导入试玩后，在这里调整游戏数值和文案。</p>
-    <div class="param-actions" id="params-actions" hidden>
-      <button type="button" id="params-import" disabled>导入方案</button>
-      <button type="button" id="params-export" disabled>导出方案</button>
-      <button type="button" id="params-defaults" disabled>全部恢复默认</button>
-      <input type="file" id="params-file" accept=".json,application/json" hidden />
-    </div>
     <div id="params-filter" hidden>
       <label class="search">
         <span class="search-icon" aria-hidden="true"></span>

@@ -34,7 +34,7 @@ namespace PlayableWorkbench
                 if ((await Eval("!!("+expr+")"))=="true") return;
                 await Task.Delay(140);
             } while((DateTime.UtcNow-start).TotalMilliseconds<timeout);
-            string info=await Eval("['ds-status','ds-banner','ds-version','ds-model','co-notice','co-root','co-help','toast','ds-warning'].map(id=>$(id)?.textContent?.slice(0,280))");
+            string info=await Eval("['pj-message','pj-state','pj-title','ds-path','ds-status','ds-banner','ds-version','ds-model','co-notice','co-root','co-help','toast','ds-warning'].map(id=>$(id)?.textContent?.slice(0,280))");
             throw new TimeoutException(expr+" / "+status+" / "+message+" / "+info);
         }
         async Task TapControl(string id)
@@ -88,9 +88,11 @@ namespace PlayableWorkbench
                 await TapControl("ds-auto");
                 await WaitFor("!$('ds-auto').checked");
                 await TapControl("ds-close");
+                await TapControl("ds-settings");
                 await TapControl("ds-refresh");
+                await TapControl("ds-close");
                 await WaitFor(ready+" && $('toast').textContent.includes('已刷新')");
-                await TapControl("ds-codex");
+                await TapControl(await Eval("document.body.hasAttribute('data-launch')")=="true" ? "ds-codex" : "co-tab");
                 await TapControl("co-entry");
                 await WaitFor("$('co-root').textContent.includes('1 包') && !$('co-sync').disabled");
                 await Shot("desktop-chat");
@@ -111,7 +113,9 @@ namespace PlayableWorkbench
                 if(service==null||status!="running")throw new Exception("A child frame reached the native bridge");
                 int first=service.Id;
                 int port=new Uri(json.Deserialize<string>(await Eval("$('ds-address').textContent"))).Port;
+                await TapControl("ds-settings");
                 await TapControl("ds-power");
+                await TapControl("ds-close");
                 await WaitFor("$('ds-bar').dataset.status==='stopped' && $('co-online').hidden");
                 await VerifyStopped(port);
                 await Shot("desktop-stopped");
@@ -119,7 +123,7 @@ namespace PlayableWorkbench
                 await Eval("($('note-text').value='停服批注 · 等待同步',$('note-text').dispatchEvent(new Event('input')))");
                 await TapControl("add-note");
                 await WaitFor("$('co-notice').textContent.includes('记录已暂存')");
-                await TapControl("ds-codex");
+                await TapControl(await Eval("document.body.hasAttribute('data-launch')")=="true" ? "ds-codex" : "co-tab");
                 await TapControl("ds-channel");
                 await WaitFor("$('ch-dialog').open");
                 await Shot("desktop-channel");
@@ -129,7 +133,9 @@ namespace PlayableWorkbench
                 await WaitFor("$('co-record-count').textContent==='1'");
                 int second=service.Id;
                 int secondPort=new Uri(json.Deserialize<string>(await Eval("$('ds-address').textContent"))).Port;
+                await TapControl("ds-settings");
                 await TapControl("ds-restart");
+                await TapControl("ds-close");
                 await WaitFor(ready+" && $('ds-address').textContent!=='http://127.0.0.1:"+secondPort+"'",42000);
                 await VerifyStopped(secondPort);
                 int third=service.Id;
@@ -148,12 +154,12 @@ namespace PlayableWorkbench
                 await WaitFor(ready+" && $('co-root').textContent.includes('新开发目录')",42000);
                 await VerifyStopped(thirdPort);
                 await Task.Delay(1000);
-                await WaitFor("window.qaFrame===$('game-frame') && $('co-root').textContent.includes('未同步') && !$('co-record-count').textContent && !$('co-entry').hidden");
+                await WaitFor("window.qaFrame===$('game-frame') && $('co-root').textContent==='新开发目录' && !$('co-record-count').textContent && !$('co-entry').hidden");
                 await Shot("desktop-switch");
                 await TapControl("ds-settings");
                 await TapControl("ds-edition");
                 await WaitFor("document.body?.classList.contains('lite') && "+ready,35000);
-                await TapControl("ds-codex");
+                await TapControl(await Eval("document.body.hasAttribute('data-launch')")=="true" ? "ds-codex" : "co-tab");
                 await TapControl("co-entry");
                 await WaitFor("$('co-root').textContent.includes('1 包') && $('file-name').textContent.includes('index.html')");
                 await Shot("desktop-lite");
@@ -170,11 +176,24 @@ namespace PlayableWorkbench
                 service.AbortInTest();
                 await WaitFor("$('ds-bar').dataset.status==='error' && !$('ds-power').disabled");
                 await VerifyStopped(lastPort);
+                await TapControl("ds-settings");
                 await TapControl("ds-power");
+                await TapControl("ds-close");
                 await WaitFor(ready,42000);
                 int recoveredPort=new Uri(json.Deserialize<string>(await Eval("$('ds-address').textContent"))).Port;
                 await StopService();
                 await VerifyStopped(recoveredPort);
+                await TapControl("pj-switch");
+                await ProjectAction("settings");
+                await ProjectAction("leave");
+                await WaitFor("$('pj-open-folder').hidden");
+                await ProjectAction("new");
+                await Eval("($('pj-name').value='空白工程',$('pj-name').dispatchEvent(new Event('input',{bubbles:true})))");
+                await ProjectAction("create");
+                await WaitFor("!$('pj-dialog').open && $('pj-blank-preview')?.clientHeight > 100 && !$('game-frame') && $('ds-path').textContent==='空白工程'");
+                await VerifyFolderButton(settings.project);
+                await Task.Delay(2200);
+                await Shot("desktop-blank-viewport");
                 bool directoryAccess=await Eval("typeof showDirectoryPicker==='function'")=="true";
                 var summary = new {
                     status="passed", runtime=core.Environment.BrowserVersionString,
@@ -182,7 +201,7 @@ namespace PlayableWorkbench
                     models=json.Deserialize<string[]>(models), choice=json.Deserialize<string>(picked),
                     effort=json.Deserialize<string>(effort), noCliOnPath=true, listRefresh=true, modelSwitch=true,
                     variants=new[]{"full","lite"}, previewAndDraftRetained=true, serviceStarts=5, closedPorts=5, directoryAccess, projectIsolation=true, crashRecovery=true,
-                    shortcutTargetChecked=true, draftSavedOnEditionSwitch=true, channelWhileStopped=true, offlineNoteReplayed=true, sandboxFrameIgnored=true,
+                    shortcutTargetChecked=true, projectFolderTargetChecked=true, draftSavedOnEditionSwitch=true, channelWhileStopped=true, offlineNoteReplayed=true, sandboxFrameIgnored=true,
                 };
                 File.WriteAllText(FileAt("desktop.json"),json.Serialize(summary),new UTF8Encoding(false));
                 foreach (var file in new[]{"desktop-failure.txt","desktop-failure.png"})

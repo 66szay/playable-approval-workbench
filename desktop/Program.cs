@@ -225,11 +225,31 @@ namespace PlayableWorkbench
             Status("stopped");
         }
 
+        string RegisteredFolder(string[] fields)
+        {
+            if (fields.Length != 3 || !Guid.TryParseExact(fields[1], "N", out var token))
+                throw new IOException("请重新选择工程目录。");
+            var parent = File.ReadAllText(Path.Combine(home, "folders", token.ToString("N")));
+            string child = fields[2];
+            if (child.Length == 0) return parent;
+            if (child.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || child.TrimEnd('.', ' ') != child)
+                throw new IOException("工程目录名无效。");
+            return Path.Combine(parent, child);
+        }
+
+        static string CheckedProjectRoot(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(Path.Combine(path, ".workbench", "project.json")) ||
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("工程已移动，请重新打开工程目录。");
+            return path;
+        }
+
         async void Received(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             if (!Trusted(e.Source) || e.Source != Page) return;
             string action = e.WebMessageAsJson;
-            if (action == null || action.Length > 128) return;
+            if (action == null || action.Length > 1024) return;
             try { action = json.Deserialize<string>(action); }
             catch (Exception) { return; }
             if (closing)
@@ -237,15 +257,75 @@ namespace PlayableWorkbench
                 if (action == "allowClose" || action == "denyClose") closeDecision?.TrySetResult(action == "allowClose");
                 return;
             }
-            if (transitioning || string.IsNullOrEmpty(action)) return;
+            if (string.IsNullOrEmpty(action)) return;
+            // Opening a folder is independent of the service restart triggered by bindProject.
+            if (action == "openProjectFolder" || action.StartsWith("openProjectFolder/", StringComparison.Ordinal))
+            {
+                try
+                {
+                    // Accept a native directory token or the original drop, never a path from JS.
+                    string path;
+                    if (action == "openProjectFolder")
+                    {
+                        var items = e.AdditionalObjects;
+                        path = items?.Count == 1 ? (items[0] as CoreWebView2File)?.Path : null;
+                    }
+                    else path = RegisteredFolder(action.Split('/'));
+                    await Task.Yield();
+                    if (closing || !Trusted(Page)) return;
+                    var request = new ProcessStartInfo(CheckedProjectRoot(path)) { UseShellExecute = true, Verb = "open" };
+#if DESKTOP_QA
+                    folderRequest = request;
+#else
+                    Process.Start(request);
+#endif
+                }
+                catch (Exception)
+                {
+                    Post(new { type = "folderError", message = "无法打开工程文件夹，请检查目录是否存在并重新打开工程。" });
+                }
+                return;
+            }
+            if (transitioning) return;
             transitioning = true;
             try
             {
                 // Leave the WebView2 callback before opening any native modal UI.
                 await Task.Yield();
                 if (closing || !Trusted(Page)) return;
+                string projectRoot = null;
+                if (action.StartsWith("bindProject/") || action.StartsWith("recentProject/"))
+                {
+                    string[] fields = action.Split('/');
+                    projectRoot = CheckedProjectRoot(RegisteredFolder(fields));
+                    action = fields[0];
+                }
                 switch (action)
                 {
+                    case "recentProject":
+                    case "pickParent":
+                    case "pickRoot":
+                    case "projectParent":
+#if DESKTOP_QA
+                        var parent = Path.Combine(Path.GetDirectoryName(home), "工作台工程");
+#else
+                        var parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "试玩工作台工程");
+#endif
+                        if (action == "projectParent") Directory.CreateDirectory(parent);
+                        else if (action == "recentProject") parent = projectRoot;
+                        else parent = Folder.Pick(Handle, action == "pickRoot" ? "打开工作台工程根目录" : "选择创建工程的父目录");
+                        if (parent == null) { Post(new { type = "projectParent", cancelled = true }); break; }
+                        string key = null;
+                        if (action != "recentProject")
+                        {
+                            var registry = Directory.CreateDirectory(Path.Combine(home, "folders"));
+                            using (var sha = SHA256.Create())
+                                key = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(parent))).Replace("-", "").Substring(0, 32).ToLowerInvariant();
+                            File.WriteAllText(Path.Combine(registry.FullName, key), parent);
+                        }
+                        var handle = core.Environment.CreateWebFileSystemDirectoryHandle(parent, CoreWebView2FileSystemHandlePermission.ReadWrite);
+                        core.PostWebMessageAsJson(json.Serialize(new { type = "projectParent", key }), new List<object> { handle });
+                        break;
                     case "hello":
                         Status(status, message);
                         if (service != null) Post(await service.Pair());
@@ -263,6 +343,12 @@ namespace PlayableWorkbench
                         await StopService();
                         await StartService();
                         break;
+                    case "bindProject":
+                        if (string.Equals(settings.project, projectRoot, StringComparison.OrdinalIgnoreCase)
+                            && settings.entry != null && settings.profile != null && settings.inbox != null) break;
+                        draft = settings.Copy();
+                        draft.BindProject(projectRoot);
+                        goto case "apply";
                     case "edit":
                         draft = settings.Copy();
                         Post(new { type = "draft", settings = draft });

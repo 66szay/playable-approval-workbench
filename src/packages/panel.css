@@ -1,33 +1,43 @@
-body.lite .work-tabs {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 #packages-pane {
-  font-size: 12px;
+  font-size: var(--ui-caption);
   min-width: 0;
   color: var(--text);
   overflow-wrap: anywhere;
-  padding: 0 12px 14px;
+  padding: 0 var(--space-3) 14px;
 }
-#packages-pane .panel-head {
+#packages-pane .panel-head,
+.pkg-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   flex-wrap: wrap;
 }
+#packages-pane > .panel-head {
+  padding: var(--space-1) var(--bar-inset);
+  margin-inline: calc(-1 * var(--space-3));
+  min-height: var(--bar-height);
+  border-bottom: var(--rule);
+}
+#packages-pane > .panel-head h2 {
+  font-size: var(--ui-title);
+}
 #packages-pane .pkg-section {
-  padding: 11px 0 12px;
-  border-bottom: 1px solid var(--line);
+  padding: var(--space-3) 0;
+  border-bottom: var(--rule);
+}
+#packages-pane .pkg-heading,
+#packages-pane .pkg-section > h3 {
+  margin-bottom: var(--space-2);
 }
 #packages-pane h3 {
-  font-size: 12px;
-  margin: 0 0 10px;
+  font-size: var(--ui-body);
   font-weight: 600;
 }
 #packages-pane p {
-  font-size: 12px;
+  font-size: var(--ui-caption);
   line-height: 1.6;
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   color: var(--muted);
 }
 #packages-pane .pkg-name,
@@ -39,16 +49,19 @@ body.lite .work-tabs {
   gap: 7px;
 }
 #packages-pane button {
-  font-size: 12px;
-  min-height: 30px;
+  font-size: var(--ui-caption);
+  min-height: calc(var(--control) - 2px);
   line-height: 1.4;
   white-space: normal;
   padding: 5px 10px;
 }
 #packages-pane button.primary {
-  background: var(--solid);
-  color: var(--on-solid);
+  background: var(--action-fill);
+  color: var(--action-ink);
   border-color: transparent;
+}
+#packages-pane button.primary:enabled:is(:hover, :focus-visible) {
+  background: var(--action-hover);
 }
 #packages-pane .pkg-name input,
 .pkg-row span {
@@ -58,32 +71,69 @@ body.lite .work-tabs {
 #packages-pane input:not([type='checkbox']),
 #packages-pane textarea {
   width: 100%;
-  font-size: 12px;
-  padding: 8px;
-  border-radius: 5px;
-  border: 1px solid var(--line);
+  font-size: var(--ui-caption);
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  border: var(--control-border);
   color: var(--text);
   background: var(--field);
   min-width: 0;
 }
 #packages-pane .pkg-option {
-  margin: 12px 0 0;
+  gap: 5px;
+  color: var(--muted);
   cursor: pointer;
+}
+#pkg-strict {
+  margin: 0;
+  accent-color: var(--solid);
+}
+.pkg-help {
+  margin-top: var(--space-2);
+  color: var(--muted);
+}
+.pkg-help summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.pkg-help summary:is(:hover, :focus-visible) {
+  color: var(--text);
 }
 .pkg-actions {
   flex-wrap: wrap;
   margin-top: 9px;
 }
+#packages-pane .pkg-section .pkg-actions button {
+  flex: 1 0 auto;
+  padding-inline: 6px;
+}
+#pkg-list {
+  max-height: min(225px, 26dvh);
+  overflow-y: auto;
+  scroll-padding: var(--space-1);
+}
 .pkg-row {
-  margin-top: 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 7px 8px;
+  margin-top: var(--space-2);
+  border: var(--control-border);
+  border-radius: var(--radius-item);
+  padding: 7px var(--space-2);
   background: var(--surface);
   flex-wrap: wrap;
 }
 .pkg-row[aria-current='true'] {
-  border-color: var(--accent);
+  background: var(--field);
+}
+.pkg-row[aria-current='true'] small {
+  color: var(--selected-ink);
+}
+#packages-pane .pkg-row button:last-child {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+#packages-pane .pkg-row button:last-child:enabled:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--danger);
 }
 .pkg-row small {
   display: block;
@@ -92,21 +142,21 @@ body.lite .work-tabs {
   margin-top: 3px;
 }
 #packages-pane .pkg-row button {
-  padding: 4px 6px;
+  padding: var(--space-1) 6px;
   min-height: 25px;
 }
 #pkg-drop {
   border: 1px dashed var(--line);
-  border-radius: 8px;
-  padding: 8px 8px 14px;
+  border-radius: var(--radius-item);
+  padding: var(--space-2);
   text-align: center;
 }
 #pkg-drop p {
-  margin: 0 0 9px;
+  margin: 6px 0 0;
 }
 #pkg-drop.over {
-  border-color: var(--accent);
-  background: var(--field);
+  border-color: var(--selected-ink);
+  background: var(--selected-fill);
 }
 #packages-pane #pkg-status,
 #packages-pane #pkg-review-status {
@@ -115,14 +165,5 @@ body.lite .work-tabs {
 }
 #packages-pane #pkg-status[data-error='true'],
 #packages-pane #pkg-review-status {
-  color: var(--danger, #e67771);
-}
-@media (max-width: 720px) {
-  body.lite .work-tabs [data-work] {
-    font-size: 12px;
-    padding: 3px;
-  }
-  body.lite .work-tabs .ui-icon {
-    display: none;
-  }
+  color: var(--danger);
 }

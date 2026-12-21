@@ -35,7 +35,7 @@ def verify(browser, html, lite):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.set_default_timeout(8500)
-    # This suite checks JPEG pixels and annotated screenshot export in legacy mode.
+    # This suite checks recorded pixels and annotated screenshot export in legacy mode.
     page.goto(html.as_uri() + '#image-replay')
     loc = page.locator
     loc('#file-input').set_input_files({'name': 'timeline.html', 'mimeType': 'text/html', 'buffer': GAME})

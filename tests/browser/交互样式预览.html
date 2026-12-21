@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="graphite">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>工作台 · 交互样式预览</title>
+    <!-- Read the same source files as the shipped workbench. No CSS snapshot or local preference writes. -->
+    <link rel="stylesheet" href="../../src/ui/theme.css" />
+    <link rel="stylesheet" href="../../src/ui/tokens.css" />
+    <link rel="stylesheet" href="../../src/ui/base.css" />
+    <link rel="stylesheet" href="../../src/ui/controls.css" />
+    <link rel="stylesheet" href="../../src/ui/layout.css" />
+    <link rel="stylesheet" href="../../src/ui/chrome.css" />
+    <link rel="stylesheet" href="../../src/ui/motion.css" />
+    <style>
+      body {
+        min-height: 100dvh;
+        height: auto;
+        padding: clamp(12px, 5vw, 68px);
+        display: block;
+      }
+      .sheet {
+        margin: auto;
+        max-width: 1040px;
+      }
+      .sheet header,
+      .group,
+      .settings label {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        flex-wrap: wrap;
+      }
+      .sheet header {
+        justify-content: space-between;
+        margin-bottom: 24px;
+      }
+      h1 {
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: minmax(260px, 330px) minmax(0, 1fr);
+        gap: 20px;
+      }
+      .sample {
+        border: var(--control-border);
+        border-radius: var(--radius-panel);
+        background: var(--surface);
+        min-width: 0;
+      }
+      .sample .panel-title {
+        min-height: var(--bar-height);
+      }
+      .settings,
+      .examples {
+        display: grid;
+        gap: 18px;
+        padding: var(--space-5);
+        align-content: start;
+      }
+      .settings label {
+        display: grid;
+        grid-template-columns: 86px minmax(60px, 1fr) 52px;
+        font-size: var(--ui-body);
+      }
+      output {
+        color: var(--accent);
+        text-align: right;
+        font: var(--ui-caption) var(--mono);
+      }
+      input {
+        min-width: 0;
+        width: 100%;
+        accent-color: var(--solid);
+      }
+      .examples {
+        gap: 24px;
+      }
+      .examples section {
+        border-bottom: var(--rule);
+        padding-bottom: var(--space-4);
+      }
+      .examples section:last-child {
+        border: 0;
+        padding: 0;
+      }
+      .group {
+        gap: var(--space-2);
+      }
+      .examples h3 {
+        color: var(--muted);
+        font-size: var(--ui-caption);
+        font-weight: 500;
+        margin-bottom: 10px;
+      }
+      .sheet small,
+      dialog p {
+        color: var(--muted);
+        font-size: var(--ui-caption);
+      }
+      .sheet .work-tabs {
+        background: var(--field);
+        border-radius: var(--radius-item);
+        padding: var(--space-1);
+        width: fit-content;
+      }
+      .sheet textarea {
+        background: var(--field);
+        color: var(--text);
+        font: var(--ui-caption) / 1.65 var(--mono);
+        border: var(--control-border);
+        width: 100%;
+        padding: 12px;
+        border-radius: var(--radius-control);
+        resize: vertical;
+      }
+      .demo-art {
+        display: flex;
+        gap: 8px;
+      }
+      .demo-art i {
+        width: 36px;
+        height: 36px;
+        border-radius: var(--radius-item);
+        background: var(--swatch);
+        border: var(--control-border);
+      }
+      .demo-title {
+        font-size: var(--ui-heading);
+        font-weight: 600;
+      }
+      .sheet .result {
+        color: var(--accent);
+        min-height: 20px;
+      }
+      #export-settings {
+        background: var(--surface);
+        color: var(--text);
+        padding: var(--space-6);
+        width: min(420px, 94vw);
+      }
+      #export-settings h2 {
+        font-size: var(--ui-dialog);
+      }
+      #export-settings p {
+        margin: 14px 0 24px;
+        font-size: var(--ui-body);
+      }
+      #export-settings form {
+        display: flex;
+        justify-content: end;
+        gap: var(--space-2);
+      }
+      @media (max-width: 745px) {
+        .cols {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .examples {
+          padding: 14px;
+        }
+        .examples .work-tabs [data-work] {
+          padding-inline: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sheet">
+      <header>
+        <h1>工作台交互样式</h1>
+        <div class="group">
+          <select id="palette" aria-label="预览主题">
+            <option value="graphite">石墨蓝</option>
+            <option value="iris">暮光紫</option>
+            <option value="lagoon">深海青</option>
+            <option value="paper">云雾白</option>
+            <option value="apricot">杏仁橙</option>
+            <option value="rose">樱花粉</option>
+          </select>
+          <button id="reset">还原</button><button class="accent" id="open">预览弹窗</button>
+        </div>
+      </header>
+      <div class="cols">
+        <section class="sample">
+          <div class="panel-title">
+            <h2>共用样式</h2>
+            <small>仅本页预览</small>
+          </div>
+          <div class="settings"></div>
+        </section>
+        <div class="sample">
+          <div class="panel-title">
+            <h2>交互预览</h2>
+            <small>鼠标悬停或 Tab 聚焦</small>
+          </div>
+          <div class="examples">
+            <section>
+              <h3>工作区切换</h3>
+              <nav class="work-tabs" aria-label="预览工作区">
+                <button data-work="review" aria-pressed="true">审阅</button>
+                <button data-work="params" aria-pressed="false">参数</button>
+                <button data-work="assets" aria-pressed="false">换皮</button>
+                <button data-work="codex" aria-pressed="false">协同</button>
+              </nav>
+            </section>
+            <section>
+              <h3>按钮与图标</h3>
+              <div class="group tool-cluster">
+                <button type="button" class="accent">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg
+                  >主操作
+                </button>
+                <button class="accent-quiet">次操作</button><button>默认</button
+                ><button class="text-button">辅助</button><button disabled>禁用</button>
+                <span role="status" class="result"></span>
+              </div>
+            </section>
+            <section>
+              <h3>标题、正文与辅助说明</h3>
+              <div class="group">
+                <span class="demo-title">试玩工程</span>
+                <h2 style="font-size: var(--ui-title)">对象层级</h2>
+                <span>画笔批注</span><small>本地草稿</small>
+              </div>
+              <div class="demo-art" style="margin-top: 12px">
+                <i style="--swatch: var(--solid)"></i><i style="--swatch: var(--accent)"></i
+                ><i style="--swatch: var(--text)"></i><i style="--swatch: var(--muted)"></i
+                ><i style="--swatch: var(--field)"></i>
+              </div>
+            </section>
+            <section>
+              <h3>本次调整 · 可复制到 src/ui/tokens.css</h3>
+              <textarea aria-label="变量差异" rows="5" readonly></textarea>
+              <small>直接读取工程样式。修改源码后刷新可复核效果。</small>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+    <dialog id="export-settings" aria-labelledby="sample-title">
+      <h2 id="sample-title">弹窗预览</h2>
+      <p>检查遮罩、圆角和操作间距。按 Esc 或点击下方按钮关闭。</p>
+      <form method="dialog"><button>取消</button><button class="accent">完成</button></form>
+    </dialog>
+    <script>
+      const q = (s) => document.querySelector(s),
+        root = document.documentElement;
+      const spec = [
+        ['面板标题', 'ui-title', 12, 18],
+        ['正文字号', 'ui-body', 12, 16],
+        ['辅助字号', 'ui-caption', 11, 15],
+        ['栏头高度', 'bar-height', 40, 64],
+        ['横向内边距', 'bar-inset', 8, 24],
+        ['按钮高度', 'control', 28, 44],
+        ['图标大小', 'icon-size', 14, 22],
+        ['控件圆角', 'radius-control', 2, 14],
+        ['面板圆角', 'radius-panel', 4, 20],
+        ['悬浮时长', 'time-hover', 50, 400],
+        ['切换时长', 'time-switch', 60, 500],
+        ['弹窗时长', 'time-dialog', 80, 600],
+      ];
+      const edits = new Map(),
+        fields = [];
+      function update() {
+        q('textarea').value = edits.size
+          ? ':root {\n' + [...edits].map(([k, v]) => '  ' + k + ': ' + v + ';').join('\n') + '\n}'
+          : '/* 使用工程默认值 */';
+      }
+      for (const [name, key, min, max] of spec) {
+        const css = '--' + key,
+          value = getComputedStyle(root).getPropertyValue(css).trim();
+        const label = document.createElement('label'),
+          input = document.createElement('input'),
+          out = document.createElement('output');
+        input.type = 'range';
+        input.min = min;
+        input.max = max;
+        input.value = parseFloat(value);
+        out.value = value;
+        const unit = value.replace(/[0-9.]/g, '');
+        input.oninput = () => {
+          out.value = input.value + unit;
+          root.style.setProperty(css, out.value);
+          if (value === out.value) edits.delete(css);
+          else edits.set(css, out.value);
+          update();
+        };
+        fields.push(() => {
+          root.style.removeProperty(css);
+          input.value = parseFloat(value);
+          out.value = value;
+        });
+        label.append(name, input, out);
+        q('.settings').append(label);
+      }
+      q('#palette').onchange = (e) => (root.dataset.theme = e.target.value);
+      q('#reset').onclick = () => {
+        fields.forEach((reset) => reset());
+        edits.clear();
+        q('#palette').selectedIndex = 0;
+        root.dataset.theme = 'graphite';
+        q('.result').textContent = '';
+        update();
+      };
+      q('#open').onclick = () => q('dialog').showModal();
+      q('.work-tabs').onclick = (e) => {
+        const next = e.target.closest('[data-work]');
+        if (!next) return;
+        const prev = q('[aria-pressed=true]');
+        next.style.setProperty('--tab-from', prev.offsetLeft - next.offsetLeft + 'px');
+        prev.setAttribute('aria-pressed', 'false');
+        next.setAttribute('aria-pressed', 'true');
+      };
+      q('.tool-cluster').onclick = (e) => {
+        const b = e.target.closest('button');
+        if (b) q('.result').textContent = '已点击' + b.textContent;
+      };
+      q('textarea').onclick = (e) => e.target.select();
+      update();
+    </script>
+  </body>
+</html>

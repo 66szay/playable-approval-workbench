@@ -33,7 +33,11 @@ def pixels(dialog):
 
 
 def inspect(page, card, image=None, animated=False):
-    card.locator('.model-open').click()
+    thumb = card.locator('.model-open img')
+    expect(thumb).to_be_visible(timeout=15000)
+    expect(page.locator('.model-viewer')).not_to_be_visible()
+    if image: card.screenshot(path=image.with_name('card-' + image.name))
+    thumb.click()
     dialog=page.locator('.model-viewer')
     expect(dialog).not_to_have_attribute('data-state', 'loading', timeout=15000)
     assert dialog.get_attribute('data-state')=='ready', dialog.inner_text()

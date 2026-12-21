@@ -27,7 +27,7 @@ function describePreset(preset, count) {
   $('links').hidden = !cfg;
   $('links').querySelector('div').textContent = '';
   if (!cfg) {
-    set('options', '从网页预设目录选择当前引擎的项目预设，渠道和商店配置会在这里显示。');
+    set('options', '选择项目预设后显示渠道配置。');
     return;
   }
   const groups = cfg.storeLinks.groups;
@@ -127,8 +127,8 @@ export function mountChannels({ source, capture }) {
     set(
       'template',
       many
-        ? '可用 {源名}、{包名}、{序号}。多份同名自动追加 -01、-02。'
-        : '留空沿用导出名称，切换预设保留本次命名。',
+        ? '支持 {源名}、{包名}、{序号}，同名自动编号。'
+        : '',
     );
     set(
       'target',
@@ -260,7 +260,7 @@ export function mountChannels({ source, capture }) {
         'library',
         root
           ? (folder || '预设库') + ' · ' + items.length + ' 个预设' + (files ? ' · 本次临时使用' : '')
-          : '可沿用渠道打包网页的本地预设文件夹。',
+          : '',
       );
       $('errors').hidden = !data.errors.length;
       $('errors').querySelector('p').textContent = data.errors.join('\n');
@@ -332,7 +332,7 @@ export function mountChannels({ source, capture }) {
     $('dialog').showModal();
     if (locked) return;
     try {
-      message('请核对打包来源，预设和目录在本机读取。');
+      message('请核对打包来源和保存位置。');
       const changed = lastRevision !== source().revision;
       if (changed) {
         $('mode').value = 'html';

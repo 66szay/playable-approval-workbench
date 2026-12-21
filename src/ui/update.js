@@ -26,7 +26,9 @@
   const button = document.createElement('button');
   button.id = 'update-button';
   button.type = 'button';
-  button.textContent = '版本更新';
+  const label = document.createElement('span');
+  button.title = label.textContent = '版本更新';
+  button.append(label);
   button.setAttribute('aria-haspopup', 'dialog');
   document.querySelector('.header-actions').append(button);
   const dialog = document.createElement('dialog');
@@ -59,7 +61,8 @@
   function paint() {
     const available = Boolean(latest);
     button.toggleAttribute('data-available', available);
-    button.textContent = replaced ? '工作台已更新' : available ? '更新至 v' + latest.version : '版本更新';
+    label.textContent = replaced ? '工作台已更新' : available ? '更新至 v' + latest.version : '版本更新';
+    button.title = label.textContent;
     check.disabled = busy || replaced;
     download.hidden = !available;
     replace.hidden = !available || !canReplace;

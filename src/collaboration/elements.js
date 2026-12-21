@@ -90,6 +90,7 @@ export function controls(notice) {
   };
   const open = (title, contents, buttons = []) => {
     $('co-dialog-title').textContent = title;
+    if (body.contains($('co-options'))) $('co-park').append($('co-options'));
     body.replaceChildren(...contents);
     actions.replaceChildren(...buttons);
     error.hidden = true;

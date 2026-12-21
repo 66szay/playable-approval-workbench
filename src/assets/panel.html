@@ -1,19 +1,31 @@
 <section id="assets-pane" hidden="">
   <div class="resource-title">
     <h2>换皮资产</h2>
-    <div>
-      <button id="asset-apply" class="primary" title="应用资源修改到预览" disabled="">应用</button>
-      <button id="asset-reset" title="恢复原始资源" disabled="">重置</button>
-      <button id="shell-reload" title="重新载入预览" aria-label="重新载入预览">⟳</button>
+    <div class="tool-cluster" role="group" aria-label="预览操作">
+      <button id="shell-reload" title="重新载入预览" aria-label="重新载入预览">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M11 9l5 3-5 3Z"/></svg>
+      </button>
+      <button id="asset-reset" title="重置全部资源" aria-label="重置" disabled>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1.2 6M12 8v5l3 2"/></svg>
+      </button>
+      <button id="asset-apply" class="primary" title="应用资源修改到预览" disabled>应用</button>
     </div>
   </div>
   <div class="workspace-strip">
     <div class="workspace-actions">
       <input id="workspace-name" aria-label="工作区名称" title="工作区名称" />
-      <button id="asset-bind">设置工作区</button>
-      <button id="asset-zip" title="导出资源 ZIP">导出</button>
-      <button id="asset-import" title="导入资源 ZIP">导入</button>
-      <button id="asset-refresh">刷新</button>
+      <button id="asset-bind" title="选择工作区目录">设置工作区</button>
+      <div class="tool-cluster" role="group" aria-label="批量资源">
+        <button id="asset-import" title="导入资源 ZIP" aria-label="导入资源 ZIP">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a1 1 0 0 1 1-1h6l2 2h8a1 1 0 0 1 1 1v2M3 18l2.5-7H22l-2 7a1.5 1.5 0 0 1-1.5 1H4a1 1 0 0 1-1-1Z"/></svg>
+        </button>
+        <button id="asset-zip" title="导出资源 ZIP" aria-label="导出资源 ZIP">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+        </button>
+        <button id="asset-refresh" title="刷新工作区和模型列表" aria-label="刷新">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M20 10a8.25 8.25 0 0 0-15-2m-1 6a8.25 8.25 0 0 0 15 2"/></svg>
+        </button>
+      </div>
       <button id="asset-write" hidden="">写回目录</button>
     </div>
     <input id="asset-file" type="file" hidden="" />
@@ -23,22 +35,25 @@
   <div class="resource-groups">
     <details id="group-model">
       <summary>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>
         模型
         <span></span>
       </summary>
       <input type="search" id="model-search" placeholder="搜索模型名称或路径" aria-label="搜索模型名称或路径" />
       <div class="resource-list"></div>
     </details>
+    <input id="asset-search" type="search" placeholder="搜索图片、音频名称或路径" aria-label="搜索资产" />
     <details id="group-image">
       <summary>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m5 20 10-10 6 6"/></svg>
         图片
-        <input id="asset-search" type="search" placeholder="搜索" aria-label="搜索资产" />
         <span></span>
       </summary>
       <div class="resource-list"><div id="image-cards"></div></div>
     </details>
     <details id="group-audio">
       <summary>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-3v12M9 10l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg>
         音频
         <span></span>
       </summary>

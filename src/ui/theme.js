@@ -111,7 +111,7 @@
     'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9.3 9a2.7 2.7 0 1 1 4.3 2.2c-1.3 1-1.6 1.2-1.6 2.4M12 17h.01',
   );
   icon(
-    '#import-button,#stage-import',
+    '#import-button,#stage-import,#pj-open-folder',
     'M3 18V6a1 1 0 0 1 1-1h6l2 2h8a1 1 0 0 1 1 1v2M3 18l2.5-7H22l-2 7a1.5 1.5 0 0 1-1.5 1H4a1 1 0 0 1-1-1Z',
   );
   icon('#export-game', 'M14 4h6v6m0-6-9 9m-2-8H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4');
@@ -144,10 +144,25 @@
   icon('[data-tool=rotate]', 'M20 10a8 8 0 1 0-1.5 7M20 4v6h-6');
   icon('[data-tool=scale]', 'M14 4h6v6m0-6-8 8m-2 8H4v-6m0 6 5-5');
   icon('#brush-button', 'm14 6 4 4M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1Z');
+  icon('#update-button', 'M6 16H5a4 4 0 0 1 0-8 7 7 0 0 1 13.4 1 3.5 3.5 0 0 1 .6 7h-1M12 11v10m-4-4 4 4 4-4');
+  icon('#refresh-tree', 'M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6');
+  icon('#legend-button', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 16v-5m0-4v.4');
+  icon('#multi-select,#pick-multiple', 'M4 3h12v12H4zM9 19v2h11V9h-2M7 9l2 2 4-5');
+  icon('#focus-stage', 'M3 9V4h6m6 0h6v5m0 6v5h-6M9 20H3v-5');
+  icon('.pj-welcome button', 'M6 18 18 6M7 6h11v11');
+  icon('.pj-recent-head [data-pj=recent]', 'm9 6 6 6-6 6');
+  icon('.pj-recent-head h3', 'M3 10a9 9 0 1 1 2 8M3 4v6h6m3-3v6l4 2');
+  icon('#pj-save', 'M4 4h12l4 4v12H4zM8 4v6h8V4M8 20v-6h8v6');
+  icon('#pj-export-options [data-pj=deliveries]', 'm3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10');
+  icon('#pj-export-options [data-pj=backup]', 'M3 4h18v5H3zM5 9v11h14V9M10 13h4');
+  icon('#pj-tool-options [data-pj=recent]', 'M4 7h16l-4-4M20 17H4l4 4');
+  icon('#pj-tool-options [data-pj=settings]', 'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z');
+  icon('#object-note-button', 'M4 4h16v13H9l-5 4ZM9 10.5h6M12 7.5v6');
   icon('#restart-button', 'M3 11a9 9 0 1 1 2 7M3 5v6h6M11 9l5 3-5 3Z');
   icon('#switch-game', 'M4 7h16l-4-4M20 17H4l4 4');
   icon('#close-game', 'M6 6l12 12M6 18 18 6');
   icon('#copy-summary', 'M9 9h11v12H9ZM5 15H3V3h11v2');
   icon('#undo-transform,#brush-undo', 'M9 4 3 10l6 6M4 10h9c5 0 7 3 7 9');
+  icon('.stage #brush-clear', 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7');
   icon('#add-note', 'M5 12h14M12 5v14');
 })();

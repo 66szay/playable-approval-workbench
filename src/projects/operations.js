@@ -13,8 +13,8 @@ import {
 } from './model.js';
 import { archiveSession } from './records.js';
 import {
-  openRecent,
   newStore,
+  projectDirectory,
   commit,
   readContent,
   deliveryZip,
@@ -147,13 +147,17 @@ export function actions(c) {
         return commitVersion();
       case 'example': {
         await c.recents();
-        const existing = c.recent.find((r) => r.doc?.example && !r.archived);
-        if (existing) return activate(await openRecent(existing.key));
+        const existing = c.recent.find((r) => (r.example || r.doc?.example) && !r.archived);
+        if (existing) return io.resume(existing.key);
         if (!editing.canLeave()) return;
         await editing.flush(true);
+        const parent = await io.defaultParent();
         const { doc, blobs } = await sample();
         doc.example = true;
-        await activate(await commit(newStore(doc), doc, blobs), true);
+        await activate(
+          await commit(newStore(doc, await projectDirectory(parent, doc.name)), doc, blobs),
+          true,
+        );
         notice('已建立可编辑的本机示例。试试对比 v2 和 v3，或查看交付清单。');
         return;
       }
@@ -175,7 +179,7 @@ export function actions(c) {
           return;
         }
         await editing.flush(true);
-        await activate(await openRecent(key));
+        await io.resume(key);
         return;
       case 'home':
       case 'leave':

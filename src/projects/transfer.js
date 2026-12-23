@@ -1,8 +1,9 @@
+import { localVersion } from '../../companion/cocos-contract.js';
 import { uid } from '../host/bridge.js';
 import { download } from '../ui/dom.js';
 import { outputName } from '../storage/exports.js';
 import { hash, limits, textDecoder } from '../knowledge/zip.js';
-import { project, logEvent, locate, contents, short } from './model.js';
+import { project, logEvent, locate, contents, short, putContent, addVersion } from './model.js';
 import {
   openFolder,
   nativeDirectory,
@@ -158,6 +159,7 @@ export function transfer(c) {
     });
     const blobs = new Map();
     if (!converting && !editing.canLeave()) return;
+    if (!converting && doc.engine === 'cocos') doc.cocosLocal = localVersion;
     await parent();
     if (converting) {
       if (c.temp.sequence !== c.host.current()?.sequence) throw Error('当前试玩已切换，请重新选择');
@@ -168,6 +170,11 @@ export function transfer(c) {
       )
         return;
       await importSnapshot(doc, c.temp, checked('include'), blobs);
+    }
+    if (doc.cocosLocal) {
+      const starter = await putContent(blobs, window.reviewPackage.blank);
+      addVersion(doc, { title: '初始版本', kind: 'starter', source: 'Cocos · 初始预览' },
+        [{ ...starter, name: 'index.html' }]);
     }
     logEvent(doc, converting ? '由当前试玩转为工程' : '创建空白工程');
     if (!converting) await editing.flush(true);

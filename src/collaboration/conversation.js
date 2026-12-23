@@ -136,7 +136,7 @@ export function conversation({
     $('co-connect').hidden = ready;
     $('co-connect').disabled = chat.status === 'connecting';
     $('co-help').textContent =
-      chat.error ||
+      chat.cocosPreparing ? '正在准备 Cocos 3.8.8 · 检查本机工具并下载缺少的依赖，首次可能需要数分钟。' : chat.error ||
       (write
         ? '可直接创建或修改文件。' + (project.entry ? '入口 ' + project.entry : '')
         : project.canEdit ? '如需改动文件，请新建工程写入会话。' : '在设置中绑定工程后可开启写入。');

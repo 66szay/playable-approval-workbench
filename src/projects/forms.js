@@ -131,6 +131,8 @@ export function picker(c) {
             convert ? c.temp.path : '',
             '',
           ) +
+          (convert ? '' : '<div id="pj-cocos-help" hidden>' +
+            hint('Cocos 3.8.8 · 在 Windows x64 上，首次向开发 Agent 发送需求时自动下载并校验工作流、引擎和缺少的工具。无需安装 Creator，首次需联网数分钟。') + '</div>') +
           (convert && c.temp.total > 1
             ? checkbox('include', '同时纳入当前批量列表的 ' + c.temp.total + ' 份包体', true)
             : ''),

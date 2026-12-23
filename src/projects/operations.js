@@ -36,6 +36,7 @@ export function actions(c) {
       else c.chosen.delete(file.sha256);
       io.updateChosen();
     }
+    if (target.id === 'pj-engine' && ID('cocos-help')) ID('cocos-help').hidden = target.value !== 'cocos';
     if (target.id === 'pj-mode') io.toggleMode();
     if (target.id === 'pj-parent' && c.page === 'scan' && c.adding) {
       ID('branch').value = suggestBranch(c.ref.doc, versionOf(c.ref.doc, target.value));

@@ -1,3 +1,4 @@
+import { localBinding, localInstructions, prepareLocal } from './cocos-local.js';
 import { resolve } from 'node:path';
 import { check, clip, id, now, object } from './common.js';
 import { entryStatus, readEntry } from './project.js';
@@ -72,13 +73,14 @@ function attachment(data) {
   return { type: 'image', url: data };
 }
 export class Chat {
-  constructor({ store, notify, cli, connection, processFactory = (opts) => new CodexProcess(opts) }) {
+  constructor({ store, notify, cli, connection, setupCocos = prepareLocal, processFactory = (opts) => new CodexProcess(opts) }) {
     this.store = store;
     this.project = store.project;
     this.notify = notify;
     this.cli = cli;
     this.connection = connection;
     this.factory = processFactory;
+    this.setupCocos = setupCocos;
     this.permissions = new Permissions(this);
     this.status = 'offline';
     this.mode = modeRead;
@@ -112,6 +114,7 @@ export class Chat {
       threadId: this.threadId,
       turnId: this.turnId,
       busy: !!(this.sending || this.turnId),
+      cocosPreparing: !!this.cocosPreparing,
       auto: this.auto,
       pendingAnalysis: this.queue.length,
       permissions: this.permissions.list(),
@@ -294,6 +297,19 @@ export class Chat {
     if (this.mode !== modeRead)
       check(this.mayEdit(), '当前包不属于绑定工程，请恢复工程入口或新建只读会话', 'UNBOUND_PROJECT', 409);
     await this.connect();
+    const cocos = this.mode !== modeRead ? localBinding(this.project) : null;
+    if (cocos && this.cocosReady !== cocos.id) {
+      this.cocosPreparing = true;
+      this.publish();
+      try {
+        await this.setupCocos(this.project, cocos);
+        check(this.mayEdit(), '工程已切换，请重新核对当前版本', 'UNBOUND_PROJECT', 409);
+        this.cocosReady = cocos.id;
+      } finally {
+        this.cocosPreparing = false;
+        this.publish();
+      }
+    }
     if (this.loaded && this.loaded === this.threadId) return;
     const creating = !this.threadId;
     const options = {
@@ -303,7 +319,7 @@ export class Chat {
       approvalsReviewer: 'user',
       developerInstructions:
         instructions(this.mode) +
-        (this.project.managed && this.mode !== modeRead
+        (cocos ? '\n' + localInstructions : this.project.managed && this.mode !== modeRead
           ? '\n当前工程的 HTML 入口为 ' + JSON.stringify(this.project.entry) + '。开发新试玩时可直接创建或编辑该入口，无需导入包体。'
           : '') +
         (this.project.demo

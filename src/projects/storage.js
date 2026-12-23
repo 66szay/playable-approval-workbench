@@ -1,3 +1,4 @@
+import { guide, launcher, localVersion } from '../../companion/cocos-contract.js';
 import { encode, hash, makeZip, openZip, limits, textDecoder } from '../knowledge/zip.js';
 import { contents, now, validate, checksum, short, locate } from './model.js';
 import { outputName } from '../storage/exports.js';
@@ -190,6 +191,13 @@ async function scaffold(ref, doc, firstImport = false) {
     () => (doc.current ? readContent(ref, locate(doc, doc.current).item) : starter),
     firstImport,
   );
+  if (doc.engine === 'cocos' && doc.cocosLocal === localVersion && doc.versions.length === 1 &&
+      doc.versions[0].kind === 'starter' && ref.stamp === null) {
+    const source = encode(launcher(doc.id));
+    const digest = await hash(source);
+    await seed('CocosLocal.ps1', () => source);
+    await seed('AGENTS.md', () => encode(guide.replace('__LAUNCHER_SHA__', digest)));
+  }
   await seed('build.json', () => encode(JSON.stringify({ entry: 'index.html', checks: [] }, null, 2) + '\n'));
 }
 

@@ -34,7 +34,7 @@ export function createClient({ event, connected, offline }) {
       redirect: 'error',
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
-      signal: AbortSignal.any([current.signal, AbortSignal.timeout(action === 'chat/send' ? 100000 : 60000)]),
+      signal: AbortSignal.any([current.signal, AbortSignal.timeout(action === 'chat/send' ? 1800000 : 60000)]),
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));

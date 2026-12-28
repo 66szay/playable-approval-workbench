@@ -7,20 +7,30 @@ export const showResourceCards = function (w, term, handlers) {
     if (text) n.textContent = text;
     return n;
   };
-  const btn = (label, fn) => {
+  const btn = (label, fn, action) => {
     const b = el('button', '', label);
     b.type = 'button';
+    if (action) b.dataset.assetAction = action;
     b.onclick = fn;
     return b;
   };
+  const lite = window.reviewPackage.edition === 'lite';
   const needle = term.trim().toLowerCase();
-  function card(a) {
-    const row = el('article', 'asset-card');
+  const identity = (a) => [a.binding?.id, ...(a.binding?.usedBy || [])].filter(Boolean).join(' · ');
+  const matches = (a, term) =>
+    [a.name, a.binding?.name, identity(a), a.resource, ...a.path].join(' ').toLowerCase().includes(term);
+  function describe(a, parent) {
+    const text = identity(a);
+    if (!text) return;
+    const info = el('small', 'asset-binding', text);
+    info.title = text;
+    parent.append(info);
+  }
+  function bindCard(row, a) {
     row.classList.toggle('modified', w.staged.has(a.i));
     row.dataset.assetPath = a.resource;
     row.dataset.index = a.i;
-    const image = a.mime.startsWith('image/'),
-      url = w.current(a.i);
+    if (a.binding?.id) row.dataset.assetId = a.binding.id;
     row.ondragover = (e) => {
       if (e.dataTransfer.types.includes('Files')) {
         e.preventDefault();
@@ -29,27 +39,54 @@ export const showResourceCards = function (w, term, handlers) {
     };
     row.ondrop = (e) => {
       e.preventDefault();
+      e.stopPropagation();
       const file = e.dataTransfer.files[0];
       if (file) handlers.drop(a, file);
     };
+  }
+  function actionsFor(a) {
+    const actions = el('div', 'asset-actions');
+    actions.append(btn('替换', () => handlers.replace(a), 'replace'));
+    if (w.staged.has(a.i)) actions.append(btn('恢复', () => handlers.restore(a), 'restore'));
+    if (!lite && a.mime.startsWith('image/')) {
+      actions.append(btn('复制', () => handlers.copy(a), 'copy'));
+      actions.append(btn('粘贴', () => handlers.paste(a), 'paste'));
+    }
+    if (!lite) actions.append(btn('导出', () => handlers.save(a), 'save'));
+    return actions;
+  }
+  function fileSize(url) {
+    const padding = url.endsWith('==') ? 2 : url.endsWith('=') ? 1 : 0;
+    const bytes = Math.floor((url.length - url.indexOf(',') - 1) * 0.75) - padding;
+    return (bytes / 1024).toFixed(1) + ' KB';
+  }
+  function card(a) {
+    const row = el('article', 'asset-card');
+    bindCard(row, a);
+    const image = a.mime.startsWith('image/'),
+      url = w.current(a.i);
     const show = () => {
       const node = el(image ? 'img' : 'audio');
       node.src = url;
       if (image) node.alt = a.name;
       else node.controls = true;
-      $('media-content').replaceChildren(node, el('small', '', a.name));
+      const content = $('media-content');
+      content.replaceChildren(node, el('small', '', a.binding?.name || a.name));
+      describe(a, content);
       $('media-view').showModal();
     };
-    const thumb = btn('', show);
+    const thumb = btn('', show, 'preview');
     thumb.className = 'asset-thumb';
     thumb.setAttribute('aria-label', '预览 ' + a.name);
     const meta = el('div', 'asset-info'),
       filename = a.path.at(-1),
-      name = el('strong', '', filename);
+      name = el('strong', '', a.binding?.name || filename);
     name.title = a.name + ' · ' + a.resource;
-    const size = (Math.floor((url.length - url.indexOf(',') - 1) * 0.75) / 1024).toFixed(1) + ' KB';
+    const size = fileSize(url);
     const sub = el('small', '', size);
-    meta.append(name, sub);
+    meta.append(name);
+    describe(a, meta);
+    meta.append(sub);
     if (image) {
       const img = el('img');
       img.alt = a.name;
@@ -58,14 +95,7 @@ export const showResourceCards = function (w, term, handlers) {
       img.src = url;
       thumb.append(img);
     } else thumb.textContent = '♫';
-    const actions = el('div', 'asset-actions');
-    const lite = window.reviewPackage.edition === 'lite';
-    actions.append(btn('替换', () => handlers.replace(a)));
-    if (w.staged.has(a.i)) actions.append(btn('恢复', () => handlers.restore(a)));
-    if (image && !lite) actions.append(btn('复制', () => handlers.copy(a)));
-    if (image && !lite) actions.append(btn('粘贴', () => handlers.paste(a)));
-    if (!lite) actions.append(btn('导出', () => handlers.save(a)));
-    row.append(thumb, meta, actions);
+    row.append(thumb, meta, actionsFor(a));
     return row;
   }
   for (const [id, img, unit] of [
@@ -73,17 +103,15 @@ export const showResourceCards = function (w, term, handlers) {
     ['group-audio', false, '个'],
   ]) {
     const group = $(id),
-      all = w.items.filter((a) => a.mime.startsWith('image/') === img);
-    const matches = needle
-      ? all.filter((a) => [a.name, a.resource, ...a.path].join(' ').toLowerCase().includes(needle))
-      : all;
+      all = w.items.filter((a) => a.mime.startsWith(img ? 'image/' : 'audio/'));
+    const filtered = needle ? all.filter((a) => matches(a, needle)) : all;
     group.querySelector('summary span').textContent =
-      (needle ? matches.length + ' / ' : '') + all.length + ' ' + unit;
+      (needle ? filtered.length + ' / ' : '') + all.length + ' ' + unit;
     const host = img ? $('image-cards') : group.querySelector('.resource-list');
     const render = () => {
       if (!group.open) return;
       const empty = all.length ? '没有匹配的资源' : img ? '未识别到图片' : '未识别到音频';
-      host.replaceChildren(...(matches.length ? matches.map(card) : [el('small', 'quiet', empty)]));
+      host.replaceChildren(...(filtered.length ? filtered.map(card) : [el('small', 'quiet', empty)]));
     };
     group.ontoggle = render;
     render();
@@ -103,6 +131,7 @@ export const showResourceCards = function (w, term, handlers) {
   const visible = handlers.models.filter(
     (m) =>
       m.name.toLowerCase().includes(query) ||
+      (m.asset && matches(m.asset, query)) ||
       m.users?.some((u) => u.path.toLowerCase().includes(query)) ||
       m.members?.some((part) => part.name.toLowerCase().includes(query)),
   );
@@ -121,15 +150,22 @@ export const showResourceCards = function (w, term, handlers) {
       const row = el('article', 'model-card');
       row.dataset.model = m.name;
       const head = el('div', 'model-heading'),
-        preview = btn('正在生成预览…', () => handlers.previewModel(m));
+        preview = btn('正在生成预览…', () => handlers.previewModel(m), 'preview');
       preview.className = 'model-open';
       preview.title = '预览 ' + m.name;
       preview.dataset.index = index;
       preview.setAttribute('aria-label', '打开 3D 预览 ' + m.name);
       observer.observe(preview);
-      head.append(el('strong', '', m.name));
-      row.append(head, preview);
+      head.append(el('strong', '', m.asset?.binding?.name || m.name));
+      row.append(head);
+      if (m.asset) {
+        bindCard(row, m.asset);
+        head.append(actionsFor(m.asset));
+        describe(m.asset, row);
+      }
+      row.append(preview);
       const info = [m.kind, (m.meshCount || 1) + ' 个网格'];
+      if (m.asset) info.push(fileSize(w.current(m.asset.i)));
       if (m.refs.length) info.push(m.refs.length + ' 张贴图');
       if (m.users?.length) info.push(m.users.length + ' 个使用对象');
       row.append(el('small', '', info.join(' · ')));

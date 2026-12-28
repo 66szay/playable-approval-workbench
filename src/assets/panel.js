@@ -90,7 +90,7 @@ export function createAssetPanel({
       },
       replace(a) {
         const f = $('asset-file');
-        f.accept = a.mime;
+        f.accept = a.mime === 'model/gltf-binary' ? '.glb,model/gltf-binary' : a.mime;
         f.dataset.index = a.i;
         f.click();
       },

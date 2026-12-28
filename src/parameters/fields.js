@@ -1,6 +1,6 @@
 // Build controls for one descriptor reported by an HTML Shell compatible playable.
 
-'use strict';
+import { createCurveControl } from './curve.js';
 const numberTypes = new Set(['number', 'integer', 'range', 'percent']);
 const components = {
   vector2: ['x', 'y'],
@@ -140,7 +140,9 @@ export const createReviewParamField = (descriptor, currentValue, onCommit) => {
     if (!descriptor.readonly) onCommit(next, phase);
   }
 
-  if (type === 'enum') {
+  if (type === 'curve') {
+    createCurveControl(controls, descriptor, value, commit, invalid);
+  } else if (type === 'enum') {
     const items = enumItems(options);
     const index = items.findIndex((item) => item.value === value);
     if (options.control === 'tab' && items.length) {

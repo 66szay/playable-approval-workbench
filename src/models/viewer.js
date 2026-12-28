@@ -21,7 +21,10 @@ export const reviewModels = (() => {
     return bytes;
   }
   async function glb(asset, w) {
-    const bytes = dataBytes(asset.previewURL(w.staged) || asset.url);
+    // Whole-file replacements are previewed before Apply. Embedded-texture models
+    // still rebuild a temporary GLB from their staged image slots.
+    const url = asset.asset ? w.current(asset.asset.i) : asset.previewURL(w.staged) || asset.url;
+    const bytes = dataBytes(url);
     const jsonSize = new DataView(bytes.buffer).getUint32(12, true);
     const doc = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonSize)));
     if ([...(doc.buffers || []), ...(doc.images || [])].some((item) => item.uri && !/^data:/i.test(item.uri)))
@@ -256,7 +259,7 @@ export const reviewModels = (() => {
       seek = $('input'),
       output = $('output'),
       play = $('[data-play]');
-    $('[data-title]').textContent = asset.name;
+    $('[data-title]').textContent = asset.asset?.binding?.name || asset.name;
     const help = $('[data-help]'),
       foot = $('.mv-foot');
     help.title = foot.textContent;

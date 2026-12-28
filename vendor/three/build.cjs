@@ -1,4 +1,4 @@
-// Optional vendor rebuild only. With three@0.171.0 and esbuild@0.24.2 installed
+// Optional vendor rebuild only. With three@0.171.0 and esbuild@0.28.2 installed
 // under this directory or NODE_PATH, run: node vendor/three/build.cjs
 const fs = require('node:fs');
 const path = require('node:path');

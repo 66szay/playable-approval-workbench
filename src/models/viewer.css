@@ -21,6 +21,20 @@
   font-weight: 600;
   line-height: 1.45;
 }
+.model-card[data-asset-path] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.model-card.modified {
+  border-color: var(--accent);
+}
+.model-heading .asset-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+#media-content .asset-binding {
+  max-width: 80vw;
+  overflow-wrap: anywhere;
+}
 #assets-pane button.model-open {
   position: relative;
   width: 100%;

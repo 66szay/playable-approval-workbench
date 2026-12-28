@@ -1,3 +1,4 @@
+import { checkGlbReplacement } from './playable-assets.js';
 import { scanShellMedia } from './media.js';
 // Keep byte spans in the original source. Two identical inline images can be
 // independent slots. Embedded resources can also have multiple manifest aliases.
@@ -97,16 +98,33 @@ export const reviewAssets = (() => {
       }
     }
     async function validate(a, data, matchDimensions = true) {
+      if (a.mime === 'model/gltf-binary') {
+        checkGlbReplacement(bytes(a.url), data, a.creator);
+        const url = await dataURL(data, a.mime);
+        await scan.contract.track(a, url, data, digest);
+        return url;
+      }
       const actual = format(data),
         original = format(bytes(a.url));
       if (!original || original !== actual) throw Error(a.name + ' 的编码格式应为 ' + a.mime);
       const url = await dataURL(data, a.mime);
       if (a.mime.startsWith('image/')) {
         const [from, to] = await Promise.all([(a.dimensions ||= imageSize(a.url)), imageSize(url)]);
-        if (matchDimensions && String(from) !== String(to))
+        if ((matchDimensions || a.binding) && String(from) !== String(to))
           throw Error(a.name + ' 需要 ' + from.join(' × ') + ' 像素，当前为 ' + to.join(' × '));
       }
+      await scan.contract.track(a, url, data, digest);
       return url;
+    }
+    async function inventory() {
+      await scan.ready;
+      const rows = await Promise.all(items.map(async (a) => {
+        const data = bytes(current(a.i));
+        return { id: a.binding?.id || a.raw, mime: a.mime, bytes: data.length, sha256: await digest(data) };
+      }));
+      return { items: rows, models: models.length,
+        images: rows.filter((a) => a.mime.startsWith('image/')).length,
+        audio: rows.filter((a) => a.mime.startsWith('audio/')).length };
     }
     function stage(i, url) {
       if (url === items[i].url) staged.delete(i);
@@ -355,6 +373,7 @@ export const reviewAssets = (() => {
       items,
       models,
       ready: scan.ready,
+      inventory,
       current,
       pending,
       staged,

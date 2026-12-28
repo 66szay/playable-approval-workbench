@@ -1,5 +1,13 @@
+import { creatorArchive } from './creator-archive.js';
+import { htmlTable, playableAssets } from './playable-assets.js';
+
 // Resolve HTML Shell's inline media keys while retaining exact edit locations in the source.
 export const scanShellMedia = function (html, { bytes, digest, encode, format, entry }) {
+  const archive = creatorArchive(html);
+  const contract = playableAssets(html);
+  const newSlots = new Map();
+  const nested = new Map();
+  let target;
   const items = [],
     models = [],
     edits = [],
@@ -13,6 +21,26 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
         aliases.get(key).push(name);
       }
     } catch {}
+  // Old Creator packages have no public manifest. Recover display names from
+  // serialized owners, keeping the original UUID as the unambiguous edit key.
+  const owners = new Map();
+  if (archive && !contract.doc) {
+    const module = archive.files.get('assets/main/project.js');
+    const literal = module?.match(/publish\('data',JSON\.parse\(("(?:[^"\\]|\\.)*")\)/);
+    if (literal) {
+      const project = JSON.parse(JSON.parse(literal[1]))?.project;
+      for (const rows of [project?.scene, ...Object.values(project?.prefabs || {})]) {
+        if (!Array.isArray(rows)) continue;
+        for (const row of rows) {
+          const uid = row?._spriteFrame?.__uuid__ ?? row?._mesh?.__uuid__?.split('@')[0];
+          const label = rows[row?.node?.__id__]?._name;
+          if (!uid || typeof label !== 'string' || !label) continue;
+          if (!owners.has(uid)) owners.set(uid, new Set());
+          owners.get(uid).add(label);
+        }
+      }
+    }
+  }
   const types = {
     png: 'image/png',
     jpg: 'image/jpeg',
@@ -129,8 +157,25 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
       url,
       refs,
     };
+    if (hasBin && !doc.images?.length && !doc.skins?.length && !doc.animations?.length) {
+      const i = items.length;
+      const file = String(i + 1).padStart(4, '0') + '-' + safe(raw) + '.glb';
+      const a = { i, name: entry.name, raw, mime: 'model/gltf-binary', url,
+        path: ['模型', file], resource: '__inline__/' + encodeURIComponent(raw) + '/' + file,
+        creator: !!archive };
+      contract.bind(a, raw);
+      if (!a.binding && archive) {
+        const key = raw.split('.').at(-1);
+        const labels = [...(owners.get(key) || [])].join('、');
+        a.name = (labels || doc.meshes[0].name || '模型') + ' · ' + key;
+      }
+      entry.name = a.name;
+      entry.asset = a;
+      items.push(a);
+    }
     models.push(entry);
     return (entry.previewURL = (changes) => {
+      if (entry.asset && changes.has(entry.asset.i)) return changes.get(entry.asset.i);
       if (!refs.some((r) => changes.has(r.asset.i))) return null;
       const next = JSON.parse(JSON.stringify(doc)),
         parts = [b.slice(binStart, binStart + view.getUint32(binStart - 8, true))];
@@ -266,12 +311,14 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
       url,
       resource: '__inline__/' + encodeURIComponent(entry) + '/' + file,
     };
+    contract.bind(a, raw);
+    if (!a.binding && owners.has(raw)) a.name = [...owners.get(raw)].join("、") + " · " + raw;
     items.push(a);
     return (changes) => (changes.has(i) ? (bare ? changes.get(i).split(',')[1] : changes.get(i)) : null);
   }
   function add(start, end, fn, serialize) {
     if (fn)
-      edits.push({
+      (target || edits).push({
         start,
         end,
         get: (map) => {
@@ -282,6 +329,11 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
   }
   function script(code, offset, json) {
     if (!/data:|\bmanifest\s*=|Z2xURg|(?:iVBOR|UklGR|\/9j\/|T2dn|SUQz)/i.test(code)) return;
+    const table = htmlTable(code, value, newSlots);
+    if (table) {
+      add(offset, offset + code.length, table, (text) => text);
+      return;
+    }
     let ast;
     try {
       ast = acorn.parse(json ? '(' + code + '\n)' : code, {
@@ -398,6 +450,17 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
       script(body, start, /json$/i.test(type));
     tags.lastIndex = close.lastIndex;
   }
+  // A V2 Creator archive stores JS as compressed binary. Parse literals without
+  // executing game code, and retain offsets relative to their own module.
+  if (archive) {
+    for (const [path, code] of archive.files) {
+      if (/^(?:cocos-js|engine)\//.test(path)) continue;
+      target = [];
+      script(code, 0, /\.json$/i.test(path));
+      if (target.length) nested.set(path, target);
+    }
+    target = null;
+  }
   const embedded = new Map();
   for (const item of items) embedded.set(item.url, embedded.has(item.url) ? null : item);
   const separate = [];
@@ -421,16 +484,31 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
       a.path = ['图片', file];
     }),
   );
-  function render(changes) {
+  function rewrite(source, list, changes) {
     const pieces = [];
     let pos = 0;
-    for (const e of edits) {
+    for (const e of list) {
       const replacement = e.get(changes);
       if (replacement == null) continue;
-      pieces.push(html.slice(pos, e.start), replacement);
+      pieces.push(source.slice(pos, e.start), replacement);
       pos = e.end;
     }
-    return pieces.join('') + html.slice(pos);
+    return pieces.join('') + source.slice(pos);
   }
-  return { items, models, ready, render };
+  function render(changes) {
+    if (!changes.size) return html;
+    newSlots.clear();
+    let output = rewrite(html, edits, changes);
+    if (archive) {
+      const changed = new Map();
+      for (const [name, list] of nested) {
+        const source = archive.files.get(name);
+        const replacement = rewrite(source, list, changes);
+        if (source !== replacement) changed.set(name, replacement);
+      }
+      output = archive.render(changed, output);
+    }
+    return contract.render(output, changes, newSlots);
+  }
+  return { items, models, ready, render, contract };
 };

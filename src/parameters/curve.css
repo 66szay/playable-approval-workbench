@@ -1,0 +1,119 @@
+/* Inspector, history suggestions and candidate plans share the same control. */
+.param-control.curve-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  container-type: inline-size;
+}
+.curve-control .curve-chart {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  background: var(--field);
+  border: var(--control-border);
+  border-radius: var(--radius-item);
+  touch-action: none;
+  user-select: none;
+}
+.curve-chart .curve-grid { stroke: var(--line); fill: none; }
+.curve-chart .curve-axis {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  fill: var(--muted);
+}
+.curve-chart .curve-area { fill: var(--accent); opacity: .13; }
+.curve-chart .curve-line, .curve-chart .curve-ref {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  fill: none;
+}
+.curve-chart .curve-ref {
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+}
+.curve-chart .curve-keys circle {
+  stroke: var(--accent);
+  fill: var(--surface);
+  stroke-width: 2;
+  cursor: grab;
+}
+.curve-chart .curve-keys circle.selected { stroke: var(--surface); fill: var(--accent); }
+.curve-chart .curve-keys circle.fixed { cursor: default; }
+.curve-control .curve-legend, .curve-control .curve-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: var(--ui-caption);
+}
+.curve-control small { font-size: inherit; }
+.curve-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  margin: 0 4px 3px 0;
+  border-top: 2px solid var(--accent);
+}
+.curve-legend .curve-original::before { border-top: 2px dashed var(--muted); }
+.curve-legend small, .curve-tools button { margin-left: auto; }
+.curve-values, .curve-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.curve-values {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto;
+  align-items: end;
+}
+.curve-values label {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--ui-caption);
+  min-width: 0;
+}
+.curve-values input[type='number'] {
+  width: 100%;
+  min-height: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.curve-control :is(.curve-values, .curve-presets) button {
+  font-size: var(--ui-caption);
+  padding: 4px 7px;
+  min-height: 30px;
+}
+.curve-control .curve-presets button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.curve-control .curve-tools button {
+  color: var(--accent);
+  min-height: 22px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  font-size: var(--ui-caption);
+}
+.curve-control textarea.param-json { width: 100%; font: var(--ui-caption)/1.4 var(--mono); }
+@container (max-width: 230px) {
+  .curve-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .curve-control .curve-presets button { padding-inline: 2px; }
+}
+#history-edit-params > .param-field:has(.curve-control),
+#co-dialog-body .co-field:has(.curve-control) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#history-edit-params .param-field:has(.curve-control) > *,
+#co-dialog-body .co-field > .param-field:has(.curve-control) {
+  grid-column: 1 / -1;
+}
+#co-dialog-body .co-field > .param-field:has(.curve-control) {
+  min-width: 0;
+  grid-row: 2;
+}
+#co-dialog-body .co-field .param-field:has(.curve-control) .param-label { display: none; }

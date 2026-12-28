@@ -25,4 +25,7 @@ export {
 export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 export { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 export { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+export { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
+export { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+export { STLLoader } from 'three/addons/loaders/STLLoader.js';
 export { OrbitControls } from 'three/addons/controls/OrbitControls.js';

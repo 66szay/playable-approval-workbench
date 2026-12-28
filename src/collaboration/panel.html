@@ -9,7 +9,7 @@
       <button class="co-plain" id="co-sessions" title="查看历史会话和工程信息" aria-label="历史会话" aria-haspopup="dialog" hidden>
         <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></svg>
       </button>
-      <button id="co-new" title="新建会话并选择权限" aria-haspopup="dialog" hidden>
+      <button id="co-new" title="新建对话" hidden>
         <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>新建
       </button>
     </div>
@@ -20,17 +20,27 @@
     </div>
   </div>
   <div class="co-notice" id="co-notice" role="status" hidden></div>
+  <div id="co-binding" class="co-intro" hidden>
+    <h3 id="co-binding-name"></h3>
+    <p id="co-binding-help" role="status"></p>
+    <div class="co-actions">
+      <button id="co-bind" class="accent" hidden>确认工程目录</button>
+      <button id="co-create-project" class="accent" type="button">新建空白工程</button>
+      <button id="co-open-project" type="button">打开工程</button>
+    </div>
+  </div>
   <div id="co-offline">
     <div class="co-intro">
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="22" rx="5"/><path d="m9 12 4 4-4 4m8 0h6"/></svg>
       <h3>连接本机 Codex</h3>
       <p>引用审批意见、对象和关键帧，生成候选版本。</p>
-      <div class="co-card">
+      {{include:collaboration/browser}}
+      <div class="co-card" id="co-native-instructions">
         <strong>启动协同服务</strong>
-        <p id="co-desktop-help">打开 Windows 版「试玩工作台.exe」，在「协同设置」选择开发目录。使用本机 Codex 账号。</p>
+        <p id="co-desktop-help">从本机打开工作台 HTML，或双击 HTML 协同包内的「启动协同服务.cmd」。</p>
         <button class="accent" id="co-start-service" hidden>启动服务</button>
       </div>
-      <p class="co-muted">离线可审阅、调参和导出。独立 HTML 不会自动连接。</p>
+      <p class="co-muted" id="co-offline-note">离线时仍可审阅、调参和导出。</p>
     </div>
   </div>
   <div id="co-online" hidden>
@@ -40,12 +50,15 @@
       <button data-co-view="jobs" aria-pressed="false">候选导出<span id="co-job-count"></span></button>
     </nav>
     <div id="co-chat" class="co-view">
-      <div id="co-stream" class="co-scroll">
+      <div id="co-upgrade" class="co-notice" hidden>当前服务只支持单个对话。任务结束后，可用新版协同包的「刷新服务.cmd」更新服务。</div>
+      <div id="co-conversations" role="tablist" aria-label="已打开的对话" hidden></div>
+      <div id="co-stream" class="co-scroll" role="tabpanel">
         <div id="co-welcome" class="co-intro">
           <div id="co-kind"></div>
           <h3>这次想调整什么？</h3>
           <p id="co-help">可引用退回意见、画面或参数。</p>
           <div class="co-actions">
+            <button id="co-develop" class="accent" hidden>开始开发</button>
             <button id="co-switch">选择 Agent 权限</button>
             <button id="co-connect" class="accent">连接 Codex</button>
           </div>
@@ -60,9 +73,18 @@
       </div>
       <div id="co-attention" hidden></div>
       <div id="co-input">
-        <div id="co-refs"></div>
+        <div id="co-attachments" aria-label="本轮附件" aria-live="polite" hidden></div>
+        <div id="co-reference-draft" aria-label="本轮参考作品" aria-live="polite" hidden></div>
+        <div id="co-refs" aria-label="本轮引用" aria-live="polite"></div>
+        <div id="co-ref-hint" hidden></div>
+        <div id="co-images-hint" hidden></div>
         <textarea rows="3" maxlength="12000" id="co-text" aria-label="给 Codex 发消息" placeholder="描述修改要求，Enter 发送…"></textarea>
         <div class="co-row">
+          <input type="file" id="co-files" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.html,.htm,.mp4,.mov,.webm" hidden />
+          <button id="co-attach" type="button" class="co-plain" aria-label="添加附件" title="添加图片、HTML 或视频，也可拖放或粘贴。每轮最多 6 个，单个 150 MiB，合计 200 MiB。">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+            <span>附件</span>
+          </button>
           <button id="co-add" class="co-plain" title="引用批注、画面或参数" aria-label="添加引用" aria-haspopup="dialog">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-9 9a5 5 0 0 1-7-7L14 3a3.5 3.5 0 0 1 5 5L9 18a2 2 0 0 1-3-3l9-9"/></svg>
             <span>引用</span>
@@ -86,6 +108,8 @@
     </section>
   </div>
 </section>
+
+{{include:collaboration/references}}
 
 <div id="co-park" hidden><div id="co-options" class="co-card"><strong>模型与推理强度</strong>
           <select id="co-model" aria-label="Codex 模型" class="co-ellipsis" disabled></select>

@@ -26,10 +26,16 @@
   font-size: var(--ui-heading);
 }
 #pkg-approval .pkg-actions {
+  flex-wrap: wrap;
   border-top: var(--rule);
   padding-top: var(--space-3);
   margin: 0;
   justify-content: end;
+}
+#pkg-draft-state {
+  margin: 0;
+  font-size: var(--ui-caption);
+  line-height: 1.6;
 }
 #pkg-approval .pkg-actions button {
   padding: var(--space-2) var(--space-3);

@@ -193,7 +193,7 @@ export const createReviewWorldControls = function ({
     const point = pointAt(e);
     if (!point || !usable() || e.buttons || e.pointerType !== 'mouse' || !$('brush-layer').hidden)
       return pickPreview.clear();
-    pickPreview.query(() => request('worldCamera', { action: 'hover', ...point }));
+    pickPreview.query(() => request('worldCamera', { action: 'hover', ...point, altKey: e.altKey }));
   };
   overlay.onpointerleave = pickPreview.clear;
   overlay.onpointerup = (e) => {
@@ -205,7 +205,7 @@ export const createReviewWorldControls = function ({
     if (click) {
       const point = pointAt(e);
       if (point)
-        send('pick', { ...point, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey });
+        send('pick', { ...point, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey });
     }
   };
   overlay.onpointercancel = overlay.onlostpointercapture = (e) => {

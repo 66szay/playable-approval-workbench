@@ -87,6 +87,9 @@ export async function appendRecord(doc, blobs, packageId, kind, name, report, ra
   return true;
 }
 export async function archiveSession(doc, blobs, packageId, session) {
+  // Keep pending notes out of the project inbox, including for older services.
+  if (session?.records.some((r) => r.submission === 'draft'))
+    session = { ...session, records: session.records.filter((r) => r.submission !== 'draft') };
   if (
     !session ||
     (!session.draft && !session.records.some((r) => !['load', 'pause', 'resume'].includes(r.kind)))

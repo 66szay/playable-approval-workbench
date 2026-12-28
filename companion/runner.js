@@ -17,10 +17,11 @@ function limited(promise, ms, signal) {
   });
 }
 
-export async function openVerifier(release, signal) {
+export async function launchIsolatedBrowser(signal) {
   let browser;
   const launch = {
     headless: true,
+    args: ['--mute-audio'],
     chromiumSandbox: true,
     timeout: 15000,
     env: Object.fromEntries(
@@ -38,6 +39,11 @@ export async function openVerifier(release, signal) {
       if (!channel) throw Error('无法启动 Chrome 或 Edge 进行隔离验收 · ' + clip(error.message, 200));
     }
   }
+  return browser;
+}
+
+export async function openVerifier(release, signal) {
+  const browser = await launchIsolatedBrowser(signal);
   const stop = () => browser.close().catch(() => {});
   signal.addEventListener('abort', stop, { once: true });
   if (signal.aborted) await stop();

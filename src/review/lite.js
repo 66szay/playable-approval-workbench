@@ -1,6 +1,6 @@
 import { exportJSON } from '../storage/exports.js';
 import { reviewBrush } from './brush.js';
-import { recordedCapture, recordedNote } from '../timeline/history.js';
+import { captureReviewFrame, recordedNote } from '../timeline/history.js';
 import { validAttachment } from '../runtime/picture.js';
 // Keep only author-created annotations for the current file, in memory.
 export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecord, changed }) => {
@@ -12,10 +12,12 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
   const captures = new Set(),
     limit = 12;
   let active,
+    stage,
     ready = false,
     paused = false,
     exporting = false,
     elapsedMs = null,
+    runStart = 0,
     exported = 0;
   let fingerprint;
   const brush = reviewBrush.create({
@@ -24,7 +26,7 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
       if (!paused) pause();
     },
     leave: close,
-    save: () => annotate(),
+    save: () => annotate(false, true),
     change: sync,
   });
 
@@ -42,6 +44,7 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
     $('brush-save').hidden = !brush.hasInk;
     $('add-note').hidden = brush.hasInk;
     $('add-note').disabled = !ready || !note.value.trim();
+    $('draft-note').disabled = !ready || !hasDraft();
     download.disabled = !ready || exporting || !(count || hasDraft());
   }
   function close() {
@@ -52,22 +55,25 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
     sync();
   }
   async function attach(row, session, recorded) {
-    if (recorded?.stateOnly && !recorded.picture) {
-      row.screenshotOmitted = 'state-only';
-      return;
-    }
-    const p = recorded ? await recordedCapture(recorded) : await request('capture');
+    const p = await captureReviewFrame(recorded, request);
     if (session !== active || !validAttachment(p.image)) return;
     row.screenshot = row.drawing
       ? await reviewBrush.composite(p, row.drawing)
-      : { scope: 'canvas', dataUrl: p.image, width: p.width, height: p.height };
+      : {
+          scope: 'canvas',
+          dataUrl: p.image,
+          width: p.width,
+          height: p.height,
+          viewport: p.viewport,
+          canvasRect: p.canvasRect,
+        };
     const shots = session.records.filter((r) => r.screenshot);
     for (const oldest of shots.slice(0, -limit)) {
       delete oldest.screenshot;
       oldest.screenshotOmitted = 'capture-limit';
     }
   }
-  function annotate(silent = false) {
+  function annotate(silent = false, submit = false) {
     if (!active || !hasDraft()) return;
     const recorded = timeline.mark(),
       drawing = brush.snapshot(),
@@ -75,6 +81,8 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
     const row = {
       id: uid(),
       kind: 'annotation',
+      submission: submit ? 'submitted' : 'draft',
+      ...(stage && { stage }),
       at: iso(),
       elapsedMs,
       frame: null,
@@ -89,19 +97,18 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
     };
     active.records.push(row);
     const session = active;
-    onRecord?.(row, session);
     changed?.();
     const shot = attach(row, active, recorded)
-      .catch(() => {})
-      .finally(() => {
-        captures.delete(shot);
-        if (row.screenshot && active === session) onRecord?.(row, session);
-      });
+      .catch(() => {
+        row.screenshotOmitted = recorded?.stateOnly ? 'state-only' : 'unavailable';
+      })
+      .finally(() => captures.delete(shot));
     captures.add(shot);
+    onRecord?.(row, session, shot);
     note.value = '';
     brush.clear();
     sync();
-    if (!silent) toast('已记录第 ' + active.records.length + ' 条批注');
+    if (!silent) toast(submit ? '已提交批注' : '已暂存批注 · 在审批面板继续编辑');
   }
   async function save() {
     if (exporting || !active) return;
@@ -138,7 +145,8 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
   }
   download.onclick = save;
   note.oninput = sync;
-  $('add-note').onclick = () => annotate();
+  $('draft-note').onclick = () => annotate();
+  $('add-note').onclick = () => annotate(false, true);
   $('close-note').onclick = close;
   window.addEventListener('keydown', (event) => {
     if (
@@ -172,6 +180,23 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
   sync();
   return {
     annotate,
+    updateNote(sessionId, id, patch) {
+      if (sessionId !== active?.id) return;
+      const row = active.records.find((r) => r.id === id);
+      if (!row) return;
+      if (patch) Object.assign(row, patch);
+      else if (row.submission === 'draft') {
+        const index = active.records.indexOf(row);
+        if (index < runStart) runStart--;
+        active.records.splice(index, 1);
+        sync();
+      }
+      exported = 0;
+      return true;
+    },
+    get runRecords() {
+      return active?.records.slice(runStart) || [];
+    },
     async snapshot(flush) {
       if (flush) annotate(true);
       const entry = active;
@@ -203,7 +228,8 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
       $('lite-note').hidden = true;
       sync();
     },
-    open(id, name, html, reload) {
+    open(id, name, html, reload, currentStage) {
+      stage = currentStage;
       ready = paused = false;
       elapsedMs = null;
       note.value = '';
@@ -235,6 +261,8 @@ export const createLiteReview = ({ uid, toast, request, pause, timeline, onRecor
           })
           .catch(() => {});
       }
+      // Restart keeps notes for export but serial numbers are local to a single recording.
+      runStart = active.records.length;
       sync();
     },
     playback(stopped, ms) {

@@ -142,8 +142,8 @@ export function mountChannels({ source, capture, packageRoot }) {
         ? mode() === 'cocos'
           ? '上传所选原始 ZIP，不继承当前 HTML 的调节。'
           : mode() === 'raw'
-            ? '原样上传选定的纯 HTML / HTM。'
-            : '使用单独选择的 Luna 单文件 HTML。'
+            ? '上传选定的 HTML / HTM，移除工作台标记的托管预览块。'
+            : '上传选定的 Luna HTML，移除工作台标记的托管预览块。'
         : !names.length
           ? '请先在工作台导入试玩。'
           : names.join('、'),

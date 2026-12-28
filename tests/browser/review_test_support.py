@@ -1,4 +1,6 @@
 """Shared browser helpers for offline workbench regression tests."""
+import base64
+import io
 import json
 import os
 from pathlib import Path
@@ -37,6 +39,16 @@ def read_export(page):
     with page.expect_download() as download:
         page.locator('#export-button').click()
     return json.loads(Path(download.value.path()).read_text(encoding='utf-8-sig'))
+
+
+def annotation_image(row):
+    from PIL import Image
+    shot = row['screenshot']
+    prefix = 'data:image/jpeg;base64,'
+    assert shot['dataUrl'].startswith(prefix)
+    image = Image.open(io.BytesIO(base64.b64decode(shot['dataUrl'][len(prefix):], validate=True)))
+    assert image.format == 'JPEG' and image.size == (shot['width'], shot['height'])
+    return image.convert('RGB')
 
 
 def drag_axis(page, tool, axis, dx, dy, cancel=False):

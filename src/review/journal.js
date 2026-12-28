@@ -11,7 +11,8 @@ export function createJournal({ state, chartState }) {
       const option = element(
         'option',
         '',
-        (s.id === review.active?.id ? '当前 · ' : '') + shortTime(s.startedAt) + ' · ' + s.source.name,
+        [s.id === review.active?.id && '当前', shortTime(s.startedAt), s.stage?.name, s.source.name]
+          .filter(Boolean).join(' · '),
       );
       option.value = s.id;
       ctrl.append(option);
@@ -100,6 +101,12 @@ export function createJournal({ state, chartState }) {
         review.filter === 'performance' ? row.source || '' : '',
       ].filter(Boolean);
       if (context.length) desc.append(element('small', '', context.join(' · ')));
+      if (row.kind === 'annotation' && row.supersededBy == null) {
+        const action = element('button', 'review-note-open', row.submission === 'draft' ? '未提交 · 编辑' : '已提交 · 查看');
+        action.type = 'button';
+        action.onclick = () => state.tools.workbench.openRecord(s.id, row);
+        desc.append(action);
+      }
       if (row.target?.history || row.objectNote) {
         const details = element('details');
         details.append(element('summary', '', '查看对象状态'));

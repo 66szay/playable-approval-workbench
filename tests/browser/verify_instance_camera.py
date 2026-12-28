@@ -272,6 +272,28 @@ def check_camera(page, brick, out, label):
 
     initial = shot()
     points = visible_pair(initial, brick, True)
+    if not brick:
+        # Both cubes occupy this exact pixel. The observer camera should
+        # agree with its hover preview, even when the front cube is opaque.
+        bottom = loc('#pick-bottom')
+        preview = loc('#viewport-preview > .pick-preview')
+        selection = loc('.tree-row.primary-selection .tree-item')
+        for active, expected in [('true', 'instance:2'), ('false', 'instance:1')]:
+            bottom.click()
+            expect(bottom).to_have_attribute('aria-pressed', active)
+            page.mouse.move(*coordinates(page, *points[0]))
+            expect(preview).to_have_attribute('data-node-id', expected)
+            click_at(page, *points[0])
+            expect(selection).to_have_attribute('data-node-id', expected)
+            if active == 'true':
+                save(page, out, label + '-through')
+        page.keyboard.down('Alt')
+        try:
+            click_at(page, *points[0])
+            expect(selection).to_have_attribute('data-node-id', 'instance:2')
+        finally:
+            page.keyboard.up('Alt')
+        loc('#clear-selection').click()
     ids = pick_models(page, points)
     if not brick:
         assert ids == ['instance:1', 'instance:2'], ('Occlusion mismatch', ids)
@@ -352,6 +374,12 @@ def check_history_edits(page, out):
     original = snapshot()
     start = red_box(original)
     assert start
+    loc('#pick-bottom').click()
+    click_model(start, 'instance:2')
+    save(page, out, 'history-through')
+    loc('#pick-bottom').click()
+    click_model(start, 'instance:1')
+    assert difference(original, snapshot()) < .1
     width = loc('#timeline-image').bounding_box()['width']
     loc('button[data-tool=move]').click()
     drag_axis(page, 'move', 'xy', width * .24, 0)

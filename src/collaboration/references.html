@@ -1,0 +1,44 @@
+<template id="co-reference-template">
+  <section id="co-reference-library" aria-label="本工程的参考作品">
+    <div class="co-reference-folder">
+      <div class="co-actions">
+        <button type="button" class="co-link" id="co-reference-switch" hidden></button>
+        <strong>保存位置</strong>
+        <button type="button" class="co-link" id="co-reference-open">打开目录</button>
+        <button type="button" class="co-link" id="co-reference-pick" title="在所选目录下为本工程创建专属子目录，已有文件保持原位">更改位置</button>
+        <button type="button" class="co-plain" id="co-reference-reset" hidden>恢复默认</button>
+      </div>
+      <div id="co-reference-directory"></div>
+    </div>
+    <div class="co-row co-reference-tools">
+      <input type="file" id="co-reference-files" multiple hidden />
+      <input type="search" aria-label="搜索参考作品" placeholder="搜索文件名或路径" id="co-reference-search" />
+      <button type="button" id="co-reference-upload" class="accent" title="批量上传或拖入文件 · 单个最多 150 MiB">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        上传参考作品
+      </button>
+    </div>
+    <div id="co-reference-filters" role="group" aria-label="资产类型"></div>
+    <div id="co-reference-list" class="co-scroll"></div>
+    <div class="co-row co-reference-summary">
+      <span id="co-reference-count"></span>
+      <small id="co-reference-status" role="status">可直接拖入文件。点击卡片预览，勾选后可引用到对话。</small>
+      <button type="button" class="co-link" id="co-reference-clear">清空勾选</button>
+    </div>
+  </section>
+</template>
+
+<template id="co-reference-viewer-template">
+  <dialog id="co-reference-viewer" aria-labelledby="co-reference-title">
+    <header>
+      <button type="button" id="co-reference-back" autofocus>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+        返回列表
+      </button>
+      <h2 id="co-reference-title"></h2>
+      <div class="co-actions"></div>
+    </header>
+    <div class="co-reference-stage"></div>
+    <footer role="status"></footer>
+  </dialog>
+</template>

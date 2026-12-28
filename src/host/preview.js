@@ -3,6 +3,7 @@ import { readRuntime, mountFrame, showFrame } from './frame.js';
 import { createReplay } from './replay.js';
 import { createReviewViewport } from '../ui/viewport.js';
 import { prepare } from '../source/index.js';
+import { stagePreview } from '../source/stages.js';
 import { iso } from './values.js';
 import { newSession } from '../review/session.js';
 
@@ -45,8 +46,6 @@ export function createPreview({
     runtimeCode = '';
   function clearPending() {
     bridge.reset();
-    for (const t of review.captureTimers.values()) clearTimeout(t);
-    review.captureTimers.clear();
   }
   let inspectAfterResize = 0;
   const viewport = createReviewViewport(() => {
@@ -73,6 +72,7 @@ export function createPreview({
     tools.gizmo?.cancel();
     tools.brush?.close();
     player.ready = player.paused = player.picking = editing.dirtyInputs = editing.busy = false;
+    player.pickBottom = false;
     player.capabilities = {};
     player.metric = {};
     scene.nodeList = [];
@@ -103,7 +103,7 @@ export function createPreview({
       if (tools.timeline?.active) annotations.annotate();
       if (tools.workbench?.projects?.bound) annotations.annotate();
       exitBrush();
-      if (review.captureTimers.size) await settleAttachments(review.active);
+      if (review.captures.size) await settleAttachments(review.active);
       tools.workbench?.projects?.beforeReload(review.active);
       if (ticket !== loadTicket) return false;
       review.active.endedAt = iso();
@@ -131,13 +131,16 @@ export function createPreview({
   }
   async function loadSource(bytes, name, kind, assetWorkspace = null) {
     let session = newSession(name, kind, bytes.byteLength),
+      preview,
       doc,
       html;
     try {
       html = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
       if (!/<[a-z][\s\S]*>/i.test(html)) throw new Error('请选择包含 HTML 标记的单文件试玩');
       runtimeCode ||= readRuntime();
-      doc = prepare(html, session.id, runtimeCode);
+      preview = stagePreview(html, assetWorkspace?.stageId);
+      if (preview.active) session.stage = preview.active;
+      doc = prepare(html, session.id, runtimeCode, preview.id);
     } catch (err) {
       toast('载入失败 · ' + err.message);
       return;
@@ -150,7 +153,8 @@ export function createPreview({
     review.filter = 'review';
     renderSessions();
     renderJournal();
-    tools.workbench.open(html, name, assetWorkspace);
+    tools.workbench.open(html, name, assetWorkspace, preview);
+    tools.timeline.setPreview(preview);
     showFrame(name);
     setStatus('正在载入');
     sizeFrame();

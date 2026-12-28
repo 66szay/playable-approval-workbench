@@ -31,15 +31,19 @@ def run(workbench):
         context = browser.new_context(offline=True, viewport={'width': 390, 'height': 844})
         page = context.new_page()
         page.goto(workbench.as_uri())
+        page.locator('[data-pj="empty"]').click()
         opener = page.get_by_role('button', name='使用指南')
         opener.click()
         guide = page.get_by_role('dialog', name='工作台使用指南')
-        for name in ('playable-review-workbench', 'playable-parameter-shell'):
+        for name in ('playable-review-workbench', 'playable-parameter-shell', 'playable-workbench-dev'):
             package = download(page, guide.locator(f'a[download="{name}.zip"]'))
             assert package.suggested_filename == name + '.zip'
             with zipfile.ZipFile(package.path()) as archived:
                 expected = {p.relative_to(skill_root).as_posix(): p.read_bytes().replace(b'\r\n', b'\n')
                             for p in (skill_root / name).rglob('*') if p.is_file() and '__pycache__' not in p.parts}
+                if name == 'playable-workbench-dev':
+                    expected[name + '/scripts/project_versions.py'] = (
+                        ROOT / 'scripts/project_versions.py').read_bytes().replace(b'\r\n', b'\n')
                 assert set(expected) == set(archived.namelist())
                 for filename, contents in expected.items():
                     assert archived.read(filename) == contents, filename
@@ -56,7 +60,7 @@ def run(workbench):
         claim = frame.get_by_role('button', name='领取补给')
         claim_reward(page, claim)
         expect(frame.locator('#total')).to_have_text('2')
-        page.get_by_role('button', name='游戏参数').click()
+        page.locator('[data-work=params]').click()
         amount = page.locator('.param-item[data-path="supply.perClaim"] input[type=number]')
         amount.fill('5')
         amount.press('Tab')
@@ -64,7 +68,9 @@ def run(workbench):
         claim_reward(page, claim)
         expect(frame.locator('#total')).to_have_text('7')
         saved = Path(temp) / 'adjusted.html'
-        download(page, page.get_by_role('button', name='导出当前试玩 HTML')).save_as(saved)
+        if not page.locator('#export-game').is_visible():
+            page.locator('#pj-export-cmd summary').click()
+        download(page, page.locator('#export-game')).save_as(saved)
         standalone = context.new_page()
         standalone.goto(saved.as_uri())
         standalone.get_by_role('button', name='领取补给').click()

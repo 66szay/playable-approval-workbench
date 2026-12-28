@@ -8,11 +8,12 @@ import { buildSync } from 'esbuild';
 import { root, read, template, inject } from '../../scripts/templates.js';
 
 test('all source modules are reachable, without circular imports or host code in the iframe', () => {
-  const entryPoints = ['host/full', 'host/lite', 'runtime/full', 'runtime/lite'].map(
+  const renderer = 'src/collaboration/cover-renderer.js';
+  const entryPoints = ['host/full', 'host/lite', 'runtime/full', 'runtime/lite', 'runtime/reference-cover'].map(
     (name) => 'src/' + name + '.js',
   );
   const { inputs } = buildSync({
-    entryPoints,
+    entryPoints: [...entryPoints, renderer],
     absWorkingDir: root,
     metafile: true,
     bundle: true,
@@ -31,6 +32,8 @@ test('all source modules are reachable, without circular imports or host code in
   for (const file of done)
     assert.doesNotMatch(file, /^src\/(host|editor|ui|workspace|approval|packages|channels|projects|collaboration)\//);
   for (const file of entryPoints.slice(0, 2)) visit(file);
+  assert(!done.has(renderer), 'cover rendering must stay out of both workbench startup bundles');
+  visit(renderer);
   for (const file of readdirSync(join(root, 'src'), { recursive: true })) {
     if (file.endsWith('.js')) assert.ok(done.has('src/' + file.replaceAll('\\', '/')), file);
   }
@@ -67,6 +70,9 @@ test('both shells contain each control once and the same approval dialog', () =>
 });
 
 test('both distributions have a valid edition, digest, embedded runtime and offline approval demo', () => {
+  const renderer = read('distribution/reference-cover.js');
+  assert.match(renderer, /window\.referenceCover\s*=/);
+  new Script(renderer);
   const manifest = JSON.parse(read('distribution/release.json'));
   assert.equal(manifest.version, JSON.parse(read('src/release-config.json')).version);
   const demo = Buffer.from(read('examples/approval-demo.html')).toString('base64');
@@ -82,6 +88,9 @@ test('both distributions have a valid edition, digest, embedded runtime and offl
     );
     const config = JSON.parse(html.match(/window\.reviewPackage = (.+?);\n/)[1]);
     assert.equal(config.edition, edition);
+    assert.match(config.referenceCover, /workbench-reference-cover/);
+    assert.doesNotMatch(config.referenceCover, /playable-review-v1|\/api\/references/);
+    new Script(config.referenceCover);
     assert.equal(config.release.version, manifest.version);
     assert.ok(html.includes('data:text/html;base64,' + demo));
     const code = Buffer.from(config.runtimeBase64, 'base64').toString('utf8');

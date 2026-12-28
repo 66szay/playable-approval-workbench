@@ -76,8 +76,8 @@ export function createReplay({ bridge, drop, adopt, receive }) {
         if (reply.serial !== serial || reply.generation !== generation) throw Error('历史帧已切换');
         return reply;
       },
-      async pick({ x, y }) {
-        return (await this.read({ x, y })).node;
+      pick({ x, y, all }) {
+        return this.read({ x, y, all });
       },
       async nodes(action, ids) {
         return (await this.read({ action, ids })).nodes;

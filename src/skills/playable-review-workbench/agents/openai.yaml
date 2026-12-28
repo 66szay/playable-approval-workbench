@@ -1,4 +1,4 @@
 interface:
   display_name: "试玩工作台使用"
-  short_description: "用离线工作台打开试玩，记录对象批注、调节素材与材质并导出结果"
+  short_description: "用离线工作台分阶段试玩、导出预览、记录对象批注、调节素材与材质"
   default_prompt: "用 $playable-review-workbench 在离线工作台打开我提供的试玩，检查竖屏首屏，把观察结果导出为审阅 JSON。"

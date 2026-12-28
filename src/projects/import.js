@@ -1,8 +1,14 @@
 import { hash, limits, openZip, safePath, textDecoder } from '../knowledge/zip.js';
 import { addVersion, htmlText, logEvent } from './model.js';
+import { isStageLink, stageLinkHint, stageOriginals, stagePreview } from '../source/stages.js';
+
+export function buildOrder(a, b) {
+  return Math.max(a.modified, a.releaseTime || 0) - Math.max(b.modified, b.releaseTime || 0) ||
+    Number(!!a.stageCount) - Number(!!b.stageCount) || Number(!!a.primary) - Number(!!b.primary);
+}
 
 const excluded =
-  /(?:^|\/)(?:\.git|\.workbench|\.creator|node_modules|library|temp|cache|__MACOSX|__pycache__|logs|private|\.venv|coverage|knowledge-center|打包结果)\//i;
+  /(?:^|\/)(?:\.git|\.workbench|\.creator|node_modules|library|temp|cache|__MACOSX|__pycache__|logs|private|\.venv|coverage|knowledge-center|打包结果|试玩参考-[a-f0-9]{20})\//i;
 const evidence =
   /(?:^|\/)(?:evidence|reviews?|comparisons|reports?|docs|qa|tests?|showcase|tools|scripts|src|references|authoring)\//i;
 const metadata =
@@ -15,12 +21,13 @@ const isGame = (name) => /\.html?$/i.test(name);
 const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const skipBuildDir =
-  /^(?:assets|inbox|交付包|验收|history|archive|snapshots|settings|profiles|extensions|vendor|\.cache)$/i;
+  /^(?:assets|inbox|交付包|验收|history|archive|snapshots|settings|profiles|extensions|vendor|\.cache|stage-previews)$/i;
 export async function buildFiles(root, projectFolder, includeMetadata = false) {
   const files = [];
   async function walk(dir, path) {
     for await (const entry of dir.values()) {
       const relative = path + entry.name;
+      if (isStageLink(relative) || /\.standalone\.html?$/i.test(relative)) continue;
       if (entry.kind === 'directory') {
         if (excluded.test(relative + '/') || evidence.test(relative + '/') || skipBuildDir.test(entry.name))
           continue;
@@ -90,13 +97,18 @@ export function groupLabel(path) {
   const match = /(?:^|[-_/!\s])([vr][0-9]{1,6}(?:\.[0-9]+)*)(?=$|[-_/!.\s])/i.exec(path);
   return match?.[1].toLowerCase() || '';
 }
-function classify(path, html) {
+function classify(path, html, starter) {
   const name = basename(path);
   if (!/<[a-z][\s\S]*>/i.test(html)) return '无效 HTML';
+  const head = html.slice(0, 8192);
+  // A first edit can keep the starter's branded title or heading. Limit the
+  // exception to the tracked root entry, never other files or an actual workbench.
+  const editedEntry = starter && path === 'index.html' && html !== starter;
+  const toolTitles = head.match(/<(?:title|h1)[^>]*>[^<]*(?:工作台|审阅台|对照报告)[^<]*/gi) || [];
   if (
-    /<meta[^>]+name=["']playable-review-version/i.test(html.slice(0, 8192)) ||
+    /<meta[^>]+name=["']playable-review-version/i.test(head) ||
     /(?:工作台|审阅台|对照|报告|图鉴|动效回放|compare|viewer|tuner|report)/i.test(name) ||
-    /<(?:title|h1)[^>]*>[^<]*(?:工作台|审阅台|对照报告)/i.test(html.slice(0, 8192))
+    toolTitles.some((title) => !editedEntry || !starter.includes(title + '<'))
   )
     return '工具与资料';
   if (
@@ -126,7 +138,7 @@ async function fromZip(file, prefix) {
 
 // Static inspection only. A source directory, a Creator build and a playable ZIP
 // all commonly have an index.html. A scan must not launch any of them.
-export async function scan(files, progress = () => {}) {
+export async function scan(files, progress = () => {}, starter = null) {
   if (!files.length) throw Error('没有选择文件');
   const root = files[0].webkitRelativePath?.split('/')[0] || '';
   const result = {
@@ -155,6 +167,10 @@ export async function scan(files, progress = () => {}) {
   };
   const queue = (source) => {
     const { path } = source;
+    if (isStageLink(path)) {
+      if (files.length === 1 && !archives.length) warn(stageLinkHint);
+      return;
+    }
     if (excluded.test(path) || !path || path.includes('/.git/')) return;
     if (/\.scene$|\.prefab$/i.test(path) && !evidence.test(path)) cocos = true;
     if (!isGame(path) && !metadata.test(path) && !/\.zip$/i.test(path)) return;
@@ -214,7 +230,11 @@ export async function scan(files, progress = () => {}) {
       warn('跳过非 UTF-8 文件 · ' + path);
       return;
     }
-    const kind = classify(path, text);
+    if (isStageLink(path, text)) {
+      if (files.length === 1 && !archives.length) warn(stageLinkHint);
+      return;
+    }
+    const kind = classify(path, text, starter);
     if (kind === '工具与资料' || kind === '多文件构建' || kind === '无效 HTML') {
       warn(kind + ' · ' + path);
       result.skipped++;
@@ -241,6 +261,16 @@ export async function scan(files, progress = () => {}) {
       group: groupLabel(path),
       spec: '',
     };
+    const preview = stagePreview(text);
+    if (preview.stages.length && !preview.active) {
+      item.stageCount = preview.stages.length;
+      item.spec = '阶段预览 · ' + item.stageCount + ' 段';
+      if (/(?:^|[\/!])preview\/(?:[^/]+\/)?index\.html$/i.test(path)) {
+        item.originals = [];
+        for (const original of stageOriginals(text))
+          item.originals.push(await hash(new TextEncoder().encode(original)));
+      }
+    }
     result.files.push(item);
     hashes.set(sha256, item);
   };
@@ -319,6 +349,12 @@ export async function scan(files, progress = () => {}) {
     } else result.missing.push(row.path);
   }
   if (result.missing.length) warn(result.missing.length + ' 条旧清单位置或指纹未匹配，未作为已归档文件');
+  for (const row of result.files) {
+    if (!row.originals) continue;
+    const match = row.originals.map((sha) => hashes.get(sha)).find((item) => item?.kind === '可试玩');
+    if (match) row.releaseTime = match.modified;
+    delete row.originals;
+  }
   result.source = [result.source, ...new Set(result.anchors)].join(' · ').slice(0, 1800);
   result.files.sort(
     (a, b) =>

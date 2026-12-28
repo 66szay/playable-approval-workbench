@@ -8,7 +8,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 from playwright.sync_api import sync_playwright, expect
 from verify_projects import act, files, GAME, WORKBENCH, LITE, backup, route_picker
 from review_test_support import ROOT, native_file_context
@@ -28,8 +27,45 @@ def cli(root, *args):
     return json.loads(subprocess.check_output(command))
 
 
+def verify_legacy_starter(ctx, page, root):
+    starter = WORKBENCH.with_name("blank-project.html").read_bytes()
+    edited = starter.replace(b"</main>", b'<span id="first-change">Hello</span></main>')
+    for name, entry in [("旧空白工程", starter), ("已有入口改动", edited)]:
+        folder = root / name
+        before = cli(folder, "init", "--name", name, "--engine", "cocos")
+        assert not before["versions"]
+        index = folder / "index.html"
+        index.write_bytes(entry)
+        act(page, "open")
+        route_picker(ctx, page, folder)
+        act(page, "disk")
+        expect(page.locator("#pj-base")).to_contain_text("#0001")
+        doc = cli(folder, "status")
+        version, = doc["versions"]
+        assert doc["id"] == before["id"] and doc["engine"] == "cocos"
+        assert version["kind"] == ("starter" if entry == starter else "detected")
+        assert version["packages"][0]["sha256"] == hashlib.sha256(entry).hexdigest()
+        assert index.read_bytes() == entry
+        if entry == starter:
+            # Simulate editing the entry while the first import dialog is open.
+            page.locator("#pj-switch").click()
+            act(page, "add")
+            files(page, "#pj-files", {"name": "real.html", "mimeType": "text/html", "buffer": GAME})
+            act(page, "scan-next")
+            index.write_bytes(edited)
+            act(page, "confirm-scan")
+            expect(page.locator("#pj-base")).to_contain_text("#0002")
+            assert index.read_bytes() == edited
+        else:
+            expect(page.frame_locator("#game-frame").locator("#first-change")).to_have_text("Hello")
+        page.locator("#pj-switch").click()
+        act(page, "settings")
+        act(page, "leave")
+
+
 def verify_folder_button(page, root, out):
-    # Simulate the helper's acknowledgement only in the actual project directory.
+    # A local HTML file has no paired service. Even a short-lived request
+    # inside the project would be an unexpected write here.
     button = page.locator("#pj-open-folder")
     expect(button).to_be_visible()
     manifest = root / ".workbench/project.json"
@@ -38,27 +74,30 @@ def verify_folder_button(page, root, out):
         window.originalPickers = [window.showOpenFilePicker, window.showDirectoryPicker];
         window.pickerCalls = 0;
         window.showOpenFilePicker = window.showDirectoryPicker = () => { window.pickerCalls++; };
+        window.requestsCreated = [];
+        const proto = FileSystemDirectoryHandle.prototype;
+        window.originalGetFileHandle = proto.getFileHandle;
+        proto.getFileHandle = function(name, options) {
+            if (options?.create && name.endsWith('.request')) window.requestsCreated.push(name);
+            return originalGetFileHandle.call(this, name, options);
+        };
     }""")
     button.hover()
     expect(page.locator("#control-hint")).to_contain_text("打开工程文件夹")
     if out:
         page.screenshot(path=out / ("folder-" + root.name + ".png"))
     button.click()
-    for _ in range(75):
-        requests = list(manifest.parent.glob("reveal-*.request"))
-        if requests:
-            break
-        time.sleep(0.02)
-    request, = requests
-    assert request.stat().st_size == 0
-    request.rename(request.with_suffix(".opened"))
+    expect(page.locator("#pj-message")).to_contain_text("协同")
+    expect(page.locator("#toast")).to_contain_text("协同")
     expect(page.locator("#pj-dialog")).not_to_have_attribute("aria-busy", "true")
-    assert not list(manifest.parent.glob("reveal-*"))
+    assert page.evaluate("requestsCreated") == []
     assert page.evaluate("pickerCalls") == 0
-    page.evaluate("() => { [window.showOpenFilePicker, window.showDirectoryPicker] = originalPickers; }")
+    page.evaluate("""() => {
+        [window.showOpenFilePicker, window.showDirectoryPicker] = originalPickers;
+        FileSystemDirectoryHandle.prototype.getFileHandle = originalGetFileHandle;
+    }""")
     assert manifest.read_bytes() == before
     expect(page.locator("#pj-dialog")).to_be_hidden()
-    expect(page.locator("#pj-message")).to_be_hidden()
 
 
 def verify_directory_import(ctx, page, src, out):
@@ -284,11 +323,14 @@ def test(pw, out):
             assert copied["copiedFrom"] == doc["id"]
             assert copied["versions"][-1]["parentId"] == built["id"]
             act(page, "leave")
+            verify_legacy_starter(ctx, page, root)
             verify_directory_import(ctx, page, root, out)
             assert not errors, errors
             return dict(
                 nativeHandles=True,
+                legacyStarter=True,
                 directoryImport=True,
+                offlineFolderReadOnly=True,
                 oldFilesReadOnly=True,
                 missingFileRelinked=True,
                 folderDelivery=True,

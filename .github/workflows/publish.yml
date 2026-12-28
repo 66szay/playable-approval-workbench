@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check release version and rebuild all five assets
+      - name: Check release version and rebuild release assets
         run: |
           set -euo pipefail
           tag="v$(jq -er '.version' distribution/release.json)"
@@ -38,4 +38,5 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md" --latest \
             distribution/playable-workbench-lite.html distribution/playable-workbench.html \
             distribution/skills/playable-review-workbench.zip distribution/skills/playable-parameter-shell.zip \
+            distribution/skills/playable-workbench-dev.zip \
             distribution/release.json

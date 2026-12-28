@@ -198,10 +198,11 @@ def verify(page, args):
     player = tree_note['target']
     assert player['id'] == player_id and tree_note['recordedFrame'] == first['serial']
     assert player['worldPosition'] == [past['position'][axis] for axis in ('x', 'y', 'z')]
-    assert 'screenshot' not in tree_note
+    assert tree_note['screenshot']['dataUrl'].startswith('data:image/jpeg;base64,')
     note = next(r for r in reversed(records) if r['kind'] == 'annotation')
     assert note['target']['history']['source'] == 'state-hit' and note['recordedFrame'] == first['serial']
     assert note['screenshot']['dataUrl'].startswith('data:image/jpeg;base64,')
+    assert note['screenshot']['dataUrl'] == tree_note['screenshot']['dataUrl']
     timings = page.evaluate("""async ([a,b])=>{
       const series=samples.filter((s,i)=>s.ms>=a.ms&&s.ms<=b.ms&&s.ms!==samples[i-1]?.ms);
       if(series.length<5)throw Error('Insufficient distinct samples');

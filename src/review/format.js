@@ -93,11 +93,13 @@ function makeSummary(s) {
   const lines = [
     '试玩审阅摘要',
     '输入 HTML · ' + s.source.name,
+    ...(s.stage ? ['起始阶段 · ' + s.stage.name + ' (' + s.stage.id + ')'] : []),
     '会话 · ' + s.id + ' · ' + s.startedAt,
     '运行适配器 · ' + (s.adapter || '未知'),
   ];
   if (s.source.sha256) lines.push('源文件 SHA-256 · ' + s.source.sha256);
   for (const r of s.records) {
+    if (r.submission === 'draft') continue;
     if (!['annotation', 'historyProposal', 'transform', 'lens', 'visibility', 'undo'].includes(r.kind))
       continue;
     const context = [

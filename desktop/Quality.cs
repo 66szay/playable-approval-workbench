@@ -63,6 +63,29 @@ namespace PlayableWorkbench
             throw new Exception("Previous port is still open");
         }
 
+        async Task VerifyDeferredBinding()
+        {
+            string key = null;
+            foreach (var file in Directory.GetFiles(Path.Combine(home, "folders")))
+                if (File.ReadAllText(file) == Path.GetDirectoryName(settings.project))
+                    key = Path.GetFileName(file) + "/" + Path.GetFileName(settings.project);
+            if (key == null) throw new Exception("未找到测试工程的目录令牌");
+            // Hold the same gate used during service startup. The independent
+            // folder response proves the preceding bind has reached the host.
+            await transition.WaitAsync();
+            try
+            {
+                await Eval("((key)=>{const pipe=window.chrome.webview;" +
+                    "const check=({data})=>{if(data.type==='applied' && data.projectKey===key){" +
+                    "window.qaBound=true;pipe.removeEventListener('message',check)}};" +
+                    "pipe.addEventListener('message',check);pipe.postMessage('bindProject/'+key)})(" +
+                    json.Serialize(key) + ")");
+                await VerifyFolderButton(settings.project);
+            }
+            finally { transition.Release(); }
+            await WaitFor("window.qaBound");
+        }
+
         async Task Exercise()
         {
             try
@@ -176,10 +199,15 @@ namespace PlayableWorkbench
                 service.AbortInTest();
                 await WaitFor("$('ds-bar').dataset.status==='error' && !$('ds-power').disabled");
                 await VerifyStopped(lastPort);
+                // A real profile can point at a separate build even though the
+                // scaffold's original index.html still exists.
+                string output = Directory.CreateDirectory(Path.Combine(settings.project, "dist")).FullName;
+                File.Copy(Path.Combine(settings.project, "index.html"), Path.Combine(output, "day.html"));
+                File.WriteAllText(settings.profile, "{\"entry\":\"dist/day.html\",\"checks\":[]}");
                 await TapControl("ds-settings");
                 await TapControl("ds-power");
                 await TapControl("ds-close");
-                await WaitFor(ready,42000);
+                await WaitFor(ready+" && $('co-entry').title.includes('dist/day.html')",42000);
                 int recoveredPort=new Uri(json.Deserialize<string>(await Eval("$('ds-address').textContent"))).Port;
                 await StopService();
                 await VerifyStopped(recoveredPort);
@@ -190,17 +218,51 @@ namespace PlayableWorkbench
                 await ProjectAction("new");
                 await Eval("($('pj-name').value='空白工程',$('pj-name').dispatchEvent(new Event('input',{bubbles:true})))");
                 await ProjectAction("create");
-                await WaitFor("!$('pj-dialog').open && $('pj-blank-preview')?.clientHeight > 100 && !$('game-frame') && $('ds-path').textContent==='空白工程'");
-                await VerifyFolderButton(settings.project);
+                await WaitFor("!$('pj-dialog').open && $('game-frame')?.clientHeight > 100 && !$('pj-save').disabled && $('pj-base').textContent.includes('#0001') && $('ds-path').textContent==='空白工程'");
+                await VerifyDeferredBinding();
                 await Task.Delay(2200);
+                await Eval("($('note-text').value='在画面中央显示一个表情',$('note-text').dispatchEvent(new Event('input',{bubbles:true})))");
+                await WaitFor("!$('add-note').disabled");
                 await Shot("desktop-blank-viewport");
+                await TapControl("add-note");
+                await TapControl("ds-settings");
+                await TapControl("ds-power");
+                await TapControl("ds-close");
+                await WaitFor(ready+" && $('co-root').textContent==='空白工程 · 开发中' && $('co-record-count').textContent==='1' && $('co-records').textContent.includes('在画面中央显示一个表情')",42000);
+                await Shot("desktop-blank-note");
+                await TapControl("co-tab");
+                await WaitFor("$('co-root').getClientRects().length && $('co-root').title===$('ds-root').title && $('co-entry').title.includes('index.html') && $('co-develop').getClientRects().length");
+                await Shot("desktop-blank-collaboration");
+                await Eval("document.querySelector('[data-work=review]').click()");
+                int blankPort=new Uri(json.Deserialize<string>(await Eval("$('ds-address').textContent"))).Port;
+                await TapControl("pj-switch");
+                await ProjectAction("settings");
+                await ProjectAction("leave");
+                await WaitFor("$('co-online').hidden && !$('co-root').textContent && !$('co-record-count').textContent");
+                await ProjectAction("resume");
+                await WaitFor("$('co-root').textContent==='空白工程 · 开发中' && $('co-record-count').textContent==='1'");
+                await TapControl("pj-switch");
+                await ProjectAction("settings");
+                await ProjectAction("leave");
+                await ProjectAction("new");
+                await Eval("($('pj-name').value='另一个空白工程',$('pj-name').dispatchEvent(new Event('input',{bubbles:true})))");
+                await ProjectAction("create");
+                await WaitFor(ready+" && $('co-root').textContent==='另一个空白工程 · 开发中' && !$('co-record-count').textContent",42000);
+                await VerifyStopped(blankPort);
+                int otherPort=new Uri(json.Deserialize<string>(await Eval("$('ds-address').textContent"))).Port;
+                await Eval("($('note-text').value='第二个工程的需求',$('note-text').dispatchEvent(new Event('input',{bubbles:true})))");
+                await TapControl("add-note");
+                await WaitFor("$('co-record-count').textContent==='1' && $('co-records').textContent.includes('第二个工程的需求')");
+                await StopService();
+                await VerifyStopped(otherPort);
                 bool directoryAccess=await Eval("typeof showDirectoryPicker==='function'")=="true";
                 var summary = new {
                     status="passed", runtime=core.Environment.BrowserVersionString,
                     installed=json.Deserialize<string>(source),
                     models=json.Deserialize<string[]>(models), choice=json.Deserialize<string>(picked),
                     effort=json.Deserialize<string>(effort), noCliOnPath=true, listRefresh=true, modelSwitch=true,
-                    variants=new[]{"full","lite"}, previewAndDraftRetained=true, serviceStarts=5, closedPorts=5, directoryAccess, projectIsolation=true, crashRecovery=true,
+                    variants=new[]{"full","lite"}, previewAndDraftRetained=true, serviceStarts=7, closedPorts=7, directoryAccess, projectIsolation=true, crashRecovery=true,
+                    blankProjectNote=true, blankProjectSync=true, identicalStarterIsolation=true, deferredProjectBind=true, profileEntry=true,
                     shortcutTargetChecked=true, projectFolderTargetChecked=true, draftSavedOnEditionSwitch=true, channelWhileStopped=true, offlineNoteReplayed=true, sandboxFrameIgnored=true,
                 };
                 File.WriteAllText(FileAt("desktop.json"),json.Serialize(summary),new UTF8Encoding(false));

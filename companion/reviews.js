@@ -1,7 +1,11 @@
 import { watch, readdirSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readManifest } from '../src/approval/review.js';
-import { canonical, check, clip, digest, object, sha, limit, label } from './common.js';
+import { describeProposal } from '../src/approval/history-proposals.js';
+import { reviewCard } from '../src/collaboration/review-card.js';
+import { validate } from '../src/projects/model.js';
+import { limits, textDecoder } from '../src/knowledge/zip.js';
+import { bounded, canonical, check, clip, digest, fields, object, sha, limit, label, projectFile } from './common.js';
 
 export const reviewKinds = [
   'review.approved',
@@ -69,7 +73,7 @@ function summarizeRow(row) {
   check(reviewKinds.includes(kind), '未识别的审阅记录类型');
   return [
     kind,
-    trim(row.text || row.proposal?.note || row.detail, 150) || (row.drawing ? '画笔批注' : '历史调整'),
+    trim(row.text || row.note || row.proposal?.note || row.detail, 150) || (row.drawing ? '画笔批注' : '历史调整'),
   ];
 }
 
@@ -84,13 +88,37 @@ function matchReport(store, report, hash) {
 // Exported JSON is evidence, never an execution request. File imports and
 // browser submissions share a fingerprint, so an inbox copy cannot retrigger it.
 export function receiveReview(store, data, source = 'workbench') {
+  return ingestReview(store, data, source).events;
+}
+
+// Only the submitting page gets a receipt. A screenshot update, retry or
+// duplicate of an inbox export must resolve to the original evidence id.
+export function submitReview(store, data) {
+  return receipt(store, ingestReview(store, data, 'workbench'));
+}
+
+function receipt(store, { events, reviewId }) {
+  if (!reviewId) return { events };
+  const { payload, ...event } = store.review(reviewId);
+  return {
+    events,
+    reviewId,
+    reviewCard: reviewCard({ ...event, content: payload.row || payload, hasImage: !!reviewImage(payload) }),
+  };
+}
+
+function ingestReview(store, data, source) {
   check(object(data), '缺少审阅数据');
+  check(data.submission !== 'draft', '未提交的草稿不能同步，请先提交审批。');
   const out = [];
+  let reviewId;
   const add = (kind, title, hash, body, dedupe) => {
     const event = store.event({ kind, title, hash, payload: body, dedupe, source });
     if (event) out.push(event);
+    return event?.id || store.findEvent(dedupe)?.id;
   };
   function note(sessionId, hash, row) {
+    check(row?.submission !== 'draft', '未提交的草稿不能同步，请先提交批注。');
     check(
       digest(hash) &&
         typeof sessionId === 'string' &&
@@ -121,46 +149,223 @@ export function receiveReview(store, data, source = 'workbench') {
           key + ':' + (row.supersededBy != null ? 'rewind' : 'image'),
         );
       }
-    } else add(kind, title, hash, { sessionId, row }, key);
+      return previous.id;
+    }
+    return add(kind, title, hash, { sessionId, row }, key);
   }
   store.tx(() => {
     if (data.schemaVersion === 1 && Array.isArray(data.sessions)) {
       const session = data.sessions.find((s) => s?.id === data.activeSessionId);
       check(Array.isArray(session?.records), '未找到导出会话');
       for (const row of session.records) {
-        if (['annotation', 'historyProposal', 'rewind'].includes(row?.kind))
+        if (row?.submission !== 'draft' && ['annotation', 'historyProposal', 'rewind'].includes(row?.kind))
           note(session.id, session.source?.sha256, row);
       }
     } else if (data.format === 'workbench-note' && data.version === 1) {
-      note(data.sessionId, data.hash, data.row);
+      reviewId = note(data.sessionId, data.hash, data.row);
     } else {
       const [kind, title] = validateReport(data);
       const hash = data.html_sha256;
       matchReport(store, data, hash);
-      add(kind, title, hash, data, 'report:' + sha(canonical(data)));
+      const key = 'report:' + sha(canonical(data));
+      reviewId = store.db.prepare('SELECT event_id FROM review_fingerprints WHERE fingerprint=?')
+        .get(key)?.event_id || add(kind, title, hash, data, key);
     }
     if (out.some((e) => reviewKinds.includes(e.kind))) store.set('reviewRevision', out.at(-1).seq);
   });
-  return out;
+  return { events: out, reviewId };
 }
 
-// Keep images in local evidence. Only explicit user attachment can make them
-// model inputs. Prevent HTML templates, paths and long event logs entering chat.
+export function listReviews(store, input) {
+  fields(input, ['beforeSeq', 'limit', 'read']);
+  const { beforeSeq, limit = 100, read } = input;
+  check((beforeSeq === undefined || bounded(beforeSeq, 1, Number.MAX_SAFE_INTEGER)) &&
+    bounded(limit, 1, 200) && (read === undefined || typeof read === 'boolean'), '审阅记录分页参数无效');
+  const { events } = store.list({ beforeSeq, limit: limit + 1, kinds: reviewKinds, read, newest: true, workbench: true });
+  const hasMore = events.length > limit;
+  if (hasMore) events.pop();
+  return { events, hasMore };
+}
+
+// Full text is available to the paired editor even when the evidence projection
+// has to be shortened for the model. Identity, verdict, frame and image stay fixed.
+function editable({ kind, readAt, payload }) {
+  if (readAt || payload.row?.supersededBy != null) return null;
+  switch (kind) {
+    case 'review.annotation':
+      return { text: payload.row.text || '' };
+    case 'review.history':
+      return { note: payload.row.note || '' };
+    case 'review.proposals':
+      return { notes: payload.history_proposals.map((p) => p.note || '') };
+    case 'review.approved':
+    case 'review.changes':
+      return { reviewer: payload.reviewer, scene_note: payload.scene_note, param_note: payload.param_note };
+    default:
+      return null;
+  }
+}
+
+export function editorReview(store, id) {
+  const event = store.review(id);
+  return { ...projectReview(store, event).review, editable: editable(event) };
+}
+
+function noteText(value, optional = false, max = 12000) {
+  check(typeof value === 'string' && value.length <= max && (optional || value.trim()),
+    '请填写有效的审阅内容，最多 ' + max + ' 字。');
+  return value.trim();
+}
+
+function revise(event, changes) {
+  const { payload, kind } = event;
+  const original = editable(event);
+  check(original, '这条记录已被取代或不支持修改。', 'REVIEW_LOCKED', 409);
+  fields(changes, Object.keys(original));
+  check(Object.keys(changes).length, '请填写要修改的内容。');
+  const row = payload.row;
+  if (kind === 'review.annotation') {
+    row.text = noteText(changes.text, !!row.drawing);
+  } else if (kind === 'review.history') {
+    row.note = noteText(changes.note, row.transforms?.length || row.parameters?.length);
+    row.text = '待确认 · ' + describeProposal({ targets: [], transforms: [], parameters: [], ...row });
+  } else if (kind === 'review.proposals') {
+    const items = payload.history_proposals;
+    check(Array.isArray(changes.notes) && changes.notes.length === items.length, '建议条数与原记录不符。');
+    for (const [i, p] of items.entries()) {
+      if (changes.notes[i] !== original.notes[i])
+        p.note = noteText(changes.notes[i], p.transforms?.length || p.parameters?.length);
+    }
+  } else {
+    for (const [key, value] of Object.entries(changes)) {
+      if (original[key] !== value) payload[key] = noteText(value, false, key === 'reviewer' ? 80 : 12000);
+    }
+  }
+  check(!same(original, editable(event)), '审阅内容未改变。');
+  return row ? summarizeRow(row)[1] : validateReport(payload)[1];
+}
+
+export function editReview(store, data) {
+  fields(data, ['id', 'revision', 'changes']);
+  const { id, revision, changes } = data;
+  check(typeof id === 'string' && Number.isSafeInteger(revision) && revision >= 0, '缺少记录编号或修订版本。');
+  return store.tx(() => {
+    const event = store.review(id);
+    check(!event.readAt, 'Agent 已读取这条记录，请另行补充意见。', 'REVIEW_READ', 409);
+    check(event.revision === revision, '记录已修改，请重新打开后编辑。', 'STALE_REVIEW', 409);
+    for (const batch of store.sendingReviews)
+      check(!batch.some((r) => r.id === id), '记录正在发送给 Agent，请稍后再试。', 'REVIEW_BUSY', 409);
+    const title = revise(event, changes);
+    const payload = JSON.stringify(event.payload);
+    check(Buffer.byteLength(payload) <= limit.report, '修改后记录过大，请精简内容。', 'LIMIT', 413);
+    if (!event.payload.row) {
+      // Both the original exported report and any later edited copies resolve
+      // to the same event. Reimporting a stale archive never reverts the edit.
+      const key = 'report:' + sha(canonical(event.payload));
+      const other = store.findEvent(key)?.id || store.db
+        .prepare('SELECT event_id FROM review_fingerprints WHERE fingerprint=?').get(key)?.event_id;
+      check(!other || other === id, '这份审批已存在，请检查重复记录。', 'DUPLICATE_REVIEW', 409);
+      if (!other) store.db.prepare('INSERT INTO review_fingerprints VALUES(?,?)').run(key, id);
+    }
+    store.db.prepare('UPDATE events SET title=?, payload=? WHERE id=?').run(title, payload, id);
+    store.db.prepare(`INSERT INTO review_state(event_id,revision) VALUES(?,?)
+      ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision`).run(id, revision + 1);
+    const update = store.event({
+      kind: 'review.updated', title: '已修改审阅内容', source: 'workbench', hash: event.hash,
+      payload: { eventId: id, revision: revision + 1 },
+    });
+    store.set('reviewRevision', update.seq);
+    return receipt(store, { events: [update], reviewId: id });
+  });
+}
+
+export function reviewImage(payload) {
+  const image = payload.preview_reference?.image || payload.row?.screenshot?.dataUrl;
+  return typeof image === 'string' &&
+    image.length <= 1600000 &&
+    /^data:image\/(jpeg|png|webp);base64,[\w+/]+=*$/.test(image)
+    ? image
+    : undefined;
+}
+
+// Coordinates only. The source bitmap never enters the JSON evidence sent to
+// the model, and the client cannot replace it when drawing numbered boxes.
+function screenshotMetadata(shot) {
+  if (!shot) return;
+  const { width, height, canvasRect, viewport } = shot;
+  return {
+    scope: shot.scope === 'canvas-with-viewport-ink' ? shot.scope : 'canvas',
+    width: Number.isFinite(width) ? width : undefined,
+    height: Number.isFinite(height) ? height : undefined,
+    canvasRect: canvasRect && [canvasRect.x, canvasRect.y, canvasRect.w, canvasRect.h].every(Number.isFinite)
+      ? { x: canvasRect.x, y: canvasRect.y, w: canvasRect.w, h: canvasRect.h }
+      : undefined,
+    viewport: viewport && [viewport.width, viewport.height].every(Number.isFinite)
+      ? { width: viewport.width, height: viewport.height }
+      : undefined,
+  };
+}
+
+export function reviewScreenshot(store, id) {
+  const { payload, ...event } = store.review(id);
+  const image = reviewImage(payload);
+  check(image, '没有可用截图');
+  const { targets } = reviewCard({ ...event, content: payload.row || payload, hasImage: true });
+  return { image, sourceHash: sha(image), targets };
+}
+
+export function compactReview(review) {
+  const { content } = review;
+  const card = reviewCard(review);
+  return {
+    ...review,
+    content: {
+      truncated: true,
+      ...(card.stage && { stage: card.stage }),
+      summary: review.title,
+      sessionId: clip(content.sessionId, 128) || undefined,
+      id: clip(content.id, 128) || undefined,
+      scene_note: clip(content.scene_note, 4000),
+      param_note: clip(content.param_note, 4000),
+      text: clip(content.text, 4000) || (review.kind === 'review.proposals' ? card.text : ''),
+      marked: card.marked,
+      targets: card.targets,
+      screenshot: content.screenshot,
+      recordedFrame: card.recordedFrame,
+      frame: card.frame,
+      elapsedMs: card.elapsedMs,
+      supersededBy: card.supersededBy,
+    },
+  };
+}
+
+// This projection stays text-only. Chat attaches the separate image inputs in
+// citation order. MCP retrieval alone never transmits the underlying raster.
 export function reviewDetail(store, eventId, expectedSha256) {
-  const { payload, ...event } = store.review(eventId);
+  return reviewWithImage(store, eventId, expectedSha256).review;
+}
+
+export function reviewWithImage(store, eventId, expectedSha256) {
+  return projectReview(store, store.review(eventId), expectedSha256);
+}
+
+function projectReview(store, { payload, ...event }, expectedSha256) {
   if (expectedSha256) check(expectedSha256 === event.hash, '指定原件与此记录不一致', 'HASH_MISMATCH', 409);
   const bound = !!event.hash && matchReport(store, payload, event.hash);
   const row = payload.row;
-  const attachment = payload.preview_reference?.image || row?.screenshot?.dataUrl;
   const content = row
     ? {
         sessionId: payload.sessionId,
         id: row.id,
+        ...(typeof row.stage?.name === 'string' && {
+          stage: { id: clip(row.stage.id, 48), name: clip(row.stage.name, 48) },
+        }),
         text: clip(row.text, 12000),
         frame: row.frame,
         recordedFrame: row.recordedFrame,
         elapsedMs: row.elapsedMs,
         viewport: row.viewport,
+        screenshot: screenshotMetadata(row.screenshot),
         target: row.target,
         targets: row.targets,
         proposal:
@@ -185,28 +390,74 @@ export function reviewDetail(store, eventId, expectedSha256) {
           preview_reference: payload.preview_reference && { ...payload.preview_reference, image: undefined },
         }
       : payload;
+  const image = reviewImage(payload);
+  const review = { ...event, bound, hasImage: !!image, content };
   const detail = JSON.stringify(content);
-  return {
-    ...event,
-    bound,
-    hasImage: !!attachment,
-    content:
-      detail.length < 96000
-        ? content
-        : {
-            truncated: true,
-            summary: event.title,
-            scene_note: clip(payload.scene_note, 4000),
-            param_note: clip(payload.param_note, 4000),
-            text: clip(row?.text, 4000),
-            recordedFrame: row?.recordedFrame,
-            supersededBy: row?.supersededBy,
-          },
+  let result = detail.length < 96000 ? review : compactReview(review);
+  // Imported manifests and custom object properties can themselves contain
+  // image data. Neither a text citation nor wb_review_get opts into sharing it.
+  if (/data:image\//i.test(detail))
+    result = JSON.parse(JSON.stringify(result).replace(/data:image\/[a-z\d+.-]+;base64,[\w+/]+=*/gi, '[本机图片]'));
+  return { review: result, image };
+}
+
+// Offline annotations and restored backups can predate the service. Read only
+// evidence referenced by this project's validated manifest. The same dedupe
+// keys cover direct reports, inbox exports and these immutable objects.
+function archivedReviews(store, onNew, onWarning) {
+  const { root, workbenchId } = store.project;
+  let stamp, pending = [];
+  return () => {
+    const path = projectFile(root, '.workbench/project.json');
+    const stat = lstatSync(path);
+    const key = [stat.mtimeMs, stat.ctimeMs, stat.size].join('/');
+    if (stamp !== key) {
+      check(stat.isFile() && stat.size <= limits.manifest, '工程清单无效或过大');
+      const doc = validate(JSON.parse(textDecoder.decode(readFileSync(path))));
+      check(doc.id === workbenchId, '当前目录的工程标识已改变，请重新打开工程。');
+      pending = doc.records.filter((r) =>
+        ['review', 'session', 'changes', 'approval', 'proposals'].includes(r.kind) &&
+        !store.get('archived:' + r.sha256));
+      stamp = key;
+    }
+    let budget = limit.report;
+    for (let count = 0; count < 12 && budget > 0 && pending.length; count++) {
+      const record = pending.shift();
+      try {
+        check(record.size <= limit.report, '文件超过 12 MB，请精简后再导入');
+        const file = projectFile(root, '.workbench/objects/' + record.sha256);
+        const stat = lstatSync(file);
+        check(stat.isFile() && stat.size === record.size, '归档记录大小不符');
+        budget -= record.size;
+        const raw = readFileSync(file);
+        check(sha(raw) === record.sha256, '归档记录校验失败');
+        const data = JSON.parse(textDecoder.decode(raw));
+        const session = data.sessions?.find((s) => s.id === data.activeSessionId);
+        if (['review', 'session'].includes(record.kind)) {
+          check(session && data.schemaVersion === 1, '归档会话无效');
+          // The project records the original even when the session reviewed
+          // a saved draft. Keep live and restored notes on that same original.
+          if (record.kind === 'session') session.source = { ...session.source, sha256: record.subject };
+          else check([record.subject, record.preview?.sha256].includes(session.source?.sha256), '审阅原件不匹配');
+        } else {
+          check(data.html_sha256 === record.subject && !data.sessions &&
+            ['playable-workbench-approval', 'playable-workbench-history-proposals'].includes(data.format),
+            '审批原件不匹配');
+        }
+        const events = receiveReview(store, data, 'inbox');
+        store.set('archived:' + record.sha256, true);
+        if (events.length) onNew(events);
+      } catch (error) {
+        onWarning(record.name + ' · ' + clip(error.message, 180));
+      }
+    }
+    return !!pending.length;
   };
 }
 
 export function watchInbox(store, onNew, onWarning, { interval = 1700 } = {}) {
   const folder = store.project.inbox;
+  const archive = store.project.workbenchId && archivedReviews(store, onNew, onWarning);
   const seen = new Map();
   let next,
     watcher,
@@ -222,7 +473,7 @@ export function watchInbox(store, onNew, onWarning, { interval = 1700 } = {}) {
       );
       const names = new Set(files.map((f) => f.name));
       for (const key of seen.keys()) if (!names.has(key)) seen.delete(key);
-      let pending = false;
+      let pending = archive?.() || false;
       for (const file of files) {
         const path = join(folder, file.name);
         try {

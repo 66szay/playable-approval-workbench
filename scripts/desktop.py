@@ -90,9 +90,9 @@ def host(folder, qa):
         shutil.copyfile(cache / "microsoft.web.webview2" / version / file, support / file)
 
 
-def stage(folder, qa=False):
-    host(folder, qa)
-    app = folder / "app"
+def stage_runtime(app):
+    """Shared Windows Node runtime, examples, licenses and locked production dependencies."""
+    app.mkdir(parents=True, exist_ok=True)
     node_runtime(app)
     for path in [
         "LICENSE",
@@ -100,23 +100,18 @@ def stage(folder, qa=False):
         "package-lock.json",
         "examples/approval-demo.html",
         "examples/collaboration-profile.json",
+        "scripts/project_versions.py",
         "vendor/package.json",
         "vendor/fflate/LICENSE",
         "vendor/fflate/fflate-0.8.2.min.js",
         "vendor/acorn/LICENSE",
         "vendor/spine/LICENSE-4.2",
         "vendor/three/LICENSE",
+        "vendor/three/preview-0.171.0.js",
     ]:
         target = app / path
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, target)
-    for path in ["distribution", "src", "companion", "docs"]:
-        shutil.copytree(
-            ROOT / path,
-            app / path,
-            dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns(".*", "*.log", "__pycache__"),
-        )
     lock = json.loads((ROOT / "package-lock.json").read_bytes())
     for path, meta in lock["packages"].items():
         if not path.startswith("node_modules/") or meta.get("dev"):
@@ -131,6 +126,19 @@ def stage(folder, qa=False):
             app / path,
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("node_modules", ".*", "*.log", "__pycache__", "*.cmd", "*.bat"),
+        )
+
+
+def stage(folder, qa=False):
+    host(folder, qa)
+    app = folder / "app"
+    stage_runtime(app)
+    for path in ["distribution", "src", "companion", "docs"]:
+        shutil.copytree(
+            ROOT / path,
+            app / path,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(".*", "*.log", "__pycache__"),
         )
     run(app / "node.exe", "companion/desktop.js", input=b'{"type":"stop"}\n', cwd_override=app)
     print("Built", folder / EXE, flush=True)

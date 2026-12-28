@@ -15,7 +15,8 @@
   <section>
     <h3>暂停后点选和观察</h3>
     <p>使用「选择 Q」或编辑器相机时，把鼠标移到对象上。青色虚线框和名称会提示单击将选中的对象。悬停时原选区保持不变。</p>
-    <p>选中对象后，点主视图选框旁的蓝色气泡，展开「对象批注」。没有可见选框时，气泡显示在预览区上方。核对路径和帧号，写下问题后点「保存批注」。现场会暂停，回看时会绑定当前历史帧。多选时会记录全部所选对象，右侧的文字和画笔草稿会保留。</p>
+    <p>对象被遮住时，打开画面下方「多选」旁的「穿透」，单击重叠处可直接选中最底层对象。再点一次「穿透」恢复普通选择。要选中间层，可按住 <kbd>Alt</kbd> 连续单击同一处。回放时也可以点「下一层」。</p>
+    <p>选中对象后，点主视图选框旁的蓝色气泡，展开「对象批注」。没有可见选框时，气泡显示在预览区上方。核对路径和帧号，写下问题后可先「存草稿」或直接「提交批注」。现场会暂停，回看时会绑定当前历史帧。多选时会记录全部所选对象，右侧的文字和画笔草稿会保留。</p>
     <p>普通 2D 试玩暂停后直接点选，按住 Ctrl 或 ⌘ 增减对象，触屏可打开「多选」。自绘画布的绘制区域可用于定位和批注。支持的 3D 试玩可拖动环绕、Shift 拖动平移、滚轮缩放。点「重置视角」回到主镜头。</p>
   </section>
   {{include:approval/guide}}
@@ -35,6 +36,8 @@
     <dl>
       <dt><a download="playable-review-workbench.zip" href="data:application/zip;base64,{{WORKBENCH_SKILL_ZIP}}">下载工作台使用技能</a></dt>
       <dd>用 <code>$playable-review-workbench</code> 检查这个试玩的竖屏首屏，导出带对象批注的审阅 JSON。</dd>
+      <dt><a download="playable-workbench-dev.zip" href="data:application/zip;base64,{{DEVELOPMENT_SKILL_ZIP}}">下载工作台工程开发规范</a></dt>
+      <dd>用 <code>$playable-workbench-dev</code> 按批注修改工程，更新预览，核对版本、参数分组与验收记录。</dd>
       <dt><a download="playable-parameter-shell.zip" href="data:application/zip;base64,{{PARAMETER_SKILL_ZIP}}">下载参数壳注入与使用技能</a></dt>
       <dd>用 <code>$playable-parameter-shell</code> 把每次领取的补给数量接入工作台，调成 5，导出后再领取一次验证。</dd>
     </dl>

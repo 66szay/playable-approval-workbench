@@ -12,15 +12,18 @@ namespace PlayableWorkbench
     {
         public string project { get; set; }
         public string entry { get; set; }
+        public bool entryOverride { get; set; }
         public string profile { get; set; }
         public bool managedProfile { get; set; }
         public void BindProject(string path)
         {
             project = path;
             entry = profile = inbox = null;
+            entryOverride = false;
             managedProfile = false;
             if (path == null || !File.Exists(Path.Combine(path, ".workbench", "project.json"))) return;
-            if (File.Exists(Path.Combine(path, "index.html"))) entry = "index.html";
+            // The companion resolves build.json.entry before the HTML fallback.
+            // Only an explicit file selection should override that choice.
             if (File.Exists(Path.Combine(path, "build.json"))) {
                 profile = Path.Combine(path, "build.json");
                 managedProfile = true;
@@ -38,7 +41,13 @@ namespace PlayableWorkbench
             try
             {
                 if (File.Exists(file) && new FileInfo(file).Length <= 32768)
-                    return new JavaScriptSerializer().Deserialize<Preferences>(File.ReadAllText(file)) ?? new Preferences();
+                {
+                    var saved = new JavaScriptSerializer().Deserialize<Preferences>(File.ReadAllText(file)) ?? new Preferences();
+                    // Previous hosts inferred this path whenever the scaffold existed.
+                    if (saved.managedProfile && !saved.entryOverride && saved.entry == "index.html")
+                        saved.entry = null;
+                    return saved;
+                }
             }
             catch (Exception) { /* A damaged preference file should not prevent offline editing. */ }
             return new Preferences();
@@ -81,6 +90,7 @@ namespace PlayableWorkbench
                     if (!clear && !file.StartsWith(root, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("入口必须在所选开发目录内。");
                     entry = clear ? null : file.Substring(root.Length);
+                    entryOverride = !clear;
                 }
                 if (field == "profile") { profile = file; managedProfile = false; }
                 if (field == "codex")

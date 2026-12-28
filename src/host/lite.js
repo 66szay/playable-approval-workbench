@@ -1,5 +1,6 @@
 import '../ui/layout.js';
 import { createBridge, uid } from './bridge.js';
+import { holdPlayable } from './reference-hold.js';
 import { mountFrame, readRuntime, showFrame, bindGameActions } from './frame.js';
 import { createReplay } from './replay.js';
 import { createReviewViewport } from '../ui/viewport.js';
@@ -7,12 +8,14 @@ import { createLiteReview } from '../review/lite.js';
 import { createTimeline } from '../timeline/panel.js';
 import { createWorkspace } from '../workspace/index.js';
 import { prepare } from '../source/index.js';
+import { stagePreview } from '../source/stages.js';
 import { mountReviewFileDrop } from '../files/drop.js';
 import { createPlayableImporter } from '../files/import.js';
 import { $ } from '../ui/dom.js';
 import '../ui/update.js';
 import '../ui/theme.js';
 import { mountProjects } from '../projects/manager.js';
+import { examplePreview } from '../projects/example-preview.js';
 const runtime = readRuntime();
 const viewport = createReviewViewport(() => {});
 const bridge = createBridge({
@@ -43,6 +46,8 @@ const replay = createReplay({
   },
 });
 const timeline = createTimeline({
+  startStage: (id) => startStage(id),
+  records: () => review.runRecords,
   post,
   request,
   replay: replay.restore,
@@ -55,7 +60,7 @@ const timeline = createTimeline({
   sync: syncLabels,
 });
 const review = createLiteReview({
-  onRecord: (row, active) => workbench.recordChanged(row, active),
+  onRecord: (row, active, shot) => workbench.recordChanged(row, active, shot),
   changed: () => workbench.projects?.changed(),
   uid,
   toast,
@@ -64,6 +69,13 @@ const review = createLiteReview({
   pause: () => post('mode', { paused: true }),
 });
 const workbench = createWorkspace({
+  post,
+  resumeLive() {
+    if (timeline.active) throw Error('请先返回现场或回溯到目标画面再托管');
+    if (paused) $('pause-button').click();
+  },
+  updateNote: review.updateNote,
+  holdPlayable: () => holdPlayable(bridge, timeline),
   reviewFrame: () => timeline.current,
   loadFile: (file) => importFile(file),
   jumpTo: (sessionId, row) => {
@@ -115,12 +127,14 @@ async function closeGame() {
 async function open(html, name, existing) {
   if (!/<[a-z][\s\S]*>/i.test(html)) throw Error('请选择包含 HTML 标记的单文件试玩');
   const id = uid(),
-    doc = prepare(html, id, runtime);
+    preview = stagePreview(html, existing?.stageId),
+    doc = prepare(html, id, runtime, preview.id);
   const reload = !!existing?.workspace;
   if (!review.beforeLoad(reload) || !(await unmount())) return;
   session = id;
-  review.open(id, name, html, reload);
-  workbench.open(html, name, existing);
+  review.open(id, name, html, reload, preview.active);
+  workbench.open(html, name, existing, preview);
+  timeline.setPreview(preview);
   showFrame(name);
   $('status-label').textContent = '正在载入';
   viewport.render();
@@ -134,9 +148,10 @@ const importFile = createPlayableImporter(
   (file) => workbench.projects?.intercept(file),
 );
 const drop = mountReviewFileDrop(importFile, toast, (data) => workbench.projects.drop(data));
-bindGameActions(importFile, workbench, closeGame);
+const startStage = bindGameActions(importFile, workbench, closeGame);
 mountProjects(workbench, {
   toast,
+  reviewBusy: () => paused || timeline.active || review.runRecords.some((row) => row.submission === 'draft'),
   cancelImport: importFile.cancel,
   closeGame,
   load: (bytes, name, info) =>
@@ -150,6 +165,7 @@ function receive(event) {
   const m = bridge.receive(event);
   if (!m) return;
   const p = m.payload || {};
+  workbench.autoplay.receive(m.type, p);
   timeline.receive(m.type, p);
   switch (m.type) {
     case 'fileDropPort':
@@ -178,7 +194,7 @@ $('file-input').onchange = (e) => {
 };
 $('try-example').onclick = () => {
   const game = Uint8Array.from(atob('{{PRACTICE_HTML}}'), (c) => c.charCodeAt(0));
-  importFile(new File([game], '补给练习.html', { type: 'text/html' }));
+  importFile(new File([examplePreview(new TextDecoder().decode(game), true)], '补给练习.html', { type: 'text/html' }));
 };
 $('pause-button').onclick = () => {
   if (paused) review.close();

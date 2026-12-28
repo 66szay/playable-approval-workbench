@@ -13,18 +13,26 @@
     "codex": "node companion/start.js --cli",
     "pair": "node companion/start.js --pair",
     "collab": "node companion/start.js --open",
+    "browser:enable": "node companion/browser-protocol.js enable",
+    "browser:remove": "node companion/browser-protocol.js remove",
+    "browser:package": "npm run build && python -B -X utf8 scripts/browser_package.py",
+    "test:launcher": "node tests/collaboration/inline.mjs && node tests/collaboration/launcher.mjs",
+    "test:references": "node tests/collaboration/reference-local.mjs && node tests/collaboration/reference-html-local.mjs && node tests/collaboration/references.mjs && node tests/collaboration/reference-preview.mjs && node tests/collaboration/reference-cards.mjs",
+    "test:git": "npm run build && node --test tests/unit/git-*.test.js && python -B -X utf8 tests/collaboration/git_versions.py && node tests/collaboration/git-versions.mjs && node tests/collaboration/git-versions.mjs --offline && node tests/collaboration/git-switch.mjs",
     "build": "node scripts/build.js",
     "desktop": "npm run build && python -B -X utf8 scripts/desktop.py",
     "test:desktop-archive": "python -B -X utf8 tests/collaboration/desktop_archive.py",
+    "test:workbench-dev": "npm run build && node --test tests/unit/workbench-dev.test.js && python -B -X utf8 tests/collaboration/workbench_dev.py && python -B -X utf8 tests/browser/verify-skill-guide.py distribution/playable-workbench.html",
     "test:desktop": "npm run build && python -B -X utf8 scripts/desktop.py --qa",
     "watch": "node --watch --watch-path=src --watch-path=scripts --watch-path=examples scripts/build.js",
-    "test": "node --test",
+    "test": "node --test --test-concurrency=2",
     "test:browser": "python tests/browser/run.py",
     "test:archive": "python -B -X utf8 tests/collaboration/archive.py",
     "check": "npm run build && npm test",
     "archive": "npm run check && node scripts/archive.js",
     "archive:runtime": "npm run check && node scripts/archive.js --runtime",
-    "test:collab": "node tests/collaboration/browser.mjs && node tests/collaboration/project.mjs && node tests/collaboration/history.mjs && node tests/collaboration/sync.mjs && node tests/collaboration/codex.mjs && node tests/collaboration/source.mjs --configured"
+    "test:parallel": "node tests/collaboration/parallel.mjs && node tests/collaboration/parallel-cli.mjs",
+    "test:collab": "npm run test:parallel && node tests/collaboration/review-workflow.mjs && node tests/collaboration/browser.mjs && node tests/collaboration/project.mjs && node tests/collaboration/turn-preview.mjs && node tests/collaboration/project-reopen.mjs && node tests/collaboration/feedback.mjs && node tests/collaboration/marked-image.mjs && node tests/collaboration/attachments.mjs && node tests/collaboration/references.mjs && node tests/collaboration/reference-preview.mjs && node tests/collaboration/reference-cards.mjs && node tests/collaboration/version-covers.mjs && node tests/collaboration/blank.mjs && node tests/collaboration/history.mjs && node tests/collaboration/sync.mjs && node tests/collaboration/codex.mjs && node tests/collaboration/source.mjs --configured"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

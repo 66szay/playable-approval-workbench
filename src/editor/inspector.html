@@ -44,6 +44,7 @@
       <h3 id="object-name"></h3>
       <p id="object-path" class="object-path"></p>
       <div id="object-components" class="components"></div>
+      <p class="quiet" id="live-pick-hint" hidden>打开「穿透」可直选最底层。按住 <kbd>Alt</kbd> 连续单击同一处可逐层轮选。</p>
       <p class="quiet" id="canvas-scope" hidden></p>
       <button id="edit-object-material" type="button" class="accent-quiet" hidden="">编辑对象材质</button>
       <form id="transform-form">
@@ -82,7 +83,8 @@
         <input id="attach-object" type="checkbox" checked="" disabled="" />
         关联所选对象
       </label>
-      <button class="accent-quiet" id="add-note" type="button" disabled="">记录批注</button>
+      <button id="draft-note" type="button" disabled>存草稿</button>
+      <button class="accent-quiet" id="add-note" type="button" disabled>提交批注</button>
     </div>
   </div>
 </div>

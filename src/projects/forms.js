@@ -1,5 +1,5 @@
 import { number, suggestBranch, versionOf, ancestors, bytesText, short, locate } from './model.js';
-import { stem } from './import.js';
+import { buildOrder, stem } from './import.js';
 import {
   action,
   primary,
@@ -124,13 +124,15 @@ export function picker(c) {
             row('当前修改', c.temp.changed ? '另外保存为草稿' : '与原件一致') +
             hint('原件作为初始版本。已有批注将随工程保留。') +
             '</div>'
-          : '') +
+          : hint('创建后会打开内置演示页，可直接记录开发需求。')) +
           projectFields(
             convert ? stem(c.temp.name) : '',
             convert ? c.temp.engine : 'auto',
             convert ? c.temp.path : '',
             '',
           ) +
+          (convert ? '' : '<div id="pj-cocos-help" hidden>' +
+            hint('Cocos 3.8.8 · 在 Windows x64 上，首次向开发 Agent 发送需求时自动下载并校验工作流、引擎和缺少的工具。无需安装 Creator，首次需联网数分钟。') + '</div>') +
           (convert && c.temp.total > 1
             ? checkbox('include', '同时纳入当前批量列表的 ' + c.temp.total + ' 份包体', true)
             : ''),
@@ -203,7 +205,7 @@ export function picker(c) {
     case 'fork':
     case 'relation':
     case 'restore': {
-      const actual = locate(doc, doc.current).version;
+      const actual = locate(doc, c.page === 'save' ? c.bound : doc.current).version;
       const selected = versionOf(doc, c.selected);
       const base = c.page === 'save' ? actual : selected;
       const bar =
@@ -248,6 +250,8 @@ export function picker(c) {
       return form(
         fork ? '从这里新建分支' : '保存为新版本',
         bar +
+          (c.ref.git?.repository ? '<div id="pj-git-save-hint">' + hint('将把工程源码改动提交到本地 Git 分支「' +
+            c.ref.git.branch + '」。工作台分支不会切换 Git 分支。') + '</div>' : '') +
           grid(
             field(
               'version-title',
@@ -274,7 +278,7 @@ export function picker(c) {
             ) +
               (fork
                 ? ''
-                : field('spec', '当前包规格', locate(doc, doc.current).item.spec, '关卡、渠道、语言等', 200)),
+                : field('spec', '当前包规格', locate(doc, c.bound).item.spec, '关卡、渠道、语言等', 200)),
           ),
         cancel() + primary('commit-version', fork ? '创建分支' : '保存并打开'),
       );
@@ -371,7 +375,7 @@ function scanPage(c) {
   const mode = existing || count === 1 ? 'one' : hasGroups ? 'group' : 'separate';
   const focus = a.files
     .filter((f) => c.chosen.has(f.sha256))
-    .sort((a, b) => b.modified - a.modified || Number(!!b.primary) - Number(!!a.primary))[0];
+    .sort((a, b) => buildOrder(b, a))[0];
   const groups =
     option('one', '同一版本的多个包体', mode === 'one') +
     (hasGroups ? option('group', '按路径中的版本号归组', mode === 'group') : '') +
@@ -414,6 +418,7 @@ function scanPage(c) {
                 esc(f.name) +
                 '</b> ' +
                 (f.kind !== '可试玩' ? badge(f.kind, 'warn') : '') +
+                  (f.stageCount ? ' ' + badge(f.stageCount + ' 个阶段') : '') +
                 (f.group ? ' ' + badge(f.group) : '') +
                 (f.paths.length > 1
                   ? '<details><summary>' +

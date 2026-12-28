@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { planBatch, currentSnapshot } from './snapshots.js';
+import { stripAutoplayPreview } from '../src/source/autoplay.js';
 import { readEntry, entryStatus } from './project.js';
 import { openVerifier, runBuild } from './runner.js';
 import { createGrant, permits } from './grants.js';
@@ -311,11 +312,13 @@ export class Jobs {
         job.progress.phase = '正在重开 · ' + out.name;
         this.transition(job, 'running');
         const values = plan.options[out.variant].values;
-        const html = built?.html ?? this.store.blob(out.workingSha256);
+        // Keep the snapshot and source hash intact. Verify and publish the
+        // same release bytes, with the optional preview-only block removed.
+        const source = built?.html ?? this.store.blob(out.workingSha256);
         let result;
         try {
           result = await browser.check(
-            { html, values, name: out.name, descriptors: base.fields },
+            { html: stripAutoplayPreview(source), values, name: out.name, descriptors: base.fields },
             this.project.checks,
           );
         } catch (e) {

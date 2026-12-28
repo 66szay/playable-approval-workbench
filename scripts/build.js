@@ -64,6 +64,9 @@ function bundle(entry) {
   return result.outputFiles[0].text;
 }
 
+// Runs only inside an opaque-origin reference frame, without the editor bridge.
+const referenceCover = bundle('runtime/reference-cover');
+
 function render(edition) {
   const full = edition === 'full';
   const styles = [
@@ -90,11 +93,17 @@ function render(edition) {
     'projects/pages',
     'projects/toolbar',
     'collaboration/panel',
+    'collaboration/feedback',
+    'collaboration/attachments',
+    'collaboration/references',
+    'collaboration/reference-preview',
     'collaboration/desktop',
     'projects/welcome',
     'ui/chrome',
     'ui/stage',
+    'ui/autoplay',
     'workspace/tools',
+    'parameters/curve',
     'ui/motion',
   ]
     .map((file) => read('src/' + file + '.css'))
@@ -108,7 +117,7 @@ function render(edition) {
     JSON.stringify(read('scripts/kbtools/project_runner.py')).replace(/</g, '\\u003c') +
     ';\n' +
     'window.reviewPackage = ' +
-    JSON.stringify({ edition, release, runtimeBase64, blank, channelPresets }).replace(/</g, '\\u003c') +
+    JSON.stringify({ edition, release, runtimeBase64, referenceCover, blank, channelPresets }).replace(/</g, '\\u003c') +
     ';';
   const host = bundle('host/' + edition).replace('{{PRACTICE_HTML}}', practice);
   const script = ['/*\n' + read('LICENSE') + '*/', vendor, spine, config, host].join('\n;\n');
@@ -117,6 +126,7 @@ function render(edition) {
     ...(full
       ? {
           '{{WORKBENCH_SKILL_ZIP}}': skills['playable-review-workbench'].toString('base64'),
+          '{{DEVELOPMENT_SKILL_ZIP}}': skills['playable-workbench-dev'].toString('base64'),
           '{{PARAMETER_SKILL_ZIP}}': skills['playable-parameter-shell'].toString('base64'),
           '{{PRACTICE_HTML}}': practice,
         }
@@ -134,6 +144,9 @@ function render(edition) {
 
 const manifest = { version: release.version };
 const files = new Map([['blank-project.html', blank]]);
+// The thumbnail renderer runs solely in the local service's isolated browser.
+// Neither workbench edition needs to download or initialize this entry point.
+files.set('reference-cover.js', bundle('collaboration/cover-renderer'));
 for (const edition of ['full', 'lite']) {
   const file = edition === 'full' ? 'playable-workbench.html' : 'playable-workbench-lite.html';
   if (existsSync(join(output, file))) {

@@ -16,6 +16,109 @@
 #co-tab {
   position: relative;
 }
+.co-local {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 10px;
+  padding: 11px 15px;
+  width: 100%;
+  min-width: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: var(--control-border);
+  border-radius: var(--radius-panel);
+  font-size: var(--ui-body);
+  line-height: 1.5;
+  text-align: left;
+}
+.co-local > svg.ui-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+}
+.co-local-info, .co-local-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.co-local-info {
+  gap: 6px 14px;
+  margin-right: auto;
+}
+#stage-empty .co-local-info strong, .co-local-info strong {
+  font-size: var(--ui-title);
+  letter-spacing: normal;
+  font-weight: 600;
+}
+.co-local-state, .co-local-hint {
+  font-size: var(--ui-caption);
+  color: var(--muted);
+}
+.co-local-hint {
+  flex: 0 0 100%;
+}
+.co-local-state::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.co-local:is([data-phase='running'], [data-phase='paired']) .co-local-state {
+  color: var(--success);
+}
+.co-local:is([data-phase='starting'], [data-phase='restarting'], [data-phase='stopping']) .co-local-state {
+  color: var(--accent);
+}
+:is(#stage-empty, #codex-pane) .co-local-actions button {
+  padding: 5px 9px;
+  min-height: 30px;
+  margin: 0;
+  font-size: var(--ui-caption);
+  border-radius: var(--radius-control);
+}
+:is(#stage-empty, #codex-pane) .co-local-actions :is(.co-local-help, .co-local-check, .co-local-stop) {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding-inline: 5px;
+}
+:is(#stage-empty, #codex-pane) .co-local-actions button:hover:enabled {
+  color: var(--accent);
+  background: var(--hover);
+}
+:is(#stage-empty, #codex-pane, #co-dialog) .co-local-stop:hover:enabled {
+  color: var(--danger);
+}
+.co-local .co-local-check svg.ui-icon {
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+#co-offline .co-local {
+  padding: 12px;
+  background: var(--field);
+}
+#co-offline .co-local-actions {
+  width: 100%;
+}
+#co-offline .co-local-actions .co-local-open {
+  margin-left: auto;
+}
+@media (max-width: 540px) {
+  #stage-empty .co-local-actions {
+    flex: 1 0 100%;
+  }
+  #stage-empty .co-local-actions .co-local-open {
+    margin-left: auto;
+  }
+}
 #co-unread {
   width: 6px;
   height: 6px;
@@ -248,6 +351,106 @@ body[data-workspace='codex'] .inspector {
   margin-left: 3px;
   padding: 0 5px;
   border-radius: 5px;
+}
+#co-conversations {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  background: var(--field);
+  border-bottom: var(--rule);
+}
+.co-conversation {
+  display: flex;
+  flex: 0 1 145px;
+  min-width: min(106px, 45%);
+  align-items: center;
+  padding-inline-end: 5px;
+  border-right: var(--rule);
+  color: var(--muted);
+}
+.co-conversation:hover {
+  background: var(--hover);
+}
+.co-conversation[data-selected] {
+  box-shadow: inset 0 2px var(--accent);
+  background: var(--surface);
+  color: var(--text);
+}
+#co-conversations button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+}
+#co-conversations [role=tab] {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 3px 0 11px;
+  font-weight: 500;
+}
+#co-conversations [role=tab] span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#co-conversations [role=tab]::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50% 50% 50% 1px;
+}
+#co-conversations [data-selected] [role=tab]::before {
+  color: var(--accent);
+}
+#co-conversations [data-status='运行中'] [role=tab]::before {
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: co-spin 1s linear infinite;
+}
+@keyframes co-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #co-conversations [data-status='运行中'] [role=tab]::before { animation: none; }
+}
+#co-conversations :is([data-status='待回应'], [data-status='出错'], [data-status='有新回复']) [role=tab]::before {
+  border: 0;
+  border-radius: 50%;
+  background: var(--warning);
+}
+#co-conversations [data-status='有新回复'] [role=tab]::before {
+  background: var(--success);
+}
+#co-conversations [data-close-tab] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0;
+}
+#co-conversations :is([data-selected], :hover, :focus-within) > [data-close-tab]:enabled {
+  opacity: 1;
+}
+#co-conversations [data-close-tab]:hover:enabled {
+  background: var(--raised);
+  color: var(--text);
+}
+@media (hover: none) {
+  #co-conversations [data-close-tab]:enabled { opacity: 1; }
 }
 .co-sub {
   padding: 10px var(--space-3) var(--space-1);

@@ -1,19 +1,23 @@
 import { download } from '../ui/dom.js';
 import { outputName } from '../storage/exports.js';
+import { makeZip } from '../knowledge/zip.js';
 import {
   addVersion,
   createDelivery,
+  deliveryItems,
   locate,
   logEvent,
   number,
   restoreVersion,
   setParent,
+  shareVersion,
   versionOf,
   suggestBranch,
 } from './model.js';
 import { archiveSession } from './records.js';
 import {
   newStore,
+  backup,
   projectDirectory,
   commit,
   readContent,
@@ -36,6 +40,7 @@ export function actions(c) {
       else c.chosen.delete(file.sha256);
       io.updateChosen();
     }
+    if (target.id === 'pj-engine' && ID('cocos-help')) ID('cocos-help').hidden = target.value !== 'cocos';
     if (target.id === 'pj-mode') io.toggleMode();
     if (target.id === 'pj-parent' && c.page === 'scan' && c.adding) {
       ID('branch').value = suggestBranch(c.ref.doc, versionOf(c.ref.doc, target.value));
@@ -53,8 +58,11 @@ export function actions(c) {
   }
   async function commitVersion() {
     const doc = structuredClone(c.ref.doc);
-    const old = locate(doc, doc.current);
     const fork = c.page === 'fork';
+    // A newer build can already be registered while we are still editing the
+    // previous one. Its draft, inputs and review records belong to the preview.
+    if (!fork) doc.current = c.bound;
+    const old = locate(doc, doc.current);
     const base = fork ? versionOf(doc, c.selected) : old.version;
     const branch = value('branch');
     if (!branch) throw Error('请填写分支名');
@@ -117,9 +125,42 @@ export function actions(c) {
     else c.cart.add(id);
     redraw(true);
   }
-  async function action(id, key) {
+  async function action(id, key, target) {
     const doc = c.ref?.doc;
     switch (id) {
+      case 'git-toggle': {
+        const { gitSession } = c.ref;
+        if (!gitSession?.active() || doc.archived) return;
+        const pause = !doc.gitDisabled;
+        await change((next) => {
+          if (pause) next.gitDisabled = true;
+          else delete next.gitDisabled;
+        });
+        if (!gitSession.active()) return;
+        gitSession.initialIds = null;
+        gitSession.firstVersion = c.ref.doc.versions.length;
+        c.ref.git = pause ? { paused: true } : null;
+        c.refresh();
+        c.refreshGitUI();
+        if (!pause) await c.syncGit(true);
+        return;
+      }
+      case 'git-changes': {
+        const { gitSession } = c.ref;
+        if (!gitSession?.active() || doc.gitDisabled || !c.ref.git?.repository) return;
+        const changes = await gitSession.request('-changes', {});
+        if (gitSession.active()) {
+          c.ref.git.changes = changes;
+          c.refreshGitUI();
+        }
+        return;
+      }
+      case 'git-refresh':
+        return c.syncGit(true);
+      case 'git-init':
+        if (confirm('在当前工程根目录创建 Git 仓库并提交本地源码？不会推送到远端。'))
+          return c.syncGit(true, true);
+        return;
       case 'new':
       case 'open':
       case 'import':
@@ -140,6 +181,7 @@ export function actions(c) {
         return;
       case 'fork':
       case 'restore':
+        if (key) c.selected = key;
         await editing.flush(true);
         go(id, true);
         return;
@@ -198,10 +240,19 @@ export function actions(c) {
         if (id === 'deliveries' && c.cart.size) c.delivery = null;
         go(id);
         return;
+      case 'star':
+        await change((d) => {
+          const v = versionOf(d, key);
+          if (v.starred) delete v.starred;
+          else v.starred = true;
+        });
+        redraw(true);
+        return;
       case 'select':
         c.selected = key;
         c.tab = 'packages';
-        go('versions');
+        if (target?.matches('.pj-version')) redraw(true);
+        else go('versions');
         return;
       case 'tab':
         c.tab = key;
@@ -244,6 +295,28 @@ export function actions(c) {
         const f = doc.log.find((e) => e.id === key).file;
         download(outputName(f.name), await readContent(c.ref, f), 'text/html;charset=utf-8');
         notice('已从历史记录取回当时导出的实际文件。');
+        return;
+      }
+      case 'share-version':
+      case 'export-version': {
+        const version = versionOf(doc, key);
+        const share = id === 'share-version';
+        const title = number(version) + '-' + version.title;
+        if (share) {
+          const snapshot = shareVersion(doc, version);
+          const file = await backup(c.ref, undefined, { doc: snapshot, blobs: new Map() });
+          download(outputName(title + '.playproj.zip'), file, 'application/zip');
+        } else if (version.packages.length === 1) {
+          return action('original', version.packages[0].id);
+        } else {
+          const zip = makeZip();
+          const items = deliveryItems(doc, version.packages.map((f) => f.id));
+          for (const item of items) zip.add(item.name, await readContent(c.ref, item), true);
+          download(outputName(title + '.zip'), zip.finish(), 'application/zip');
+        }
+        await change((d) => logEvent(d, (share ? '下载工程分享包' : '整版导出原件') + ' · ' + title, key));
+        notice(share ? '已下载本版分享包，可在「打开工程」中导入。未包含草稿、批注或其他版本。'
+          : '已核对原件指纹，已发起整版 ZIP 下载。');
         return;
       }
       case 'original':

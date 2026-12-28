@@ -1,8 +1,10 @@
 import { project, now, putContent, locate, addVersion, htmlText, createDelivery } from './model.js';
-import { readContent, commit } from './storage.js';
+import { readContent, readPlayable, commit } from './storage.js';
+import { isStageLink, stageLinkHint, stagePreview } from '../source/stages.js';
 import { detectEngine } from './import.js';
 import { archiveSession } from './records.js';
 import { withParams } from '../source/parameters.js';
+import { examplePreview } from './example-preview.js';
 
 export async function sample() {
   const href = document.querySelector('a[download="approval-demo.html"]')?.href;
@@ -19,7 +21,7 @@ export async function sample() {
     name: name + '.html',
     spec: name,
     inputs: base ? [base.id] : [],
-    ...(await putContent(blobs, withParams(original, params))),
+    ...(await putContent(blobs, examplePreview(withParams(original, params)))),
   });
   const info = (title, note, parent, branch = '主线') => ({
     title,
@@ -211,18 +213,30 @@ export function createEditing(c, api) {
     failed = false;
     lastSession = '';
   }
-  async function launch(packageId) {
+  async function launch(packageId, canOpen = () => true) {
     if (c.bound === packageId && host.current()) {
       c.dismiss();
       return;
     }
     const ref = c.ref;
-    const { version, item } = locate(ref.doc, packageId);
+    const source = await readPlayable(ref, ref.doc, packageId);
+    if (!source) throw Error(stageLinkHint);
+    const { version, item, bytes, stageId } = source;
+    packageId = item.id;
+    if (!canOpen()) return;
+    if (stageId && c.bound === packageId && host.current()) {
+      await host.restart(stageId);
+      c.dismiss();
+      return;
+    }
     const draft = ref.doc.drafts.find((d) => d.packageId === packageId);
-    const bytes = await readContent(ref, item);
     const original = htmlText(bytes);
     const preview = draft ? await readContent(ref, draft) : bytes;
-    if (!/<[a-z][\s\S]*>/i.test(htmlText(preview))) throw Error('所选文件不是有效的 HTML');
+    const html = draft ? htmlText(preview) : original;
+    if (draft && (isStageLink(item.name, html) || (stageId && !stagePreview(html, stageId).active)))
+      throw Error(stageLinkHint);
+    if (!/<[a-z][\s\S]*>/i.test(html)) throw Error('所选文件不是有效的 HTML');
+    if (!canOpen()) return;
     await unmount();
     if (ref.doc.current !== packageId) {
       await commit(ref, { ...ref.doc, current: packageId });
@@ -233,10 +247,12 @@ export function createEditing(c, api) {
     try {
       await api.load(preview, item.name, {
         originalHTML: original,
+        stageId,
         sourcePath: item.paths[0] || item.name,
         entry: item.name,
       });
       if (!host.current()) throw Error('试玩初始化失败，原件仍保存在工程中');
+      c.versions.loaded();
       c.dismiss();
     } catch (e) {
       c.bound = null;

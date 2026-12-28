@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
-from review_test_support import WORKBENCH, live_frame, read_export
+from review_test_support import WORKBENCH, annotation_image, live_frame, read_export
 from verify_cocos_replay import RV, contacts_at, walk
 
 SVG_DOM = b"""<!doctype html><style>
@@ -284,10 +284,10 @@ def verify(page, args, cocos):
     assert note["recordedFrame"] == actual["serial"] == note["target"]["history"]["recordedFrame"]
     assert note["elapsedMs"] == actual["ms"] and note["frame"] == actual["frame"]
     assert note["target"]["name"] == contact["name"]
-    if cocos:
-        assert note["screenshot"]["dataUrl"].startswith("data:image/jpeg;base64,")
-    else:
-        assert "screenshot" not in note
+    image = annotation_image(note)
+    if not cocos:
+        r, g, b = image.getpixel((int(image.width * .31), int(image.height * .57)))
+        assert r > 215 and 130 < g < 195 and b < 90  # old amber button, never its teal replacement
     assert str(note["target"]["id"]) == selected.get_attribute("data-node-id")
     loc("#timeline-live").click()
     expect(loc("#history-inspection")).to_be_hidden()

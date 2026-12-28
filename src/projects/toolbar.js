@@ -5,9 +5,16 @@ import { $ } from '../ui/dom.js';
 export function mountEditorBar() {
   const header = document.querySelector('.masthead'),
     actions = header.querySelector('.header-actions');
-  const original = [...actions.childNodes];
   const bar = $('pj-bar'),
-    tools = $('pj-tools');
+    tools = $('pj-tools'),
+    icons = $('pj-tool-options');
+  $('pj-resource-tools').append($('library-open'));
+  $('update-button')?.setAttribute('aria-label', '版本更新');
+  $('pj-preference-tools').append(
+    ...['theme-button', 'location-open', 'update-button', 'skill-guide-button'].map($).filter(Boolean),
+  );
+  actions.prepend(icons);
+  const original = [...actions.childNodes];
   header.prepend(bar);
   header.append(tools);
   let mounted = false;
@@ -40,11 +47,7 @@ export function mountEditorBar() {
     fold();
     if (enabled) {
       $('pj-export-options').prepend($('export-game'), $('export-button'));
-      $('pj-tool-options').prepend(
-        ...['library-open', 'location-open', 'theme-button', 'update-button', 'skill-guide-button']
-          .map($)
-          .filter(Boolean),
-      );
+      $('pj-bar-actions').append(icons);
     } else actions.replaceChildren(...original);
   };
 }

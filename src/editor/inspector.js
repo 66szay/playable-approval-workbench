@@ -115,9 +115,15 @@ export function createInspector({ state, bridge, canTransformSelection, controls
       const canvas = node.kind === 'dom' && node.components?.includes('canvas');
       const draws = [...scene.inspected.values()].some((n) => n.kind === 'canvas-draw');
       const webgl = [...scene.inspected.values()].some((n) => n.kind === 'webgl-draw');
-      $('canvas-scope').hidden = !draws && !webgl && (multiple || !canvas);
-      if (!tools.timeline?.active) $('transform-form').hidden = !!node.instance;
-      if (node.instance) {
+      const inferred = [...scene.inspected.values()].some((n) => n.liveControl);
+      $('live-pick-hint').hidden = !node.liveControl && !scene.nodeIndex.get(node.id)?.domLayers;
+      $('canvas-scope').hidden = !inferred && !draws && !webgl && (multiple || !canvas);
+      if (!tools.timeline?.active) $('transform-form').hidden = !!node.instance || inferred;
+      if (inferred) {
+        $('canvas-scope').textContent = multiple
+          ? '选区包含临时识别的控件，仅支持批注。继续试玩时会取消这些控件的选中。'
+          : '临时识别的控件，仅支持批注。继续试玩时会取消选中。';
+      } else if (node.instance) {
         const { batch, index, total } = node.instance;
         $('canvas-scope').textContent =
           '第 ' +

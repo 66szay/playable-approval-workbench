@@ -4,6 +4,7 @@ import '../ui/update.js';
 import '../ui/theme.js';
 import { $ } from '../ui/dom.js';
 import { createBridge } from './bridge.js';
+import { holdPlayable } from './reference-hold.js';
 import { mountReviewFileDrop } from '../files/drop.js';
 import { createPlayableImporter } from '../files/import.js';
 import { reviewBrush } from '../review/brush.js';
@@ -84,11 +85,11 @@ function toast(message) {
 function changeMode(nextPause, nextPick, openWorld = false) {
   if (!player.ready || editing.busy) return;
   if ((!nextPause || nextPick) && tools.brush?.active) exitBrush();
-  post('mode', { paused: nextPause, picking: nextPick, openWorld });
+  post('mode', { paused: nextPause, picking: nextPick, openWorld, pickBottom: player.pickBottom });
 }
 async function pauseForEdit() {
   if (player.paused || player.capabilities.pause === false) return;
-  post('mode', { paused: true, picking: editing.transformTool === 'hand' });
+  post('mode', { paused: true, picking: editing.transformTool === 'hand', pickBottom: player.pickBottom });
   for (let i = 0; i < 60; i++) {
     await new Promise((r) => setTimeout(r, 25));
     if (player.paused) return;
@@ -183,7 +184,6 @@ const events = createEvents({
   journal,
   drafts,
   records,
-  annotations,
   controls,
   hierarchy,
   inspector,
@@ -233,6 +233,14 @@ function wire() {
     editLens();
   };
   tools.workbench = createWorkspace({
+    post,
+    resumeLive() {
+      if (tools.timeline.active) throw Error('请先返回现场或回溯到目标画面再托管');
+      if (editing.busy || editing.dirtyInputs || tools.brush?.hasInk)
+        throw Error('请先完成当前编辑或批注再托管');
+      if (player.paused || player.picking) changeMode(false, false);
+    },
+    holdPlayable: () => holdPlayable(bridge, tools.timeline),
     createMaterialPanel,
     reviewFrame: () => tools.timeline.current,
     selection: () =>
@@ -253,6 +261,16 @@ function wire() {
     request,
     toast,
     record: addRecord,
+    updateNote(sessionId, id, patch) {
+      const session = review.sessions.find((s) => s.id === sessionId);
+      const row = session?.records.find((r) => r.id === id);
+      if (!row) return;
+      if (patch) Object.assign(row, patch);
+      else if (row.submission === 'draft') session.records.splice(session.records.indexOf(row), 1);
+      if (review.browseId === sessionId) renderJournal();
+      saveNow();
+      return session === review.active;
+    },
     chooseNode: selectObject,
     beforeExport: (action = '导出') => {
       if (editing.busy) throw Error('请等待当前对象操作完成后再' + action);
@@ -260,9 +278,13 @@ function wire() {
     },
     reload: (html, name, workspace) => loadSource(new TextEncoder().encode(html), name, 'variant', workspace),
   });
-  bindGameActions(importFile, tools.workbench, preview.closeGame);
+  const startStage = bindGameActions(importFile, tools.workbench, preview.closeGame);
   mountProjects(tools.workbench, {
     toast,
+    reviewBusy: () =>
+      player.paused || player.picking || tools.timeline?.active || review.captures.size ||
+      editing.busy || editing.dirtyInputs || editing.slide || editing.gesture ||
+      review.active?.records.some((row) => row.submission === 'draft'),
     cancelImport: importFile.cancel,
     closeGame: preview.closeGame,
     load: (bytes, name, info) => loadSource(bytes, name, 'project', info),
@@ -322,13 +344,16 @@ function wire() {
       review.browseId = review.active.id;
       review.filter = 'review';
       tools.timeline.mark();
-      addRecord(kind, data);
+      annotations.recordWithCapture(kind, data, tools.timeline.current);
       renderSessions();
       renderJournal();
       saveNow();
     },
   });
   tools.timeline = createTimeline({
+    startStage,
+    records: () => review.active?.records || [],
+    events: () => review.active?.events || [],
     onReset: proposals.reset,
     post,
     request,
@@ -352,6 +377,7 @@ function wire() {
       editing.undoStack.length = 0;
       tools.workbench.restoreEdits(frame);
       scene.multiSelect = false;
+      player.pickBottom = false;
       editing.transformTool = 'hand';
       applySelection([]);
       const session = review.active;
@@ -427,6 +453,13 @@ function wire() {
   }
   $('multi-select').addEventListener('click', toggleMulti);
   $('pick-multiple').addEventListener('click', toggleMulti);
+  $('pick-bottom').addEventListener('click', () => {
+    tools.pickPreview.clear();
+    if (tools.timeline.active) tools.timeline.inspection.toggleBottom();
+    else player.pickBottom = !player.pickBottom;
+    chooseTool('hand');
+    syncControls();
+  });
   $('tree-search').addEventListener('input', renderTree);
   $('clear-selection').addEventListener('click', () => {
     if (tools.timeline.active) return tools.timeline.inspection.clear();
@@ -450,6 +483,7 @@ function wire() {
     editTransform(false);
   });
   $('undo-transform').addEventListener('click', () => editTransform(true));
+  $('draft-note').addEventListener('click', annotate);
   $('add-note').addEventListener('click', annotate);
   bindObjectNote({ state, request, pauseForEdit, objectRef, toast, save: annotations.saveObjectNote });
   $('history-select').addEventListener('change', (e) => {

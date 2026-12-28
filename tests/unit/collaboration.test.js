@@ -8,15 +8,19 @@ import { WebSocket } from 'ws';
 import { sha, projectFile } from '../../companion/common.js';
 import { createProject } from '../../companion/project.js';
 import { Store } from '../../companion/store.js';
+import { Chat } from '../../companion/chat.js';
 import { Jobs } from '../../companion/jobs.js';
 import { runBuild } from '../../companion/runner.js';
 import { dispatchTool } from '../../companion/mcp.js';
 import { startService, locateService } from '../../companion/service.js';
 import { saveSnapshot, planBatch } from '../../companion/snapshots.js';
-import { receiveReview, reviewDetail } from '../../companion/reviews.js';
+import { receiveReview, reviewDetail, submitReview } from '../../companion/reviews.js';
 import { readManifest } from '../../src/approval/review.js';
+import { withAutoplayPreview } from '../../src/source/autoplay.js';
+import { numberReviews, reviewBoxes, reviewCard } from '../../src/collaboration/review-card.js';
 
 const demo = readFileSync('examples/approval-demo.html', 'utf8');
+const still = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const hash = sha(demo);
 const release = { full: { hash: sha('build-1') } };
 const key = 'reward.points',
@@ -149,7 +153,7 @@ test('approval provenance, imported duplicates, note amendments, stale claims an
   };
   const [event] = receiveReview(store, note);
   note.row.supersededBy = 17;
-  note.row.screenshot = { dataUrl: 'data:image/jpeg;base64,AA==' };
+  note.row.screenshot = { dataUrl: still };
   receiveReview(store, note);
   assert.equal(reviewDetail(store, event.id).content.supersededBy, 17);
   assert(!JSON.stringify(reviewDetail(store, event.id)).includes('base64'));
@@ -159,6 +163,207 @@ test('approval provenance, imported duplicates, note amendments, stale claims an
   await assert.rejects(dispatchTool(service, 'wb_context_get', { projectId: 'other' }), /跨工程/);
   await assert.rejects(dispatchTool(service, 'wb_batch_plan', { ...service.req, approve: true }), /未知/);
   await assert.rejects(dispatchTool(service, 'wb_approve', {}), /未知/);
+});
+
+test('single approval receipts refer back to inbox evidence without replaying events', (t) => {
+  const { store } = setup(t);
+  const approval = {
+    ...report,
+    preview_reference: {
+      recorded_frame: 31,
+      runtime_frame: 66,
+      elapsed_ms: 450,
+      image: still,
+    },
+  };
+  const [received] = receiveReview(store, approval, 'inbox');
+  const { events, reviewId, reviewCard } = submitReview(store, approval);
+  assert.equal(reviewId, received.id);
+  assert.deepEqual(events, []);
+  assert.equal(store.review(reviewId).source, 'inbox');
+  assert.equal(reviewCard.scope, 'general');
+  assert.equal(reviewCard.text, '检查按钮\n改为 7');
+  assert.equal(reviewCard.recordedFrame, 31);
+  assert.equal(reviewCard.frame, 66);
+  assert.equal(reviewCard.elapsedMs, 450);
+  assert.equal(reviewCard.hasImage, true);
+  assert(!JSON.stringify(reviewCard).includes('base64'));
+  const suggestion = {
+    format: 'playable-workbench-history-proposals',
+    version: 1,
+    time: report.time,
+    html_sha256: hash,
+    history_proposals: [{ status: 'pending', targets: [{ name: 'CTA' }], note: '再往上移一点' }],
+  };
+  const proposal = submitReview(store, suggestion);
+  assert.equal(proposal.reviewId, proposal.events[0].id);
+  assert.equal(proposal.reviewCard.scope, 'object');
+  assert.equal(proposal.reviewCard.text, '再往上移一点');
+  assert.equal(submitReview(store, suggestion).reviewId, proposal.reviewId);
+  const bundle = submitReview(store, {
+    schemaVersion: 1,
+    activeSessionId: 's',
+    sessions: [{ id: 's', source: { sha256: hash }, records: [{ kind: 'annotation', id: 'batch' }] }],
+  });
+  assert.equal(bundle.events.length, 1);
+  assert.equal(bundle.reviewId, undefined);
+});
+
+test('object numbers span reviews and boxes use the actual capture surface and matching replay frame', () => {
+  const names = ['play', 'reset', 'hidden'];
+  const viewport = { width: 200, height: 400 };
+  const canvasRect = { x: 20, y: 40, w: 100, h: 200 };
+  const targets = [
+    { name: names[0], bounds: { x: 45, y: 90, w: 50, h: 100 } },
+    { name: names[1], bounds: { x: 95, y: 10, w: 75, h: 80 } },
+    { name: names[2], bounds: { x: -30, y: 80, w: 10, h: 10 } },
+  ];
+  const content = { viewport, targets, screenshot: { canvasRect, scope: 'canvas' } };
+  assert.deepEqual(reviewBoxes(content).map((target) => target.box), [
+    { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
+    { x: 0.75, y: 0, w: 0.25, h: 0.25 },
+    null,
+  ]);
+  const ink = reviewBoxes({ ...content, screenshot: { canvasRect, scope: 'canvas-with-viewport-ink' } });
+  assert.deepEqual(ink[0].box, { x: 0.225, y: 0.225, w: 0.25, h: 0.25 });
+  assert.deepEqual(reviewBoxes({ viewport, targets }), ink);
+  assert.equal(reviewBoxes({ targets })[0].box, null);
+  const proposal = reviewCard({
+    kind: 'review.proposals',
+    content: {
+      preview_reference: { recorded_frame: 9 },
+      history_proposals: [9, 10, null].map((recordedFrame) => ({
+        recordedFrame, viewport, targets: [targets[0]],
+      })),
+    },
+  });
+  assert.deepEqual(proposal.targets.map((target) => target.box), [ink[0].box, null, null]);
+  const cards = [reviewCard({ content }), reviewCard({ content: {} }), proposal];
+  assert.deepEqual(numberReviews(cards).map((card) => card.numbers), [[1, 2, 3], [4], [5, 6, 7]]);
+  assert(!cards.some((card) => card.numbers));
+});
+
+test('automatic review analysis sends the captured still once and refuses a text-only model', async (t) => {
+  const { store } = setup(t);
+  const [approval] = receiveReview(store, { ...report, preview_reference: { image: still } });
+  const [note] = receiveReview(store, {
+    format: 'workbench-note', version: 1, hash, sessionId: 'one',
+    row: { id: 'no-image', kind: 'annotation', text: '无截图' },
+  });
+  const inputs = [];
+  const chat = new Chat({
+    store, notify() {}, connection: { token: 'test-token' }, cli: { version: 'test' },
+    processFactory: ({ cwd }) => ({
+      async initialize() {},
+      async close() {},
+      async request(method, params) {
+        if (method === 'account/read') return { requiresOpenaiAuth: false };
+        if (method === 'thread/start')
+          return {
+            cwd, thread: { id: 'auto' }, sandbox: { type: 'readOnly' },
+            approvalPolicy: 'on-request', approvalsReviewer: 'user',
+          };
+        assert.equal(method, 'turn/start');
+        inputs.push(params.input);
+        return { turn: { id: 'auto-1' } };
+      },
+    }),
+  });
+  try {
+    const request = { message: '分析批注', reviewIds: [note.id, approval.id] };
+    await assert.rejects(chat.send({
+      ...request, reviewImages: [{ id: note.id, image: still, sourceHash: sha(still), boxed: [1] }],
+    }), /没有原截图/);
+    await chat.connect();
+    chat.models = [{ id: 'text', acceptsImages: false }, { id: 'photo', acceptsImages: true }];
+    chat.model = 'text';
+    await assert.rejects(chat.send(request), /不支持图片/);
+    assert.equal(chat.state().messages.filter((m) => m.type === 'user').length, 0);
+    chat.model = 'photo';
+    chat.setAuto(true);
+    await chat.send(request, true);
+    assert.equal(inputs.length, 1);
+    assert.equal(inputs[0].length, 2);
+    assert.deepEqual(inputs[0][1], { type: 'image', url: still });
+    const { reviews } = JSON.parse(inputs[0][0].text.split('\n').at(-1));
+    assert.deepEqual(reviews.map((r) => [r.numbers, r.imageIndex]), [[[1], undefined], [[2], 1]]);
+    const message = chat.state().messages.at(-1);
+    assert.equal(message.automatic, true);
+    assert.equal(message.imageCount, 1);
+    assert(!JSON.stringify(message).includes('base64'));
+    assert.deepEqual(store.review(approval.id).payload.preview_reference, { image: still });
+    chat.event('turn/completed', { threadId: 'auto', turn: { id: 'auto-1', status: 'completed' } });
+  } finally {
+    await chat.close();
+  }
+});
+
+test('a rejected send leaves no phantom citation and an accepted one consumes matching auto analysis', async (t) => {
+  const { store } = setup(t);
+  let reject = true;
+  const inputs = [];
+  const chat = new Chat({
+    store,
+    notify() {},
+    connection: { token: 'fixture-token' },
+    cli: { version: 'fixture' },
+    processFactory: ({ cwd }) => ({
+      async initialize() {},
+      async close() {},
+      async request(method, params) {
+        if (method === 'account/read') return { requiresOpenaiAuth: false };
+        if (method === 'thread/start')
+          return {
+            thread: { id: 'fixture' },
+            cwd,
+            sandbox: { type: 'readOnly' },
+            approvalPolicy: 'on-request',
+            approvalsReviewer: 'user',
+          };
+        assert.equal(method, 'turn/start');
+        if (reject) throw Error('发送失败');
+        inputs.push(params.input);
+        return { turn: { id: 'accepted' } };
+      },
+    }),
+  });
+  const [event] = receiveReview(store, report);
+  const drawings = ['a', 'b'].map((id) => {
+    const row = {
+      id,
+      kind: 'annotation',
+      text: '调整画笔标注的区域 ' + id,
+      recordedFrame: 55,
+      target: { name: 'button-' + id, path: '/hud/' + id, image: 'data:image/png;base64,AQID' },
+      drawing: { strokes: [{ points: Array(3000).fill([0.12566, 0.47891]) }] },
+    };
+    const [r] = receiveReview(store, { format: 'workbench-note', version: 1, hash, sessionId: 's', row });
+    assert(!JSON.stringify(reviewDetail(store, r.id)).includes('base64'));
+    return r.id;
+  });
+  try {
+    const request = { message: '看看批注', reviewIds: [event.id, ...drawings] };
+    await assert.rejects(chat.send(request), /发送失败/);
+    assert.equal(chat.state().messages.filter((m) => m.type === 'user').length, 0);
+    reject = false;
+    chat.setAuto(true);
+    chat.enqueue([event]);
+    assert.equal(chat.state().pendingAnalysis, 1);
+    await chat.send(request);
+    assert.equal(chat.state().pendingAnalysis, 0);
+    assert.equal(chat.state().messages.filter((m) => m.type === 'user').length, 1);
+    assert.equal(inputs.length, 1);
+    const text = inputs[0][0].text;
+    assert(text.length < 104000);
+    assert.match(text, /button-a/);
+    assert.match(text, /button-b/);
+    assert.match(text, /检查按钮/);
+    assert.match(text, /"truncated":true/);
+    assert(!text.includes('base64'));
+    chat.event('turn/completed', { threadId: 'fixture', turn: { id: 'accepted', status: 'completed' } });
+  } finally {
+    await chat.close();
+  }
 });
 
 test('submit is idempotent, authority stays outside MCP and only committed artifacts are readable', async (t) => {
@@ -183,6 +388,25 @@ test('submit is idempotent, authority stays outside MCP and only committed artif
   bytes[0] ^= 1;
   writeFileSync(target, bytes);
   assert.throws(() => jobs.artifact(job.id, 'file_0'), /摘要/);
+});
+
+test('candidate verification receives the clean game while source hashes and snapshots keep the preview', async (t) => {
+  const { jobs, store } = setup(t);
+  const game = '<!doctype html><head></head><body><button id="play">开始</button></body>';
+  const preview = withAutoplayPreview(
+    game,
+    { name: '开局', goal: '点击开始', steps: [{ action: 'tap', target: '#play' }] },
+    'window.__test = true;',
+  );
+  const snap = snapshot(store, preview);
+  const job = jobs.request({ snapshotId: snap.id, packageIds: [snap.packages[1].id] });
+  confirm(jobs, job);
+  assert.equal((await settled(store, job)).state, 'succeeded');
+  const { file, bytes } = jobs.artifact(job.id, 'file_0');
+  assert.equal(bytes.toString(), game + '<!-- test -->');
+  assert.equal(file.sha256, sha(bytes));
+  assert.equal(file.sourceSha256, sha(preview));
+  assert.equal(store.blob(snap.packages[1].working), preview);
 });
 
 test('changing review evidence invalidates a waiting human confirmation', (t) => {
@@ -263,6 +487,47 @@ test('restarting the service retains evidence and never re-executes abandoned jo
   assert.equal(live.activeGrant, null);
   await live.close();
   reopened.close();
+});
+
+test('file discovery exposes capabilities only and cannot redeem an HTTP ticket or read state', async (t) => {
+  const dataDir = scratch(t, () => s.close());
+  const s = await startService({ port: 0, dataDir, browser: true, cli: { error: 'test' } });
+  const path = '/launcher/status';
+  const headers = { Origin: 'null' };
+  const found = await fetch(s.origin + path, { headers });
+  assert.equal(found.status, 200);
+  assert.equal(found.headers.get('access-control-allow-origin'), 'null');
+  assert.equal(found.headers.has('access-control-allow-credentials'), false);
+  assert.equal(found.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await found.json(), { service: 'playable-workbench', protocol: 1, inline: true });
+  assert.equal(s.chat.status, 'offline');
+  const other = await fetch(s.origin + path, { headers: { Origin: 'https://example.org' } });
+  assert.equal(other.status, 403);
+  assert.equal(other.headers.has('access-control-allow-origin'), false);
+  const key = s.link().split('#pair=')[1];
+  for (const endpoint of ['/launcher/pair', '/api/pair', '/api/state', '/api/chat/connect', '/mcp']) {
+    const res = await fetch(s.origin + endpoint, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key }),
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.has('access-control-allow-origin'), false);
+  }
+  const pair = await fetch(s.origin + '/api/pair', {
+    method: 'POST',
+    headers: { Origin: s.origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key }),
+  });
+  assert.equal(pair.status, 200);
+});
+
+test('the private desktop process does not expose browser discovery', async (t) => {
+  const dataDir = scratch(t, () => s.close());
+  const s = await startService({ port: 0, dataDir, desktop: true, cli: { error: 'test' } });
+  const response = await fetch(s.origin + '/launcher/status', { headers: { Origin: 'null' } });
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.has('access-control-allow-origin'), false);
 });
 
 test('launcher pairs once, native and browser credentials are disjoint, untrusted origins fail', async (t) => {

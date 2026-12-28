@@ -32,6 +32,13 @@ if (document.body.classList.contains('lite')) $('brush-button').addEventListener
 window.addEventListener(
   'keydown',
   (event) => {
+    const menu = event.key === 'Escape' && document.querySelector('#scene-menu:popover-open,#autoplay-menu:popover-open');
+    if (menu) {
+      menu.hidePopover();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (
       event.key !== 'Escape' ||
       !document.body.hasAttribute('data-focus-stage') ||

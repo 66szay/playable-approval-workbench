@@ -20,14 +20,23 @@ def cases(args, out):
     yield 'layout-export', 'verify_layout_export.py'
     yield 'lite', 'verify_lite.py'
     yield 'projects', 'verify_projects.py', '--out', out / 'projects'
+    yield 'stage-previews', 'verify_stage_previews.py'
+    yield 'autoplay', 'verify_autoplay.py'
+    yield 'preview-base', 'verify_preview_base.py'
     if args.smoke:
         return
     yield 'project-storage', 'verify_project_storage.py', '--out', out / 'project-storage'
     yield 'project-entry', 'verify_project_entry.py', '--out', out / 'project-entry'
+    yield 'legacy-stage-links', 'verify_legacy_stage_links.py'
+    yield 'version-cards', 'verify_version_cards.py', '--out', out / 'version-cards'
+    yield 'latest-playable', 'verify_latest_playable.py', '--out', out / 'latest-playable'
     yield 'params', 'verify-params.py', WORKBENCH
     yield 'param-groups', 'verify_param_groups.py', WORKBENCH, LITE
+    yield 'curves', 'verify_curves.py', WORKBENCH, LITE
+    yield 'curve-drafts', 'verify_curve_drafts.py'
     yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
     yield 'update', 'verify-update.py', WORKBENCH, LITE
+    yield 'asset-cards', 'verify_asset_cards.py'
     yield 'channel-packing', 'verify_channel_packing.py', '--out', out / 'channel-packing'
     yield 'channel-builds', 'verify_channel_builds.py'
     yield 'channel-desktop', 'verify_channel_desktop.py'
@@ -45,8 +54,8 @@ def cases(args, out):
             if path:=getattr(args,key):
                 check.extend(['--'+key.replace('_','-'),path.resolve()])
         yield check
-    for name in ('brush', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'object_note', 'shortcuts',
-                 'themes', 'viewport', 'preview_pixels', 'lifecycle', 'picking', 'html_camera', 'timeline', 'pause_key', 'rewind',
+    for name in ('brush', 'annotation_capture', 'dynamic_dom', 'file_drop', 'layout', 'materials', 'selection', 'object_note', 'shortcuts',
+                 'themes', 'viewport', 'preview_pixels', 'lifecycle', 'picking', 'html_camera', 'timeline', 'scene_menu', 'pause_key', 'rewind',
                  'html_replay', 'history_objects', 'replay_swap', 'replay_clock', 'instance_capture', 'history_approval', 'state_scrub'):
         yield name, f'verify_{name}.py'
     yield 'instance-camera', 'verify_instance_camera.py', '--out', out / 'instance-camera'
@@ -57,7 +66,8 @@ def cases(args, out):
            *(['--game', args.rv.resolve()] if args.rv else []))
     yield 'no-replay-scrub', 'verify_no_replay_scrub.py', '--out', out / 'no-replay-scrub'
     yield 'trace-only', 'verify_trace_only.py', '--out', out / 'trace-only'
-    for test in ['state_2d','state_renderers']:
+    yield 'cocos-overlays', 'verify_cocos_overlays.py', '--out', out / 'cocos-overlays'
+    for test in ['state_2d','adaptive_2d','mixed_2d_replay','state_renderers']:
         yield test, 'verify_'+test+'.py', '--out', out / test
     if args.brick:
         yield 'brick-camera', 'verify_instance_camera.py', '--game', args.brick.resolve(), '--out', out / 'brick-camera'

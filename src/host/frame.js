@@ -5,10 +5,11 @@ export function readRuntime() {
   );
 }
 export function bindGameActions(importFile, workbench, closeGame) {
-  $('restart-button').onclick = () => {
+  function restart(stageId) {
     importFile.cancel();
-    workbench.restart();
-  };
+    return workbench.restart(stageId);
+  }
+  $('restart-button').onclick = () => restart();
   $('switch-game').onclick = () => {
     if (workbench.projects?.active) return workbench.projects.center();
     if (workbench.confirmLeave('换包')) $('file-input').click();
@@ -19,12 +20,14 @@ export function bindGameActions(importFile, workbench, closeGame) {
     importFile.cancel();
     closeGame();
   };
+  return restart;
 }
 export function showFrame(name) {
   if (name) document.body.removeAttribute('data-launch');
   $('file-name').textContent = name || '试玩视口';
   $('file-name').title = name || '';
   $('game-actions').hidden = !name;
+  $('scene-switch').hidden = !name;
   $('stage-empty').hidden = !!name;
   $('frame-wrap').hidden = !name;
 }

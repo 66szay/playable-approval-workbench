@@ -326,6 +326,9 @@
   grid-template-columns: clamp(245px, 25vw, 315px) minmax(0, 1fr);
   height: 100%;
 }
+.pj-columns:has(.pj-version-card) {
+  grid-template-columns: clamp(281px, 28vw, 346px) minmax(0, 1fr);
+}
 .pj-index {
   display: flex;
   flex-direction: column;
@@ -366,9 +369,175 @@
   border: 1px solid transparent;
   font-size: var(--ui-body);
 }
-#pj-dialog .pj-index .pj-version {
-  padding-left: calc(11px + var(--indent, 0) * 13px);
+.pj-version-card {
   position: relative;
+  margin: 0 0 9px calc(25px + var(--indent, 0) * 11px);
+  border: var(--control-border);
+  border-radius: var(--radius-item);
+  background: var(--surface);
+  min-width: 0;
+}
+#pj-git-settings:empty {
+  display: none;
+}
+#pj-git-settings .pj-box {
+  margin-top: 6px;
+}
+#pj-git-settings .pj-git-files {
+  max-height: 165px;
+  overflow: auto;
+}
+.pj-git-status,
+.pj-git-link,
+.pj-git-commit {
+  min-width: 0;
+  font-size: var(--ui-caption);
+  color: var(--muted);
+}
+.pj-git-status .pj-inline {
+  flex-wrap: nowrap;
+}
+.pj-index .pj-git-status {
+  margin: -5px 0 -5px 6px;
+}
+.pj-git-status p {
+  color: var(--warning);
+  overflow-wrap: anywhere;
+  margin: 0 0 4px;
+}
+.pj-index .pj-git-status p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+#pj-dialog .pj-git-status [data-pj='git-refresh'] {
+  font-size: 17px;
+  line-height: 1;
+  padding: 2px;
+  min-width: 27px;
+}
+.pj-git-commit {
+  padding: 4px 6px 4px 35px;
+  margin-bottom: 5px;
+  line-height: 1.6;
+}
+.pj-version-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pj-version-search .pj-search {
+  flex: 1;
+}
+#pj-dialog .pj-version-search button {
+  min-height: 34px;
+  gap: 4px;
+}
+#pj-dialog .pj-version-card .pj-star {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  color: var(--muted);
+}
+#pj-dialog :is(.pj-star, [data-pj=star-filter])[aria-pressed=true] .ui-icon {
+  color: var(--warning);
+  fill: currentColor;
+}
+.pj-version-card:has(.pj-version[aria-current]) {
+  background: color-mix(in srgb, var(--selected-fill) 58%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--line));
+}
+#pj-dialog .pj-index button.pj-version {
+  display: block;
+  position: relative;
+  background: none;
+  padding: 10px;
+  border: none;
+}
+.pj-version-top,
+.pj-version-status,
+.pj-version-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pj-version-status {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-right: 22px;
+}
+.pj-version-status .pj-badge {
+  padding: 1px 5px;
+}
+.pj-thumbnail {
+  --cover-color: var(--accent);
+  flex: none;
+  width: 46px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  overflow: hidden;
+  color: var(--cover-color);
+  background: linear-gradient(150deg,
+    color-mix(in srgb, var(--cover-color) 24%, var(--surface)),
+    color-mix(in srgb, var(--cover-color) 10%, var(--surface)));
+  border: 1px solid color-mix(in srgb, var(--cover-color) 30%, var(--surface));
+}
+.pj-version:has(.fork) .pj-thumbnail {
+  --cover-color: var(--plum);
+}
+.pj-thumbnail.pj-starter {
+  --cover-color: var(--success);
+}
+.pj-thumbnail-fallback {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 550;
+}
+.pj-thumbnail-fallback .ui-icon {
+  width: 18px;
+  height: 18px;
+}
+.pj-thumbnail img {
+  width: 44px;
+  height: 56px;
+  object-fit: contain;
+  background: var(--raised);
+}
+.pj-thumbnail:has(img:not([hidden])) .pj-thumbnail-fallback {
+  display: none;
+}
+.pj-version-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 7px;
+  font-size: var(--ui-caption);
+  line-height: 1.55;
+}
+.pj-version[aria-current] .pj-version-summary {
+  -webkit-line-clamp: 3;
+}
+.pj-version-actions {
+  flex-wrap: wrap;
+  gap: 1px;
+  margin-inline: 8px;
+  padding-block: 5px;
+  border-top: var(--rule);
+}
+#pj-dialog .pj-version-actions button {
+  gap: 4px;
+  padding-inline: 5px;
+}
+.pj-version-actions .ui-icon {
+  width: 14px;
+  height: 14px;
 }
 #pj-dialog .pj-index button.pj-option {
   display: grid;
@@ -377,7 +546,7 @@
 #pj-dialog .pj-index button:is(.pj-version, .pj-option):hover {
   background: var(--hover);
 }
-#pj-dialog .pj-index button[aria-current] {
+#pj-dialog .pj-index button.pj-option[aria-current] {
   background: var(--selected-fill);
   border-color: transparent;
 }
@@ -390,8 +559,7 @@
   line-height: 1.5;
   font-weight: 550;
 }
-.pj-version .pj-version-name code {
-  margin-right: var(--space-1);
+.pj-version-status code {
   font-variant-numeric: tabular-nums;
 }
 .pj-version small {
@@ -399,12 +567,17 @@
   color: var(--muted);
   margin-top: var(--space-1);
 }
-.pj-version[aria-current] :is(.pj-version-name, .pj-version-name code),
+.pj-version:has(.fork) .pj-version-parent {
+  color: var(--plum);
+}
+.pj-version[aria-current] :is(.pj-version-name, .pj-version-status code),
 .pj-option[aria-current] b {
   color: var(--accent) !important;
 }
 .pj-dot {
-  position: relative;
+  position: absolute;
+  left: -21px;
+  top: 30px;
   width: 10px;
   height: 10px;
   background: var(--surface);
@@ -702,6 +875,9 @@
   display: grid;
   grid-template-columns: 1.15fr 1fr;
 }
+.pj-settings > .pj-fields {
+  min-width: 0;
+}
 .pj-settings > .pj-fields + .pj-fields {
   border-left: var(--rule);
 }
@@ -768,10 +944,22 @@
   #pj-dialog .pj-scroll > .pj-option {
     flex: 0 0 min(66vw, 195px);
   }
+  .pj-scroll > [data-match]:has(.pj-version-card) {
+    flex-basis: min(78vw, 238px);
+  }
+  .pj-scroll > [data-match]:has(.pj-git-commit) {
+    min-width: 0;
+  }
+  .pj-git-commit {
+    padding-inline: 8px;
+  }
+  .pj-version-card {
+    margin: 0;
+  }
   #pj-dialog .pj-index button.pj-version {
     padding: 8px 10px;
-    height: 100%;
   }
+  .pj-dot,
   .pj-connections {
     display: none;
   }

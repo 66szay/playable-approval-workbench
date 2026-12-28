@@ -17,12 +17,13 @@ export function createObjectModel() {
 // Single full-edition document. Keep review history when replacing the preview.
 export function createState() {
   return {
-    review: { sessions: [], active: null, browseId: null, filter: 'review', captureTimers: new Map() },
+    review: { sessions: [], active: null, browseId: null, filter: 'review', captures: new Set() },
     player: {
       iframe: null,
       ready: false,
       paused: false,
       picking: false,
+      pickBottom: false,
       capabilities: {},
       metric: {},
       epoch: 0,

@@ -129,7 +129,7 @@ export function bindObjectNote({ state, request, pauseForEdit, objectRef, toast,
   anchorObjectNote(button, dialog);
 
   function update() {
-    submit.disabled = !draft?.targets || !input.value.trim();
+    $('object-note-draft').disabled = submit.disabled = !draft?.targets || !input.value.trim();
   }
   function display(targets, context) {
     const label = context.recordedFrame ? '历史帧 #' + context.recordedFrame : '现场帧 ' + context.frame;
@@ -223,6 +223,6 @@ export function bindObjectNote({ state, request, pauseForEdit, objectRef, toast,
       note.recorded !== tools.timeline.current
     )
       return toast('试玩或历史画面已切换，请重新选择对象');
-    save(input.value.trim(), note);
+    save(input.value.trim(), note, event.submitter === submit);
   };
 }

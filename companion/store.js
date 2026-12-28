@@ -5,8 +5,10 @@ import { check, now, id, sha, digest } from './common.js';
 // One DB per canonical project. Do not index the whole source tree or write
 // approval metadata into the model's working directory.
 export class Store {
-  constructor(project) {
+  constructor(project, onRead) {
     this.project = project;
+    this.onRead = onRead;
+    this.sendingReviews = new Set();
     this.db = new DatabaseSync(join(project.home, 'workbench.sqlite'));
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY,v TEXT NOT NULL);
@@ -16,6 +18,12 @@ export class Store {
         hash TEXT, title TEXT NOT NULL, payload TEXT NOT NULL, at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS by_source_hash ON events(hash,seq);
+      CREATE TABLE IF NOT EXISTS review_state (
+        event_id TEXT PRIMARY KEY REFERENCES events(id), read_at TEXT, revision INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS review_fingerprints (
+        fingerprint TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id)
+      );
       CREATE TABLE IF NOT EXISTS previews (hash TEXT PRIMARY KEY, bytes BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, bytes BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS jobs (
@@ -31,6 +39,17 @@ export class Store {
       );`);
     check(!this.get('projectId') || this.get('projectId') === project.id, '项目标识不匹配');
     this.set('projectId', project.id);
+    // Older installations already have accepted citations across many threads.
+    // Do not infer a read from the existence of a review or from a UI preview.
+    if (!this.get('reviewReadsMigrated')) this.tx(() => {
+      this.db.exec(`INSERT OR IGNORE INTO review_state(event_id,read_at)
+        SELECT e.id, MIN(COALESCE(json_extract(m.payload,'$.at'),e.at))
+        FROM messages AS m, json_each(m.payload,'$.reviewIds') AS r
+        JOIN events AS e ON e.id=r.value
+        WHERE json_extract(m.payload,'$.type')='user' AND e.kind LIKE 'review.%'
+        GROUP BY e.id`);
+      this.set('reviewReadsMigrated', true);
+    });
   }
   close() {
     this.db.close();
@@ -64,15 +83,30 @@ export class Store {
     if (!r.changes) return null;
     return { seq: Number(r.lastInsertRowid), id: eventId, kind, hash, title, source, at };
   }
-  list({ afterSeq = 0, limit = 30, kinds = [], hash = null, newest = false } = {}) {
+  list({ afterSeq = 0, beforeSeq, limit = 30, kinds = [], hash = null, newest = false, workbench = false, read } = {}) {
+    // The local UI reconciles delayed attachments and acknowledgements without
+    // reading entire drawings or putting any screenshot bytes in the event list.
+    const details = workbench ? `,
+      substr(coalesce(json_extract(payload,'$.row.target.name'),
+        json_extract(payload,'$.row.targets[0].name'),
+        json_extract(payload,'$.history_proposals[0].targets[0].name')),1,80) AS targetName,
+      json_type(payload,'$.row.screenshot.dataUrl') = 'text' AS hasScreenshot,
+      substr(json_extract(payload,'$.sessionId'),1,100) AS sessionId,
+      substr(json_extract(payload,'$.row.id'),1,100) AS rowId` : '';
     const sql =
-      "SELECT seq,id,kind,hash,title,source,at,json_extract(payload,'$.row.supersededBy') AS supersededBy FROM events WHERE seq>?" +
+      "SELECT seq,id,kind,hash,title,source,at,read_at AS readAt,COALESCE(revision,0) AS revision," +
+      "json_extract(payload,'$.row.supersededBy') AS supersededBy" +
+      details + ' FROM events LEFT JOIN review_state ON event_id=id WHERE seq>?' +
+      (beforeSeq == null ? '' : ' AND seq<?') +
+      (read == null ? '' : read ? ' AND read_at IS NOT NULL' : ' AND read_at IS NULL') +
       (hash ? ' AND hash=?' : '') +
       (kinds.length ? ' AND kind IN (' + kinds.map(() => '?').join(',') + ')' : '') +
       ' ORDER BY seq ' +
       (newest ? 'DESC' : 'ASC') +
       ' LIMIT ?';
-    const events = this.db.prepare(sql).all(afterSeq, ...(hash ? [hash] : []), ...kinds, limit);
+    const events = this.db.prepare(sql).all(
+      afterSeq, ...(beforeSeq == null ? [] : [beforeSeq]), ...(hash ? [hash] : []), ...kinds, limit,
+    );
     return {
       events,
       nextSeq: events.length ? events[newest ? 0 : events.length - 1].seq : afterSeq,
@@ -84,10 +118,17 @@ export class Store {
   }
   review(eventId) {
     const row = this.db
-      .prepare('SELECT seq,id,kind,hash,title,source,at,payload FROM events WHERE id=?')
+      .prepare(`SELECT seq,id,kind,hash,title,source,at,payload,read_at AS readAt,COALESCE(revision,0) AS revision
+        FROM events LEFT JOIN review_state ON event_id=id WHERE id=?`)
       .get(eventId);
     check(row, '没有找到这条记录', 'NOT_FOUND', 404);
     return { ...row, payload: JSON.parse(row.payload) };
+  }
+  markRead(ids, at = now()) {
+    const update = this.db.prepare(`INSERT INTO review_state(event_id, read_at) VALUES(?,?)
+      ON CONFLICT(event_id) DO UPDATE SET read_at=excluded.read_at WHERE read_at IS NULL`);
+    const changed = ids.filter((id) => update.run(id, at).changes);
+    if (changed.length) this.onRead?.(changed);
   }
   decision(hash) {
     const records = this.db
@@ -194,19 +235,54 @@ export class Store {
     this.set('lastThread', threadId);
   }
   message(threadId, item) {
-    this.db
-      .prepare(
-        `INSERT INTO messages(thread_id,item_id,payload) VALUES(?,?,?)
-      ON CONFLICT(thread_id,item_id) DO UPDATE SET payload=excluded.payload`,
-      )
-      .run(threadId, item.id, JSON.stringify(item));
-    this.db.prepare('UPDATE threads SET updated=? WHERE id=?').run(now(), threadId);
+    const save = () => {
+      this.db.prepare(`INSERT INTO messages(thread_id,item_id,payload) VALUES(?,?,?)
+        ON CONFLICT(thread_id,item_id) DO UPDATE SET payload=excluded.payload`)
+        .run(threadId, item.id, JSON.stringify(item));
+      this.db.prepare('UPDATE threads SET updated=? WHERE id=?').run(now(), threadId);
+    };
+    if (item.type !== 'user' || !item.reviewIds?.length) return save();
+    // Persist the accepted message and the read receipts as a single commit.
+    this.tx(() => {
+      save();
+      this.markRead(item.reviewIds, item.at);
+    });
+  }
+  attachment(threadId, fileId) {
+    // A still-visible file can predate the latest page of 100 messages.
+    const r = this.db.prepare(`
+      SELECT f.value AS file FROM messages AS m, json_each(m.payload, '$.files') AS f
+      WHERE m.thread_id=? AND json_extract(m.payload, '$.type')='user'
+        AND json_extract(f.value, '$.id')=?
+      ORDER BY m.seq DESC LIMIT 1
+    `).get(threadId, fileId);
+    return r ? JSON.parse(r.file) : null;
+  }
+  previewMessage(threadId, itemId) {
+    if (typeof itemId !== 'string') return null;
+    const row = this.db.prepare('SELECT payload FROM messages WHERE thread_id=? AND item_id=?')
+      .get(threadId, itemId);
+    const item = row && JSON.parse(row.payload);
+    return item?.type === 'preview' ? item : null;
   }
   messages(threadId) {
+    // Long builds can have hundreds of tool events. Keep the recent deliveries
+    // with their final answers even when the actions have left the history page.
     return this.db
-      .prepare('SELECT payload FROM messages WHERE thread_id=? ORDER BY seq DESC LIMIT 100')
-      .all(threadId)
-      .reverse()
+      .prepare(`
+        WITH recent AS (
+          SELECT seq FROM messages WHERE thread_id=?1 ORDER BY seq DESC LIMIT 100
+        ), cards AS (
+          SELECT seq, json_extract(payload, '$.replyId') AS reply FROM messages
+          WHERE thread_id=?1 AND item_id GLOB 'preview-*' AND json_extract(payload, '$.type')='preview'
+          ORDER BY seq DESC LIMIT 20
+        )
+        SELECT payload FROM messages WHERE seq IN (
+          SELECT seq FROM recent UNION SELECT seq FROM cards UNION
+          SELECT seq FROM messages WHERE thread_id=?1 AND item_id IN (SELECT reply FROM cards)
+        ) ORDER BY seq
+      `)
+      .all({ 1: threadId })
       .map((r) => JSON.parse(r.payload));
   }
 }

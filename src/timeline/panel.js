@@ -6,6 +6,18 @@ import { createKeyframes } from './keyframes.js';
 import { createStateView } from './state-view.js';
 import { validPicture } from '../runtime/picture.js';
 import { createPresentationTrack, nearestState } from './track.js';
+import { createSceneMenu } from '../ui/scene-menu.js';
+
+const recordingLabels = {
+  'mixed-2d': '混合 2D · 分帧读取样式',
+  'large-dom': '复杂 DOM · 分帧读取样式',
+  canvas: 'Canvas',
+  dom: 'DOM',
+  cocos: 'Cocos',
+  three: 'Three.js',
+  webgl: 'WebGL',
+  native: '游戏快照',
+};
 
 export function createTimeline({
   post,
@@ -20,6 +32,9 @@ export function createTimeline({
   toast,
   matchViewport,
   onRestore,
+  records,
+  events,
+  startStage,
   busy = () => false,
   canRestore = () => true,
 }) {
@@ -79,6 +94,8 @@ export function createTimeline({
     enabled = true,
     failed = false;
   let playing = false,
+    playbackHolds = 0,
+    heldAt = 0,
     playStart = 0,
     playFrom = 0,
     timer = 0,
@@ -87,6 +104,18 @@ export function createTimeline({
   const latest = () => track.points.at(-1);
   const current = () => cursor || latest();
   const nearest = (ms) => nearestState(track.points, ms);
+  const scenes = createSceneMenu({
+    track,
+    startStage,
+    records,
+    events,
+    position: () => cursor,
+    freeze,
+    select,
+    leave,
+    busy,
+    toast,
+  });
 
   function renderMarks() {
     keys.markers.render(track.points);
@@ -112,6 +141,7 @@ export function createTimeline({
       to = last?.ms || 0,
       ms = frame?.ms || 0;
     keys.markActive(frame);
+    scenes.update(cursor);
     seek.min = from;
     seek.max = to;
     seek.value = ms;
@@ -169,6 +199,7 @@ export function createTimeline({
             : '录制中';
     record.lastElementChild.textContent = status;
     const stats = history.stats();
+    delete record.dataset.profile;
     const size = (n) => (n / 1048576).toFixed(1) + ' MiB';
     record.title =
       (failed ? '当前画面无法读取。' : frame?.surface === 'canvas-only' ? '仅录到画布。' : '') +
@@ -194,6 +225,12 @@ export function createTimeline({
         size(stats.indexBytes) +
         '。操作日志与游戏快照另计。点击' +
         (enabled ? '停止记录' : '恢复记录');
+      if (Object.hasOwn(recordingLabels, last.profile)) {
+        record.dataset.profile = last.profile;
+        record.title += '\n自动适配 · ' + recordingLabels[last.profile];
+        if (enabled && !paused && Number.isFinite(last.sampleInterval))
+          record.title += ' · 目标采样间隔 ' + Math.round(last.sampleInterval) + ' 毫秒';
+      }
       $('timeline-frame').title = record.title;
       if (cursor) {
         const labels = {
@@ -291,6 +328,7 @@ export function createTimeline({
 
   function schedule() {
     clearTimeout(timer);
+    if (playbackHolds) return;
     if (cursor?.stateOnly && !view.ready(cursor) && view.method !== 'unavailable') return;
     const points = track.points;
     const next = points[points.indexOf(cursor) + 1];
@@ -313,6 +351,20 @@ export function createTimeline({
       if (move(due?.serial > next.serial ? due : next)) schedule();
       else freeze();
     }, delay);
+  }
+  // Keep the current cursor and play/pause choice untouched. Otherwise the
+  // wall-clock scheduler would skip history while the reference was open.
+  function holdPlayback() {
+    const owner = session;
+    if (!playbackHolds++) {
+      heldAt = performance.now();
+      clearTimeout(timer);
+    }
+    return () => {
+      if (owner !== session || --playbackHolds || !playing) return;
+      playStart += performance.now() - heldAt;
+      schedule();
+    };
   }
   function freeze() {
     if (playing) {
@@ -375,6 +427,7 @@ export function createTimeline({
     restore.hidden = !cancel.hidden;
     $('timeline-screen').inert = value;
     $('game-actions').inert = value;
+    $('scene-switch').disabled = value;
   }
   restore.onclick = async () => {
     if (!cursor?.canRestore || restore.disabled || restoring || busy()) return;
@@ -630,12 +683,14 @@ export function createTimeline({
     return cursor;
   }
   function reset() {
+    scenes.close();
     onReset?.();
     parameters = [];
     stateBytes = 0;
     abort?.abort();
     abort = null;
     ++session;
+    playbackHolds = 0;
     generation = 0;
     lock(false);
     stop();
@@ -654,8 +709,10 @@ export function createTimeline({
   reset();
   return {
     receive,
+    setPreview: scenes.setPreview,
     reset,
     freeze,
+    holdPlayback,
     mark,
     inspection,
     jump,

@@ -10,7 +10,7 @@ const phases = {
 };
 const fields = [
   ['project', '开发目录', '未绑定 · 使用独立练习目录'],
-  ['entry', '试玩入口', '自动查找 dist/index.html 或 index.html'],
+  ['entry', '试玩入口', '按构建配置或自动查找 dist/index.html、index.html'],
   ['profile', '构建配置', '可选 · 仅选择你信任的构建 JSON'],
   ['inbox', '审批收件', '使用当前开发目录的独立收件箱'],
   ['codex', 'Codex 程序', '自动识别桌面 Codex'],
@@ -20,10 +20,11 @@ export function mountDesktop({
   state,
   offline,
   confirmLeave,
+  hasDraft,
   toast,
-  sync,
   openChat,
   projectChanged,
+  projectApplied,
 }) {
   const pipe = window.chrome.webview,
     dialog = $('ds-dialog');
@@ -52,13 +53,14 @@ export function mountDesktop({
   }
   function canStop() {
     const s = state();
-    const busy = s?.chat?.busy || s?.jobs?.some((j) => ['queued', 'running'].includes(j.state));
+    const busy = s?.chat?.busy || s?.chat?.tabs?.some((tab) => tab.busy) ||
+      s?.jobs?.some((j) => ['queued', 'running'].includes(j.state));
     return !busy || confirm('Codex 或候选任务正在运行。继续会中断任务，已写入的文件会保留。确认继续？');
   }
   async function confirmClose(action) {
     try {
       if (!canStop()) return false;
-      if ($('co-text').value.trim() && !confirm(action + '会清空未发送的对话草稿。是否继续？')) return false;
+      if (hasDraft() && !confirm(action + '会清空未发送的对话草稿。是否继续？')) return false;
       return await confirmLeave(action);
     } catch (error) {
       message('工作区未能保存 · ' + error.message);
@@ -76,6 +78,8 @@ export function mountDesktop({
     $('ds-status').textContent = phases[phase];
     $('ds-status').title = running ? address : reason;
     $('ds-power').textContent = running ? '停止服务' : '启动服务';
+    $('ds-power').title = running ? '停止服务 · Ctrl+Alt+X' : '启动服务 · Ctrl+Alt+R';
+    $('ds-power').setAttribute('aria-keyshortcuts', running ? 'Control+Alt+X' : 'Control+Alt+R');
     $('ds-power').disabled = disabled;
     $('ds-restart').disabled = !running;
     $('ds-settings').disabled = $('ds-root').disabled = disabled;
@@ -147,23 +151,19 @@ export function mountDesktop({
   $('ds-cancel').onclick = $('ds-close').onclick = () => dialog.close();
   $('ds-inbox').onclick = () => post('open/inbox');
   $('ds-output').onclick = () => post('open/output');
-  window.addEventListener('workbench-project-open', ({ detail }) => {
-    if (!canStop() || ($('co-text').value.trim() && !confirm('切换开发目录会清空未发送的对话，继续？'))) {
-      message('协同服务仍绑定原目录，请在协同设置中切换开发目录。');
-      return;
+  function bindProject(key) {
+    if (!canStop() || (hasDraft() && !confirm('切换开发目录会清空未发送的对话，继续？'))) {
+      return false;
     }
-    try {
-      draft = {};
-      post('bindProject/' + detail);
-    } catch {
-      message('请在协同设置中选择当前工程目录。');
-    }
-  });
+    draft = {};
+    post('bindProject/' + key);
+    return true;
+  }
   $('ds-apply').onclick = () => {
     if (!canStop()) return;
     if (
       settings.project !== draft.project &&
-      $('co-text').value.trim() &&
+      hasDraft() &&
       !confirm('切换开发目录会清空尚未发送的对话草稿和引用，是否继续？')
     )
       return;
@@ -211,8 +211,11 @@ export function mountDesktop({
         message(warning());
         break;
       case 'applied':
+        if (packet.projectKey) {
+          projectApplied(packet.projectKey);
+          break;
+        }
         if (draft.project !== settings.project) {
-          sync.changeProject();
           projectChanged();
         }
         dialog.close();
@@ -233,6 +236,11 @@ export function mountDesktop({
   });
   post('hello');
   return {
+    bindProject,
+    control(action) {
+      if (phase === 'running') $(action === 'stop' ? 'ds-power' : 'ds-restart').click();
+      else if (action === 'restart') $('ds-power').click();
+    },
     offline(error) {
       pairError = error;
       render();

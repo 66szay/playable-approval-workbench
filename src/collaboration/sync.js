@@ -1,7 +1,7 @@
 import { readKey, writeKey } from '../storage/database.js';
 import { desktop, hashText } from './client.js';
 
-export function createSync({ client, capture, current, notice, refresh }) {
+export function createSync({ client, capture, current, notice, refresh, submitted, received }) {
   let previous = null,
     revision = 0,
     accepted = -1,
@@ -18,14 +18,21 @@ export function createSync({ client, capture, current, notice, refresh }) {
     lastSourceHash,
     heldSource,
     detached = false,
-    switchingProject = false;
-  function changeProject() {
+    switchingProject = false,
+    opening = null,
+    projectEpoch = 0;
+  function changeProject(managed = false) {
     detach();
+    projectEpoch++;
     switchingProject = true;
-    heldSource = current();
+    // Opening a workbench project launches its own preview. Manually changing
+    // the development directory leaves the old preview on screen instead.
+    opening = managed ? { reports: [] } : null;
+    heldSource = opening ? null : current();
+    if (!projectId) queue = [];
   }
   function canQueue() {
-    return !switchingProject && !held() && (client.paired || (desktop && !!projectId));
+    return !!opening || (!switchingProject && !held() && (client.paired || (desktop && !!projectId)));
   }
   function detach() {
     detached = true;
@@ -53,13 +60,16 @@ export function createSync({ client, capture, current, notice, refresh }) {
         notice('协同服务已停，' + queue.length + ' 条记录已暂存，重连原开发目录后同步。', true);
       return;
     }
-    while (queue.length) {
+    while (queue.length && !detached) {
+      const epoch = projectEpoch;
+      let receipt;
       try {
-        await client.request('report', queue[0]);
+        receipt = await client.request('report', queue[0]);
       } catch (e) {
         if (e.status === 400 || e.status === 409 || e.status === 413) {
           // A malformed/oversized record must not block all later approvals.
           const rejected = queue.shift();
+          if (epoch === projectEpoch) received?.(rejected, null);
           await writeKey('settings', storage() + '.rejected', rejected).catch(() => {});
           await persist();
           notice('这条记录未被接收，请保留导出的 JSON · ' + e.message, true);
@@ -71,8 +81,9 @@ export function createSync({ client, capture, current, notice, refresh }) {
         retry = setTimeout(() => addToOutbox(), 5000);
         return;
       }
-      queue.shift();
+      const sent = queue.shift();
       await persist();
+      if (epoch === projectEpoch) received?.(sent, receipt);
     }
     refresh();
   }
@@ -103,32 +114,48 @@ export function createSync({ client, capture, current, notice, refresh }) {
       .catch((error) => notice(error.message));
     return outboxTask;
   }
+  function enqueueReport(data) {
+    if (opening) {
+      opening.reports.push(data);
+      return;
+    }
+    addToOutbox(data);
+  }
   function report(data) {
     if (!canQueue()) return;
-    addToOutbox(structuredClone(data));
+    submitted?.(data);
+    enqueueReport(structuredClone(data));
   }
-  function record(row, session) {
+  function record(row, session, attachment) {
     if (!canQueue() || !['annotation', 'historyProposal', 'rewind'].includes(row.kind)) return;
     const original = capture.original();
     if (!original) return;
-    const copy = structuredClone(row);
-    const sessionId = session.id;
-    const target = projectId;
+    const data = { format: 'workbench-note', version: 1, sessionId: session.id, row: structuredClone(row) };
+    const target = projectEpoch;
+    // Show a pending chip immediately, even for a large first import.
+    submitted?.(data);
     // A note can be queued before the browser's session fingerprint resolves.
     if (original !== lastSource) {
       lastSource = original;
       lastSourceHash = hashText(original);
     }
-    lastSourceHash
-      .then(
-        (hash) =>
-          target === projectId &&
-          report({ format: 'workbench-note', version: 1, hash, sessionId, row: copy }),
-      )
-      .catch((e) => notice(e.message));
+    Promise.all([lastSourceHash, attachment]).then(([hash]) => {
+      if (target !== projectEpoch) return;
+      // Send the final context and its original picture as one piece of evidence.
+      if (attachment) data.row = structuredClone(row);
+      enqueueReport({ ...data, hash });
+    }).catch((e) => {
+      if (target !== projectEpoch) return;
+      received?.(data, null);
+      notice(e.message);
+    });
   }
   function serialize(task) {
-    const result = sequence.then(task, task);
+    const epoch = projectEpoch;
+    const result = sequence.then(() => {
+      if (epoch !== projectEpoch) throw Error('工程已切换');
+      return task();
+    });
     sequence = result.catch(() => {});
     return result;
   }
@@ -173,6 +200,7 @@ export function createSync({ client, capture, current, notice, refresh }) {
         blobs.set(working, html);
         items.push({ name, hash, working });
       }
+      if (marker !== revision) throw Error('包体已变化，正在重新同步');
       const { hashes } = await client.request('missing', { hashes: [...blobs.keys()] });
       for (const hash of hashes) {
         if (marker !== revision) throw Error('包体已变化，正在重新同步');
@@ -201,10 +229,14 @@ export function createSync({ client, capture, current, notice, refresh }) {
     });
   }
   async function bind(state) {
-    if (projectId && state.project.id !== projectId && detached) {
+    const target = projectEpoch;
+    if (detached) {
       await Promise.all([sequence, outboxTask]);
+      if (target !== projectEpoch) return;
+    }
+    if (projectId && state.project.id !== projectId && detached) {
       projectId = state.project.id;
-      heldSource = current();
+      heldSource = opening ? null : current();
       localOnly = false;
       queue = [];
       lastSource = lastSourceHash = null;
@@ -212,8 +244,6 @@ export function createSync({ client, capture, current, notice, refresh }) {
       accepted = -1;
       if (heldSource) notice('已切换开发目录。当前预览尚未关联，请打开新入口或点击「同步」。', true);
     }
-    detached = false;
-    switchingProject = false;
     if (!projectId) {
       projectId = state.project.id;
       for (const held of queue.splice(0)) addToOutbox(held);
@@ -221,6 +251,14 @@ export function createSync({ client, capture, current, notice, refresh }) {
     if (state.project.id !== projectId) throw Error('工程已切换，请重新配对');
     exporter = state.exporters[window.reviewPackage.edition];
     previous = state.snapshot?.id || null;
+    resume();
+  }
+  function resume() {
+    detached = false;
+    switchingProject = false;
+    const reports = opening?.reports || [];
+    opening = null;
+    for (const report of reports) addToOutbox(report);
     addToOutbox();
     if (current()?.ready) {
       accepted = -1;
@@ -269,7 +307,7 @@ export function createSync({ client, capture, current, notice, refresh }) {
       return previous;
     },
     get pending() {
-      return queue.length;
+      return opening ? opening.reports.length : queue.length;
     },
     get dirty() {
       return dirty || accepted !== revision;

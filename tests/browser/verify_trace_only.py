@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
-from review_test_support import ROOT, WORKBENCH, live_frame, read_export
+from review_test_support import ROOT, WORKBENCH, annotation_image, live_frame, read_export
 
 # A visible video has no local state driver. The same button is moved through
 # alternating trace-only and ordinary DOM intervals with different identities.
@@ -113,6 +113,13 @@ def trace_only(page, out, edition):
     if edition == "full":
         expect(loc("#history-values")).to_be_hidden()
         expect(loc(".history-box")).to_have_count(0)
+    else:
+        loc("#brush-button").click()
+    loc("#note-text").fill("No local picture")
+    loc("#add-note").click()
+    row = next(r for r in read_export(page)["sessions"][0]["records"] if r.get("text") == "No local picture")
+    assert row["frameSource"] == "recording" and row["recordedFrame"]
+    assert "screenshot" not in row and row["screenshotOmitted"] == "state-only"
     check_no_probe(page)
     assert frame.evaluate("[ticks,step]") == [frozen, 0]
     loc("#timeline-live").click()
@@ -199,7 +206,10 @@ def mixed(page, out, edition):
         assert (
             row["recordedFrame"] == case["target"] and row["elapsedMs"] == case["ms"]
         ), row
-        assert row["frameSource"] == "recording" and "screenshot" not in row
+        assert row["frameSource"] == "recording"
+        image = annotation_image(row)
+        rgb = image.getpixel((image.width // 3, image.height // 3))
+        assert max(abs(x - y) for x, y in zip(rgb, case["rgb"])) < 12, (rgb, case["rgb"])
         if edition == "full":
             assert row["target"]["history"]["recordedFrame"] == case["target"]
             assert row["target"]["name"] == f"Phase {case['phase']}"

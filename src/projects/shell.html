@@ -8,6 +8,7 @@
 </div>
 <div id="pj-tools" hidden>
   <span id="pj-state" role="status"></span>
+  <button id="pj-update" type="button" data-pj="preview" class="accent-quiet" hidden>打开新版</button>
   <div id="pj-bar-actions">
     <button type="button" id="pj-save" data-pj="save" class="accent">保存新版本</button>
     <details class="pj-cmd" id="pj-export-cmd">
@@ -17,21 +18,22 @@
         <button type="button" data-pj="backup">工程备份</button>
       </div>
     </details>
-    <details class="pj-cmd">
-      <summary aria-label="工作台工具" title="知识库、配色、更新与使用指南">工具 <span>⌄</span></summary>
-      <div id="pj-tool-options">
-        <button type="button" data-pj="recent">切换工程</button>
-        <button type="button" data-pj="settings">工程设置</button>
+    <div id="pj-tool-options" role="group" aria-label="工作台工具">
+      <div id="pj-resource-tools" role="group" aria-label="参考与知识库">
+        <button type="button" id="co-references" aria-haspopup="dialog" aria-label="参考作品" title="参考作品 · 预览、管理与引用素材">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="3" width="15" height="14" rx="2" />
+            <path d="M3 7v12a2 2 0 0 0 2 2h12M12 7l5 3-5 3z" />
+          </svg>
+        </button>
       </div>
-    </details>
-    <button
-      type="button"
-      id="pj-open-folder"
-      data-pj="open-folder"
-      title="打开工程文件夹"
-      aria-label="打开工程文件夹"
-      hidden
-    ></button>
+      <div id="pj-preference-tools" role="group" aria-label="工作台设置与帮助"></div>
+      <div id="pj-project-tools" role="group" aria-label="工程管理">
+        <button type="button" data-pj="recent" title="切换工程" aria-label="切换工程" aria-haspopup="dialog"></button>
+        <button type="button" data-pj="settings" title="工程设置" aria-label="工程设置" aria-haspopup="dialog"></button>
+        <button type="button" id="pj-open-folder" data-pj="open-folder" title="打开工程文件夹" aria-label="打开工程文件夹" hidden></button>
+      </div>
+    </div>
   </div>
 </div>
 <dialog id="pj-dialog" aria-labelledby="pj-title">

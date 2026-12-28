@@ -77,7 +77,8 @@ export function createStatePreviews(request) {
     busy = true;
     let result;
     try {
-      const data = await request('statePreview', { serial: frame.serial });
+      const card = [...jobs.get(frame)].every((canvas) => canvas.closest('.tl-key'));
+      const data = await request('statePreview', { serial: frame.serial, action: card ? 'card' : 'hover' });
       const bitmap = data?.bitmap;
       if (
         token !== generation ||
@@ -93,7 +94,7 @@ export function createStatePreviews(request) {
     } finally {
       busy = false;
       if (token === generation) {
-        if (result?.bitmap) {
+        if (result?.bitmap && !result.compact) {
           cache.set(frame, result);
           if (cache.size > 16) {
             const oldest = cache.keys().next().value;
@@ -104,6 +105,14 @@ export function createStatePreviews(request) {
         const pending = jobs.get(frame);
         jobs.delete(frame);
         for (const target of pending || []) paint(target, frame, result);
+        // A hover may have joined a card request while it was in flight.
+        // Never reuse the inexpensive live miniature as the detailed preview.
+        if (result?.compact) {
+          result.bitmap?.close();
+          for (const target of pending || [])
+            if (targets.get(target) === frame && target.isConnected && !target.closest('.tl-key'))
+              show(target, frame);
+        }
       }
       schedule();
     }

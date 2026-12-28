@@ -36,9 +36,10 @@
       <label class="sr-only" for="object-note-text">对象批注内容</label>
       <textarea id="object-note-text" rows="4" maxlength="12000" placeholder="描述所选对象在这一帧的问题或期望效果…" autofocus required></textarea>
       <div class="note-actions">
-        <span class="quiet">Ctrl / ⌘ + Enter 保存</span>
+        <span class="quiet">Ctrl / ⌘ + Enter 存草稿</span>
         <button id="object-note-cancel" type="button">取消</button>
-        <button id="object-note-save" class="accent" type="submit" disabled>保存批注</button>
+        <button id="object-note-draft" type="submit" disabled>存草稿</button>
+        <button id="object-note-save" class="accent" type="submit" disabled>提交批注</button>
       </div>
     </form>
   </dialog>
@@ -82,10 +83,11 @@
         <kbd>P</kbd>
       </button>
       <button id="pick-multiple" type="button" title="连续点击画面中的对象，加入或移出选区" aria-pressed="false" disabled="">多选</button>
+      <button id="pick-bottom" type="button" aria-label="穿透选择" title="穿透选择 · 单击选中最底层对象，按住 Alt 连续单击可逐层轮选" aria-pressed="false" disabled>穿透</button>
     </div>
     <div id="brush-tools" role="group" aria-label="画笔工具">
       {{include:ui/brush-fields}}
-      <button id="brush-save" class="accent-quiet" type="button" disabled>记录画笔</button>
+      <button id="brush-save" class="accent-quiet" type="button" disabled>提交画笔</button>
     </div>
     <span id="timeline-stats"></span>
     <div class="metrics" aria-label="运行统计">

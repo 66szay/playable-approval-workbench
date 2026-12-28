@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from review_test_support import ROOT, WORKBENCH, drag_axis, live_frame, read_export
+from review_test_support import ROOT, WORKBENCH, annotation_image, drag_axis, live_frame, read_export
 from verify_html_replay import fixture, point, restore, resume, state
 from verify_state_2d import MEASURE, OBSERVE, summary
 from verify_world_camera import difference
@@ -75,7 +75,10 @@ def test_scene(browser, kind, out):
     assert len({r["name"] for r in readings}) == 2
     loc("#history-save").click()
     record = read_export(page)["sessions"][0]["records"][-1]
-    assert record["target"]["history"]["source"] == "state-hit" and "screenshot" not in record
+    assert record["target"]["history"]["source"] == "state-hit"
+    image = annotation_image(record)
+    r, g, b = image.getpixel((image.width // 4, image.height // 2))
+    assert r > 195 and b < 95, (kind, r, g, b)  # historical red tile, not live blue or a wireframe
     assert record["recordedFrame"] == early["serial"]
     assert original == live_frame(page) and state(page) == latest["state"]
     assert loc("#replay-candidate").count() == 0

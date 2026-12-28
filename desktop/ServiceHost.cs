@@ -82,7 +82,9 @@ namespace PlayableWorkbench
                     dataDir = home,
                     project = settings.project,
                     entry = settings.entry,
-                    profile = settings.profile,
+                    // Let the service validate the managed build.json inside
+                    // the project just as it does for browser-bound projects.
+                    profile = settings.managedProfile ? null : settings.profile,
                     managedProfile = settings.managedProfile,
                     inbox = settings.inbox,
                     codex = settings.codex,

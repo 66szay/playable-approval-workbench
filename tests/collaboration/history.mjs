@@ -33,6 +33,7 @@ async function check(edition) {
   mkdirSync(project);
   writeFileSync(join(project, 'index.html'), demo);
   let turn;
+  let requests = 0;
   const service = await startService({
     project,
     port: 0,
@@ -55,7 +56,7 @@ async function check(edition) {
           };
         if (method === 'turn/start') {
           turn = p;
-          const result = { id: 'turn', status: 'completed' };
+          const result = { id: 'turn-' + ++requests, status: 'completed' };
           cfg.onEvent('turn/completed', { threadId: 'test', turn: result });
           return { turn: result };
         }
@@ -85,6 +86,9 @@ async function check(edition) {
         }
       });
     });
+    await click('#co-agent');
+    await click('.co-choice[data-mode=read-only]');
+    await $('#codex-pane[data-mode=read]').waitFor();
     await click('#co-entry');
     await page.waitForFunction(() => samples.length > 2 && !document.querySelector('#pause-button').disabled);
     await click('#pause-button');
@@ -128,11 +132,33 @@ async function check(edition) {
     assert(turn, 'no message received by local fixture');
     assert.equal(turn.input.find((x) => x.type === 'image').url, preview);
     assert(turn.input[0].text.includes('"recordedFrame":' + first.serial));
+    // A fast send must wait for the actual picture, even on a slow connection.
+    let release;
+    const hold = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/report', async (route) => {
+      if (route.request().postDataJSON()?.row?.screenshot) await hold;
+      await route.continue();
+    });
     if (edition === 'full') await click('[data-work=review]');
     else await click('#brush-button');
     await $('#note-text').fill('历史帧截图测试');
     await click('#add-note');
     if (edition === 'lite') await click('#close-note');
+    await click('#co-tab');
+    await $('.co-chip-view').waitFor();
+    await $('#co-ref-hint').waitFor();
+    try {
+      await click('#co-send');
+      await delay(320);
+      assert.equal(requests, 1);
+    } finally {
+      release();
+    }
+    await $('.co-msg[data-feedback] .co-feedback-copy').waitFor();
+    assert.equal(requests, 2);
+    assert.equal(turn.input.length, 2);
+    assert.equal(turn.input[1].url, preview);
+    assert.match(turn.input[0].text, /历史帧截图测试/);
     let detail;
     for (let i = 0; i < 90; i++) {
       const events = service.store.list({ kinds: ['review.annotation'] }).events;
@@ -146,6 +172,11 @@ async function check(edition) {
       await delay(120);
     }
     assert(detail?.bound && detail.hasImage);
+    await $('.co-feedback-image img[src]').waitFor();
+    assert.equal(await $('.co-feedback-image img').getAttribute('src'), preview);
+    assert.equal(await $('.co-chip-view').count(), 0);
+    assert.equal(await $('.co-feedback-line').count(), 1);
+    await page.screenshot({ path: join(out, 'feedback-late-' + edition + '.png') });
     assert.deepEqual(errors, []);
     return {
       edition,
@@ -156,6 +187,7 @@ async function check(edition) {
       matchedAttachment: true,
       bound: detail.bound,
       receivedImage: detail.hasImage,
+      lateScreenshot: true,
       provider: 'in-process test double',
     };
   } catch (e) {

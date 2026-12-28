@@ -12,6 +12,21 @@ from review_test_support import WORKBENCH, live_frame
 from verify_editable_replay import gesture, wait_draw
 from verify_state_2d import OBSERVE
 
+# Each move is a tap (None) or a drag to a cell, which may be empty.
+OPENINGS = {
+    14: [(4, None), (12, 8), (4, 5), (0, None), (10, None), (13, None), (3, None)],
+    16: [
+        (5, 6),
+        (4, None),
+        (12, 8),
+        (0, None),
+        (1, None),
+        (10, None),
+        (13, None),
+        (3, None),
+    ],
+}
+
 OBSERVE_PAIR = """() => {
   window.pairIndices = {};
   window.pairShows = {};
@@ -92,9 +107,16 @@ def run(page, game, out, report, stage):
     loc("#file-input").set_input_files(game.resolve())
     expect(loc("#timeline-prev")).to_be_enabled(timeout=30000)
     frame = live_frame(page)
-    frame.wait_for_function("""document.querySelectorAll('#tiles .piece').length===16 &&
+    frame.wait_for_function("""[14,16].includes(document.querySelectorAll('#tiles .piece').length) &&
         document.querySelector('.stage')?.dataset.step==='1' &&
         document.querySelector('#board')?.dataset.phase==='idle'""")
+    cells = frame.locator("#tiles .piece").evaluate_all(
+        "els=>els.map(el=>+el.dataset.index)"
+    )
+    count = report["openingCount"] = len(cells)
+    moves = OPENINGS[count]
+    vacant = {5, 6} if count == 14 else set()
+    assert set(cells) == set(range(16)) - vacant, cells
 
     def pause():
         # Let the tutorial spotlight and the previous turn's receipt finish.
@@ -108,7 +130,15 @@ def run(page, game, out, report, stage):
         return page.evaluate("samples.at(-1)")
 
     def center(index):
-        b = frame.locator(f'#tiles .piece[data-index="{index}"]').bounding_box()
+        piece = frame.locator(f'#tiles .piece[data-index="{index}"]')
+        if index in vacant and not piece.count():
+            # The winter opening slides the scissors into a vacant cell.
+            board = frame.locator("#tiles").bounding_box()
+            return (
+                board["x"] + (index % 4 + 0.5) * board["width"] / 4,
+                board["y"] + (index // 4 + 0.5) * board["height"] / 4,
+            )
+        b = piece.bounding_box()
         return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
 
     def pair(start, end, remaining):
@@ -135,38 +165,42 @@ def run(page, game, out, report, stage):
             out / "opening",
             report["opening"],
             failures,
-            False,
+            count,
+            moves[0],
         )
     else:
-        pair(5, 6, 14)
+        pair(*moves[0], count - 2)
     if stage != "opening":
-        # Tap the left spade, push the bottle up, then clear the five open pairs.
-        for start, end, remaining in [
-            (4, None, 12),
-            (12, 8, 10),
-            (0, None, 8),
-            (1, None, 6),
-            (10, None, 4),
-            (13, None, 2),
-            (3, None, 80),
-        ]:
-            pair(start, end, remaining)
+        for turn, move in enumerate(moves[1:], start=2):
+            remaining = count - 2 * turn
+            pair(*move, remaining or 80)
         assert frame.locator(".sheet").get_attribute("data-level") == "2"
         report["board"] = {}
-        audit(page, frame, pause, pair, out / "board", report["board"], failures, True)
+        audit(
+            page,
+            frame,
+            pause,
+            pair,
+            out / "board",
+            report["board"],
+            failures,
+            80,
+            (5, 13),
+        )
     assert not failures, failures
 
 
-def audit(page, frame, pause, pair, out, report, failures, large):
+def audit(page, frame, pause, pair, out, report, failures, count, move):
     out.mkdir(exist_ok=True, parents=True)
     loc = page.locator
     first = report["first"] = pause()
     opening = frame.evaluate(BOARD)
-    count = 80 if large else 16
+    large = count == 80
     assert len(opening["pieces"]) == count
-    start, end = (5, 13) if large else (5, 6)
+    start, end = move
+    target = start if end is None else end
     tile = report["target"] = next(
-        n for n in opening["pieces"] if n["index"] == str(end)
+        n for n in opening["pieces"] if n["index"] == str(target)
     )
     early = screenshot(page, out, "01-paused", True)
     loc("#pause-button").click()
@@ -204,8 +238,7 @@ def audit(page, frame, pause, pair, out, report, failures, large):
     original = screenshot(page, out, "03-replay")
     report["size"] = early.size
     report["pixels"] = deltas = {}
-    # The wooden counter below the stage exposes a missing body background.
-    # C2 is inside the cut-out of the CSS spotlight, unlike the darkened board.
+    # Check the body behind the stage and the highlighted tutorial piece.
     for key, rect, limit in [
         ("frame", (0, 0, 1, 1), 4.0),
         (
@@ -323,8 +356,9 @@ def check_grid(page, opening, rows, shown, surface, report, failures):
     picked = report["picks"] = {}
     # Use a coprime stride so the previous piece's object-note button does
     # not cover the next click. A successful tree lookup alone is insufficient.
+    stride = 11 if len(targets) == 14 else 29
     for i in range(len(targets)):
-        piece = targets[(i * 29) % len(targets)]
+        piece = targets[(i * stride) % len(targets)]
         node = by_name.get(piece["name"])
         x, y, w, h = piece["box"]
         page.mouse.click(

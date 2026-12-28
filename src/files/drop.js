@@ -8,6 +8,7 @@ export const mountReviewFileDrop = function (importFile, toast, projectDrop) {
   workspace.append(hint);
   let previewPort = null;
   const playable = (file) => /\.(?:html?|zip)$/i.test(file?.name || '');
+  const assetCard = '.asset-card,.model-card[data-asset-path]';
   const fileDrag = (event) => event.dataTransfer?.types.includes('Files');
   function highlight(visible) {
     hint.hidden = !visible;
@@ -24,7 +25,7 @@ export const mountReviewFileDrop = function (importFile, toast, projectDrop) {
     if (!fileDrag(event) || event.target.closest?.('#pkg-drop')) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
-    highlight(!event.target.closest?.('.asset-card,dialog') && !document.querySelector('dialog[open]'));
+    highlight(!event.target.closest?.(assetCard + ',dialog,#co-chat') && !document.querySelector('dialog[open]'));
   }
   window.addEventListener('dragenter', hover);
   window.addEventListener('dragover', hover);
@@ -35,11 +36,13 @@ export const mountReviewFileDrop = function (importFile, toast, projectDrop) {
   window.addEventListener(
     'drop',
     (event) => {
-      if (!fileDrag(event) || event.target.closest?.('#pkg-drop,#knowledge,#pj-dialog')) return;
+      if (!fileDrag(event) || event.target.closest?.('#pkg-drop,#knowledge,#pj-dialog,#co-reference-library')) return;
       const files = event.dataTransfer.files;
       highlight(false);
+      // Chat handles its own file references, including HTML source attachments.
+      if (event.target.closest?.('#co-chat')) return;
       // Media dropped on a resource card belongs to that card's replacement handler.
-      if (event.target.closest?.('.asset-card') && !playable(files[0])) return;
+      if (event.target.closest?.(assetCard) && !playable(files[0])) return;
       event.preventDefault();
       event.stopPropagation();
       if (

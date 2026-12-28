@@ -11,14 +11,16 @@ export function createPackages({
   profiles: parameterProfiles,
   exportSource,
   reviewFrame,
+  request,
   onReport,
+  staged,
   changed,
   inProject,
   packageRoot,
   exported,
 }) {
   const $ = (id) => document.getElementById('pkg-' + id);
-  const showApproval = createApprovalDialog($, downloadJSON, reviewFrame, onReport);
+  const showApproval = createApprovalDialog($, downloadJSON, reviewFrame, onReport, request, staged);
   const entries = [],
     profiles = new Map();
   let active,
@@ -205,7 +207,7 @@ export function createPackages({
     const name = safeName(stem($('name').value.trim() || base.name));
     const handle = mode === 'save' ? await chooseTarget(name, entries.length > 1) : null;
     if (base !== active) throw Error('基准包发生变化，请重新操作');
-    const { results, count, note } = await prepare(base, status);
+    const { results, previews, count, note } = await prepare(base, status, mode !== 'apply');
     if (mode !== 'apply') {
       await saveBatch(name, results, handle);
       exported?.(
@@ -215,7 +217,7 @@ export function createPackages({
         })),
       );
     }
-    for (const [item, html] of results) Object.assign(item, { html, note });
+    for (const [item, html] of previews) Object.assign(item, { html, note });
     changed?.();
     status(
       (mode === 'apply' ? '已应用' : '已导出') +
@@ -228,7 +230,7 @@ export function createPackages({
     );
   }
 
-  async function prepare(base, report) {
+  async function prepare(base, report, forExport) {
     const { params } = await snapshot();
     const { values } = parameterProfiles.create(params, '批量', true);
     const prepared = await prepareBatch({
@@ -240,6 +242,7 @@ export function createPackages({
       writeParams: withParams,
       probe: probeStartup,
       status: report,
+      forExport,
     });
     if (base !== active) throw Error('基准包发生变化，请重新操作');
     return prepared;
@@ -263,7 +266,7 @@ export function createPackages({
           const { html, name } = await snapshot(false);
           return [{ name, html }];
         }
-        const { results } = await prepare(active, report);
+        const { results } = await prepare(active, report, true);
         return Array.from(results, ([item, html]) => ({ name: item.name, html }));
       } finally {
         busy = false;
@@ -287,6 +290,10 @@ export function createPackages({
   render();
   return {
     opened,
+    async resumeApproval(hash) {
+      if (busy || !active) throw Error('请先打开这份草稿对应的原件。');
+      await showApproval(await snapshot(), hash);
+    },
     snapshots(html) {
       return [active, ...entries.filter((item) => item !== active)].filter(Boolean).map((item) => ({
         name: item.originalName || item.name,

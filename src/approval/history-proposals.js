@@ -107,7 +107,7 @@ export function localVectors(node) {
 // Values come exclusively from the recorded sample. Never consult the live
 // parameter bridge or infer a local transform from screen/world coordinates.
 export function makeProposal(frame, nodes, edits, values, note) {
-  const targets = nodes.map(({ id, name, path, kind, history, instance, rotationOrder }, i) => ({
+  const targets = nodes.map(({ id, name, path, kind, history, instance, rotationOrder, bounds }, i) => ({
     id,
     name,
     path,
@@ -115,6 +115,7 @@ export function makeProposal(frame, nodes, edits, values, note) {
     history,
     instance,
     rotationOrder,
+    ...(bounds ? { bounds } : {}),
     space: transformSpace(nodes[i]),
   }));
   const transforms = [],

@@ -17,6 +17,15 @@ body {margin:0} button {position:absolute;top:35%;width:20%;height:18%}
 <button id=edge data-review-name="Long name at the top right corner of the viewport">D</button>
 <script>window.hits=0; window.addEventListener('pointerdown',()=>hits++);</script>"""
 
+STACK = b"""<!doctype html><style>
+body {margin:0} main {position:absolute;inset:10%}
+button {position:absolute;inset:15%;background:tomato}
+#back {z-index:1} #middle {z-index:2} #front {z-index:3}
+#hidden {display:none}
+</style><main><button id=front>Front</button><button id=back>Back</button>
+<button id=middle>Middle</button><button id=hidden>Hidden</button></main>
+<script>window.hits=0; window.addEventListener('pointerdown',()=>hits++);</script>"""
+
 CANVAS = b"""<!doctype html><style>body {margin:0} canvas {width:100vw;height:100vh}</style>
 <canvas id="board" width=600 height=900></canvas>
 <script>
@@ -54,6 +63,63 @@ def pause(page):
     expect(select).to_have_attribute('id', 'pick-button')
     expect(select).to_have_attribute('aria-keyshortcuts', 'Q')
     expect(select).to_have_attribute('aria-pressed', 'true')
+
+
+def through_layers(page):
+    loc = page.locator
+    bottom = loc('#pick-bottom')
+    frame = load(page, 'layers.html', STACK)
+    expect(bottom).to_have_attribute('aria-pressed', 'false')
+    expect(loc('#timeline-prev')).to_be_enabled()
+    # Toggling from gameplay also enters selection. None of the underlying
+    # buttons may see a pointer event, even if their covering layer is skipped.
+    bottom.tap()
+    expect(bottom).to_have_attribute('aria-pressed', 'true')
+    expect(loc('#pick-button')).to_have_attribute('aria-pressed', 'true')
+    front = frame.locator('#front')
+    front.hover()
+    live_preview = loc('#viewport-preview > .pick-preview')
+    expect(live_preview).to_have_text('button#back')
+    back = live_preview.get_attribute('data-node-id')
+    front.tap()
+    expect(loc('#object-name')).to_have_text('button#back')
+    expect(loc('.tree-item[aria-pressed=true]')).to_have_attribute('data-node-id', back)
+    loc('#note-text').fill('covered object')
+    loc('#add-note').click()
+    records = read_export(page)['sessions'][0]['records']
+    assert next(r for r in records if r['kind'] == 'annotation')['target']['id'] == back
+    bottom.click()
+    front.click()
+    expect(loc('#object-name')).to_have_text('button#front')
+    # Alt also gives access to the containing group, excluded from bottom picks.
+    for name in ['button#middle', 'button#back', 'main', 'button#front']:
+        front.click(modifiers=['Alt'])
+        expect(loc('#object-name')).to_have_text(name)
+    bottom.click()
+    front.click(modifiers=['Control'])
+    expect(loc('#object-name')).to_have_text('已选 2 个对象')
+    expect(loc('#object-path')).to_contain_text('button#back')
+    loc('#pause-button').click()
+    expect(bottom).to_have_attribute('aria-pressed', 'false')
+    loc('#timeline-prev').click()
+    expect(loc('#timeline-screen')).to_have_attribute('data-picking', '')
+    image = loc('#timeline-image')
+    image.click()
+    expect(loc('#history-name')).to_have_text('button#front')
+    image.click(modifiers=['Alt'])
+    expect(loc('#history-name')).to_have_text('button#middle')
+    bottom.tap()
+    image.hover()
+    expect(loc('#timeline-screen .pick-preview')).to_have_text('button#back')
+    image.tap()
+    expect(loc('#history-name')).to_have_text('button#back')
+    expect(loc('.history-box.primary-box')).to_have_attribute('data-node-id', back)
+    bottom.click()
+    image.click()
+    expect(loc('#history-name')).to_have_text('button#front')
+    loc('#timeline-live').click()
+    expect(bottom).to_have_attribute('aria-pressed', 'false')
+    assert frame.evaluate('hits') == 0
 
 
 def verify(page):
@@ -263,7 +329,10 @@ def verify(page):
     frame.locator('#c').tap()
     expect(chosen).to_have_text('已选 2 个对象')
     assert frame.evaluate('hits') == 0
+    page.set_viewport_size({'width': 1440, 'height': 960})
+    through_layers(page)
     return {'domPausePick': True, 'hoverPreview': ['dom', 'custom', 'canvas'],
+            'throughPick': ['live', 'history', 'touch', 'hover', 'altCycle', 'multi', 'annotation'],
             'modifierAndTouch': True, 'manifestTargets': 2,
             'canvasTargets': len(targets), 'clearedOnResume': True, 'brushIsolated': True,
             'mobileMultiPick': True, 'historyTouchMulti': True, 'timelineReturnPick': True,

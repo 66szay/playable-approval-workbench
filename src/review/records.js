@@ -14,11 +14,13 @@ export function createRecords({ state, journal, drafts }) {
       metrics: clone(player.metric),
     };
   }
-  function addRecord(kind, extra = {}) {
+  function addRecord(kind, extra = {}, capture) {
     if (!review.active) return;
-    const record = { id: uid(), kind, ...stamp(), ...extra };
+    const { stage } = review.active;
+    const record = { id: uid(), kind, ...stamp(), ...(stage && { stage }), ...extra };
     review.active.records.push(record);
-    tools.workbench?.recordChanged(record, review.active);
+    const attachment = capture?.(record);
+    tools.workbench?.recordChanged(record, review.active, attachment);
     if (!['load', 'pause', 'resume'].includes(kind)) tools.workbench?.projects?.changed();
     if (kind === 'transform' || kind === 'visibility' || kind === 'undo')
       tools.workbench?.layoutEdit(review.active.adapter, record);

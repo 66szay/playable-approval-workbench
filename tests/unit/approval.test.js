@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { assessBindings, makeReport, prepareReview } from '../../src/approval/review.js';
 import { prepareBatch } from '../../src/packages/batch.js';
+import { withAutoplayPreview } from '../../src/source/autoplay.js';
 
 const spec = {
   version: 1,
@@ -141,6 +142,32 @@ test('batch stages changes without altering the inputs and probes unmanifested p
   assert.equal(probes, 1);
   await prepareBatch({ ...job, strict: true });
   assert.equal(probes, 3);
+});
+
+test('batch exports probe stripped copies and retain the adjusted previews for later base switches', async () => {
+  const job = batchSetup();
+  const preview = withAutoplayPreview(
+    originalHTML,
+    { name: '主线', goal: '领取积分', steps: [{ action: 'tap', target: '#claim' }] },
+    'window.__test = true;',
+  );
+  for (const entry of job.entries) entry.html = preview;
+  const checked = [];
+  const prepared = await prepareBatch({
+    ...job,
+    strict: true,
+    forExport: true,
+    async probe(html) {
+      checked.push(html);
+      return params;
+    },
+  });
+  assert.deepEqual(checked, [originalHTML, job.writeParams(originalHTML, job.values)]);
+  assert.deepEqual([...prepared.results.values()], checked);
+  const applied = await prepareBatch(job);
+  assert.deepEqual([...prepared.previews.values()], [preview, job.writeParams(preview, job.values)]);
+  assert.deepEqual(applied.results, prepared.previews);
+  assert.ok(job.entries.every((item) => item.html === preview));
 });
 
 test('batch rejects out-of-range values, failed writes and startup mismatches', async () => {

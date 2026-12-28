@@ -106,6 +106,7 @@ export function createHierarchy({
         !edits?.comparing &&
         (preview ||
           ((historical || player.capabilities.visibility === true) &&
+            !node.liveControl &&
             node.kind !== 'canvas-draw' &&
             (node.kind !== 'webgl-draw' || (historical && node.components?.includes('Three.js')))));
     const label =
@@ -165,6 +166,7 @@ export function createHierarchy({
   }
   async function editVisibility(id, undoRecord = null) {
     if (historical) return state.tools.timeline.inspection.visibility(id);
+    if (scene.nodeIndex.get(id)?.liveControl) return;
     if (!review.active || editing.busy || !player.capabilities.visibility) return;
     exitBrush();
     const token = player.epoch;

@@ -124,8 +124,7 @@ body[data-native] .release-tag {
   margin-left: 10px;
 }
 .work-tabs [data-work='packages']::before,
-.header-actions #import-button::before,
-.header-actions #theme-button::before {
+.header-actions #import-button::before {
   content: '';
   position: absolute;
   left: -7px;
@@ -179,45 +178,6 @@ body[data-native] .release-tag {
   gap: 6px;
   position: relative;
 }
-.header-actions :is(#theme-button, #skill-guide-button, #location-open, #update-button) {
-  width: var(--control);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.header-actions
-  :is(#theme-button, #skill-guide-button, #location-open, #update-button, #library-open)
-  .ui-icon {
-  width: var(--icon-emphasis);
-  height: var(--icon-emphasis);
-}
-.header-actions
-  :is(#theme-button, #skill-guide-button, #location-open, #update-button, #library-open):is(
-    :hover,
-    [aria-expanded='true']
-  ) {
-  background: var(--hover);
-  color: var(--text);
-}
-.header-actions #library-open {
-  background: transparent;
-  color: var(--text);
-  order: 0;
-}
-.header-actions #theme-button {
-  order: 1;
-  margin-left: 10px;
-}
-.header-actions #location-open {
-  order: 2;
-}
-.header-actions #update-button {
-  order: 3;
-}
-.header-actions #skill-guide-button {
-  order: 4;
-}
 .header-actions #import-button {
   order: 5;
   margin-left: 12px;
@@ -236,7 +196,6 @@ body[data-native] .release-tag {
 .header-actions #export-button {
   order: 7;
 }
-.header-actions :is(#update-button, #theme-button) span,
 .header-actions :is(.export-format, .file-types) {
   display: none;
 }
@@ -244,7 +203,7 @@ body[data-native] .release-tag {
   margin: 0 0 0 -3px;
   font-size: inherit;
 }
-.header-actions #update-button[data-available]::after {
+#pj-tool-options #update-button[data-available]::after {
   content: '';
   position: absolute;
   top: 3px;
@@ -302,11 +261,6 @@ body[data-project] #pj-state:not([data-error]) {
   .masthead .header-actions {
     gap: 2px;
   }
-  body:not([data-launch]) .header-actions #library-open {
-    font-size: 0;
-    gap: 0;
-    width: var(--control);
-  }
 }
 @media (max-width: 1080px) {
   .masthead .session-status {
@@ -362,7 +316,8 @@ body[data-project] #pj-state:not([data-error]) {
 }
 @media (max-width: 630px) {
   body .masthead,
-  body[data-launch] .masthead {
+  body[data-launch] .masthead,
+  body[data-project] .masthead {
     padding: 6px 8px;
     gap: var(--space-1);
   }
@@ -383,7 +338,6 @@ body[data-project] #pj-state:not([data-error]) {
   .brand .edition {
     display: none;
   }
-  .header-actions #library-open,
   .masthead .header-actions :is(#import-button, #export-game, #export-button) {
     font-size: 0;
     gap: 0;
@@ -401,12 +355,6 @@ body[data-project] #pj-state:not([data-error]) {
     gap: 2px;
     font-size: var(--ui-caption);
   }
-  .header-actions #theme-button {
-    margin-left: 6px;
-  }
-  .header-actions #theme-button::before {
-    left: -5px;
-  }
   .masthead .header-actions #import-button {
     margin-left: 8px;
   }
@@ -421,23 +369,28 @@ body[data-project] #pj-state:not([data-error]) {
     display: none;
   }
 }
-@media (max-width: 370px) {
+@media (max-width: 405px) {
+  body[data-launch] .brand {
+    flex: 1;
+    min-width: 0;
+  }
+  body[data-launch] .brand h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .masthead .header-actions #pj-tool-options {
+    --tool-size: clamp(25px, 7.5vw, 29px);
+    --tool-space: 3px;
+  }
   .masthead .header-actions {
     gap: 0;
   }
-  .masthead .header-actions button,
-  .masthead
-    .header-actions
-    :is(#theme-button, #location-open, #library-open, #import-button, #export-game, #export-button) {
+  .masthead .header-actions button {
     --control: 29px;
   }
   .masthead .header-actions #import-button {
     margin-left: 4px;
   }
-  .header-actions #theme-button {
-    margin-left: 2px;
-  }
-  .header-actions #theme-button::before,
   .masthead .header-actions #import-button::before {
     display: none;
   }

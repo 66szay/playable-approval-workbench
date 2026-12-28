@@ -1,0 +1,4 @@
+interface:
+  display_name: "工作台试玩工程开发规范"
+  short_description: "同步试玩工程源码、工作台版本、预览入口、游戏参数和验收记录"
+  default_prompt: "用 $playable-workbench-dev 按工作台批注修改当前试玩，更新绑定预览并核验版本和参数。"

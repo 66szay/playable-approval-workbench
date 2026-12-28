@@ -148,6 +148,7 @@
   icon('#refresh-tree', 'M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6');
   icon('#legend-button', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 16v-5m0-4v.4');
   icon('#multi-select,#pick-multiple', 'M4 3h12v12H4zM9 19v2h11V9h-2M7 9l2 2 4-5');
+  icon('#pick-bottom', 'M8 5 2 8l6 3m8-6 6 3-6 3M2 13l6 3m8 0 6-3M12 2v12m-3-3 3 3 3-3M2 17l10 5 10-5');
   icon('#focus-stage', 'M3 9V4h6m6 0h6v5m0 6v5h-6M9 20H3v-5');
   icon('.pj-welcome button', 'M6 18 18 6M7 6h11v11');
   icon('.pj-recent-head [data-pj=recent]', 'm9 6 6 6-6 6');

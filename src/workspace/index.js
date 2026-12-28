@@ -10,9 +10,16 @@ import { createReviewParamPanel } from '../parameters/panel.js';
 import { createPackages } from '../packages/index.js';
 import { createQueue } from './queue.js';
 import { reloadState, renderedGame } from './render.js';
+import { standaloneStage } from '../source/stages.js';
+import { createStagedReviews } from '../review/staged.js';
+import { createAutoplayHost } from '../host/autoplay.js';
+import { stripAutoplayPreview, withAutoplayPreview } from '../source/autoplay.js';
 
 export function createWorkspace({
   request,
+  post,
+  resumeLive,
+  holdPlayable,
   toast,
   record,
   reload,
@@ -23,6 +30,7 @@ export function createWorkspace({
   selection,
   loadFile,
   jumpTo,
+  updateNote,
 }) {
   const lite = !createMaterialPanel;
   const panes = lite
@@ -35,11 +43,50 @@ export function createWorkspace({
     savedHtml = null,
     pane = panes[0];
   const current = () => state;
+  // Read-only counts and content identities, never the user's local directory handle.
+  window.playableWorkbenchAssets = async () => {
+    const workspace = current()?.workspace;
+    if (!workspace) throw Error('请先载入试玩');
+    const snapshot = await workspace.inventory();
+    if (current()?.workspace !== workspace) throw Error('核对期间已切换试玩');
+    return snapshot;
+  };
   mountExports();
   const library = mountLibrary(current);
   let projects;
+  const staged = createStagedReviews({
+    toast,
+    changed(items) {
+      $('pkg-drafts').textContent = '未提交 · ' + items.length;
+      $('pkg-drafts').hidden = !items.length;
+      collaboration?.renderDrafts();
+    },
+  });
+  staged.select('standalone');
+  $('pkg-drafts').onclick = () => collaboration.showDrafts();
   const commands = createQueue(current, toast, () => projects?.changed());
   const { queue, action } = commands;
+  const autoplay = createAutoplayHost({
+    post, toast, resumeLive,
+    preview(plan) {
+      const original = current();
+      return queue(async (s) => {
+        if (s !== original) return;
+        const html = withAutoplayPreview(exportHtml(s), plan);
+        await exportFile('package', title(s) + '-托管预览.html', html, 'text/html;charset=utf-8');
+        toast('已导出独立托管预览，正式包不包含托管数据');
+      });
+    },
+    author: () => collaboration.authorAutoplay(),
+    restart(intent) {
+      const original = current();
+      return queue((s) => {
+        if (s !== original) return;
+        beforeExport?.('重玩');
+        return restart(s, s.stageId, intent);
+      });
+    },
+  });
   const common = { current, request, chooseNode, setPane, onEdit, ...commands };
   const materials = createMaterialPanel?.({ ...common, visible: () => pane === 'materials' });
   const assets = createAssetPanel({
@@ -62,7 +109,9 @@ export function createWorkspace({
     profiles: parameters.profiles,
     exportSource,
     reviewFrame,
+    request,
     onReport: (data) => collaboration?.report(data),
+    staged,
     changed: onEdit,
     inProject: () => !!projects?.active,
     packageRoot: () => projects?.packageRoot,
@@ -70,7 +119,8 @@ export function createWorkspace({
   });
   // Compatibility with local scripts. The panels themselves use explicit dependencies.
   window.reviewParamProfiles = parameters.profiles;
-  window.exportPlayableSource = exportSource;
+  window.exportPlayableSource = (callback, options) =>
+    exportSource((data) => callback({ ...data, html: stripAutoplayPreview(data.html) }), options);
   window.reviewPackages = packages;
   // The native shell asks through confirmLeave before closing or switching editions.
   if (!desktop)
@@ -80,8 +130,8 @@ export function createWorkspace({
       event.returnValue = '';
     });
 
-  function restart(s) {
-    return reload(renderedGame(s), s.name, reloadState(s));
+  function restart(s, stageId = s.stageId, autoplayIntent) {
+    return reload(renderedGame(s), s.name, { ...reloadState(s), stageId, autoplayIntent });
   }
   function setPane(p) {
     if (!panes.includes(p)) return;
@@ -115,12 +165,19 @@ export function createWorkspace({
     });
   }
   action('export-game', async (s) => {
-    const html = exportHtml(s);
+    const preview = exportHtml(s);
+    const html = stripAutoplayPreview(preview);
     const name = await exportFile('package', title(s) + '-已调节.html', html, 'text/html;charset=utf-8');
     if (state === s) {
       projects?.exported([{ name, html }]);
-      savedHtml = html;
+      savedHtml = preview;
     }
+  });
+  action('stage-export', async (s) => {
+    const html = standaloneStage(exportHtml(s), s.stageId);
+    const name = title(s) + '-' + s.stageId + '.standalone.html';
+    await exportFile('package', name, html, 'text/html;charset=utf-8');
+    toast('已导出可单独打开的阶段预览');
   });
   const sourceInputs = [
     'export-game',
@@ -135,12 +192,35 @@ export function createWorkspace({
   }
   disableSource();
   const api = {
-    recordChanged(row, session) {
-      collaboration?.record(row, session);
+    autoplay,
+    capturePreview: () => request('capture'),
+    recordChanged(row, session, attachment) {
+      if (row.submission === 'draft') {
+        if (row.supersededBy != null) {
+          staged.get('note/' + session.id + '/' + row.id)
+            .then((item) => item && staged.remove(item)).catch((e) => toast(e.message));
+        } else {
+          staged.stage(row, session, packages.original(), attachment)
+            .catch((e) => toast('未提交批注未能保存到本机 · ' + e.message));
+        }
+        return;
+      }
+      collaboration?.record(row, session, attachment);
+    },
+    openRecord(sessionId, row) {
+      return collaboration.openRecord(sessionId, row);
     },
     current,
     attachProjects(manager) {
       projects = manager;
+    },
+    bindDevelopment(ref) {
+      staged.select(ref ? 'project/' + ref.doc.id : 'standalone');
+      return collaboration.bindDevelopment(ref);
+    },
+    versionCover: (ref, hash, signal) => collaboration.versionCover(ref, hash, signal),
+    openProjectFolder(ref) {
+      return collaboration.openProjectFolder(ref);
     },
     resetProfiles: packages.resetProfiles,
     get multiple() {
@@ -177,10 +257,10 @@ export function createWorkspace({
     get projects() {
       return projects;
     },
-    restart() {
+    restart(stageId) {
       return queue((s) => {
         beforeExport?.('重玩');
-        return restart(s);
+        return restart(s, stageId);
       });
     },
     confirmLeave(action) {
@@ -204,6 +284,7 @@ export function createWorkspace({
       return confirm(action + '会清除' + warning + '。是否继续？');
     },
     close() {
+      autoplay.reset();
       state = savedHtml = null;
       collaboration?.clear();
       packages.close();
@@ -222,6 +303,7 @@ export function createWorkspace({
     },
 
     restoreEdits(frame) {
+      autoplay.restore();
       if (!state || !frame.stateOnly) return;
       // Match existing overrides to the new playable branch.
       for (const [id, edit] of state.layoutEdits)
@@ -237,10 +319,11 @@ export function createWorkspace({
     selectNode(node) {
       materials?.selectNode(node);
     },
-    open(html, name, existing) {
+    open(html, name, existing, preview) {
       if (!existing?.workspace) savedHtml = html;
       state = {
         name,
+        stageId: preview.id,
         sourcePath: existing?.sourcePath || name,
         workspace: existing?.workspace || reviewAssets.create(html, name, existing?.entry),
         config: existing?.config || null,
@@ -253,6 +336,7 @@ export function createWorkspace({
         sceneModels: [],
         modelRequest: 0,
       };
+      autoplay.open(state, existing?.autoplayIntent);
       packages.opened(html, name, existing);
       onEdit();
       parameters.reset(Boolean(existing?.workspace));
@@ -295,6 +379,12 @@ export function createWorkspace({
   };
   collaboration = mountCollaboration({
     current,
+    staged,
+    resumeApproval: packages.resumeApproval,
+    updateNote(sessionId, id, patch) {
+      if (updateNote?.(sessionId, id, patch)) projects?.changed();
+    },
+    holdPlayable,
     request,
     reviewFrame,
     selection,
@@ -312,8 +402,14 @@ export function createWorkspace({
     library,
     jumpTo,
     managedProject: () => !!projects?.active,
-    async playCard(item, read) {
-      if (projects?.active) return projects.playCard(item, read);
+    coversReady: () => projects?.coversReady(),
+    projectSession: (ref, session) => projects?.projectSession(ref, session),
+    versionInfo: (hash) => projects?.versionInfo(hash),
+    noteVersion: (item) => projects?.noteVersion(item),
+    starter: () => !!projects?.starter,
+    resumeAuthorized: (project) => projects?.resumeAuthorized(project),
+    async playCard(item, read, source) {
+      if (projects?.active) return projects.playCard(item, read, source);
       const prior = current();
       const content = await read();
       if (projects?.active || current() !== prior) return;

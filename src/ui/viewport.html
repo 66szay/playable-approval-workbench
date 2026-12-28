@@ -1,11 +1,43 @@
 <div class="panel-title stage-title">
   <div class="file-heading">
+    <button type="button" id="scene-switch" popovertarget="scene-menu" aria-controls="scene-menu" aria-label="选择作品场景" hidden>
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h8c3 0 4 2 5 6l1 5c.5 3-2.5 4-4 2l-2-3H8l-2 3c-1.5 2-4.5 1-4-2l1-5c1-4 2-6 5-6ZM6 10h4M8 8v4m7-1h.2m2-2h.2"/></svg>
+      <span id="scene-label">完整作品</span>
+    </button>
+    <div id="scene-menu" popover aria-label="作品预览" role="group">
+      <button type="button" id="scene-restart"><strong>完整作品</strong><span>从头体验，重新录制本轮画面</span></button>
+      <button type="button" id="scene-live">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5-6 6 6 6m-6-6h10a6 6 0 0 1 6 6v2"/></svg>
+        <strong>返回现场</strong><span>保留试玩进度和录制画面</span>
+      </button>
+      <template id="scene-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10-1-4 18-4 1 4-18 4Zm5-5 4 3m2-5 4 3M3 10h18v10H3z"/></svg></template>
+      <div id="scene-scroll">
+        <div id="scene-stages" hidden>
+          <div class="scene-heading">游戏阶段<span>从该阶段开始试玩</span></div>
+          <div id="stage-list"></div>
+          <button type="button" id="stage-export" hidden>
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            <strong>导出当前阶段</strong><span>保存为可独立打开的 HTML</span>
+          </button>
+        </div>
+        <div class="scene-heading">本轮回看<span>批注与关键画面</span></div>
+        <div id="scene-list"></div>
+      </div>
+    </div>
     <span class="file-glyph" aria-hidden="true"></span>
+    <span id="autoplay-progress" hidden></span>
     <h2 id="file-name">试玩视口</h2>
   </div>
   <div class="viewport-controls">
     <div id="game-actions" role="group" aria-label="当前试玩" hidden>
       <button id="viewport-native" type="button" aria-pressed="false" aria-label="原尺寸预览" title="按原尺寸查看，超出区域可滚动。再次点击适应窗口" disabled>1∶1</button>
+      <button id="autoplay-button" type="button" aria-controls="autoplay-menu" aria-expanded="false" aria-label="自动托管">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/><path class="auto-play" d="m10 8 6 4-6 4z"/><path class="auto-stop" d="M9 9h6v6H9z"/></svg>
+        <span>托管</span>
+      </button>
+      <button id="autoplay-options" type="button" popovertarget="autoplay-menu" aria-label="托管设置" title="查看步骤、录制与导出预览">
+        <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
       <button id="restart-button" type="button" aria-label="重玩" title="保留已应用的修改，重新录制">重玩</button>
       <button id="switch-game" type="button" title="选择另一个 HTML 或 ZIP 文件"><span id="switch-game-label">换包</span></button>
       <button id="close-game" type="button" aria-label="关闭试玩" title="关闭当前包体并返回导入页">关闭</button>
@@ -28,4 +60,33 @@
       <output id="viewport-scale" aria-label="预览缩放比例"></output>
     </form>
   </div>
+  <section id="autoplay-menu" popover aria-label="自动托管">
+    <header><strong>自动托管</strong><span id="autoplay-origin"></span></header>
+    <select id="autoplay-source" aria-label="托管脚本来源" hidden>
+      <option value="game">随包脚本</option>
+      <option value="local">本机脚本</option>
+    </select>
+    <div id="autoplay-summary">
+      <strong id="autoplay-name"></strong>
+      <p id="autoplay-goal"></p>
+      <details id="autoplay-details">
+        <summary id="autoplay-length"></summary>
+        <ol id="autoplay-steps"></ol>
+      </details>
+      <button type="button" id="autoplay-forget" hidden>删除本机脚本</button>
+    </div>
+    <p id="autoplay-status" role="status"></p>
+    <div class="autoplay-actions">
+      <button type="button" id="autoplay-start" class="accent">接管当前进度</button>
+      <button type="button" id="autoplay-record">录制操作</button>
+    </div>
+    <p id="autoplay-help"></p>
+    <button type="button" id="autoplay-preview" disabled>导出托管预览 HTML</button>
+    <div class="autoplay-actions">
+      <button type="button" id="autoplay-author" title="打开协同，填写编写托管脚本的请求">协同编写</button>
+      <button type="button" id="autoplay-import">导入 JSON</button>
+      <input id="autoplay-file" type="file" accept=".json,application/json" hidden>
+      <button type="button" id="autoplay-export">导出 JSON</button>
+    </div>
+  </section>
 </div>

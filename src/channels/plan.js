@@ -1,4 +1,5 @@
 import { encode, hash } from '../knowledge/zip.js';
+import { stripAutoplayPreview, stripAutoplayPreviewBytes } from '../source/autoplay.js';
 
 export const engineOf = (mode) => (mode === 'batch' || mode === 'raw' ? 'html' : mode);
 
@@ -35,20 +36,22 @@ export function packageNames(files, template, fallback) {
   });
 }
 
-// Preserve the selected bytes. Only the adjusted HTML modes generate a new source.
-// The local digest keeps a project binding and duplicate check across page reloads.
+// Source bindings below use the unchanged original. Request fingerprints must
+// instead use the actual upload, excluding marked workbench-only HTML blocks.
 export async function freezeInputs(sources, names, engine, signal) {
   const result = [];
   for (const [i, src] of sources.entries()) {
     signal.throwIfAborted();
     if (!src.file && typeof src.html !== 'string') throw Error('缺少打包源文件');
-    const raw = src.file || new File([src.html], src.name, { type: 'text/html' });
+    const raw = src.file || new File([stripAutoplayPreview(src.html)], src.name, { type: 'text/html' });
     checkSource(raw, engine);
-    const bytes = await raw.arrayBuffer();
+    let bytes = new Uint8Array(await raw.arrayBuffer());
     signal.throwIfAborted();
+    if (src.file && engine !== 'cocos') bytes = stripAutoplayPreviewBytes(bytes);
     const file = src.file
       ? new File([bytes], raw.name, { type: raw.type, lastModified: raw.lastModified })
       : raw;
+    checkSource(file, engine);
     result.push({ file, packageName: names[i], sha256: await hash(bytes) });
   }
   signal.throwIfAborted();

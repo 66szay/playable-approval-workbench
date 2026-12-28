@@ -1,5 +1,4 @@
-/* In project mode the identity replaces the wordmark. Tools that export or
-   configure the workbench live in two disclosure menus, not another toolbar. */
+/* In project mode the identity replaces the wordmark. Only export has a menu. */
 body[data-project] .masthead {
   display: flex;
   gap: var(--space-3);
@@ -50,7 +49,7 @@ body[data-project] #pj-base {
   gap: 13px;
   align-items: center;
   margin-left: auto;
-  min-width: 0;
+  flex: none;
 }
 #pj-tools #pj-state {
   font-size: 11px;
@@ -66,18 +65,59 @@ body[data-project] #pj-base {
   gap: var(--space-2);
   align-items: center;
 }
-#pj-open-folder {
-  width: var(--control);
+#pj-tool-options {
+  --tool-size: var(--control);
+  --tool-space: var(--space-2);
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+#pj-tool-options > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+#pj-tool-options > div + div::before,
+#pj-bar-actions #pj-tool-options::before {
+  content: '';
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin-inline: var(--tool-space);
+}
+#pj-bar-actions #pj-tool-options::before {
+  margin-left: 0;
+}
+.header-actions #pj-project-tools {
+  display: none;
+}
+.masthead #pj-tool-options button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--tool-size);
+  height: var(--tool-size);
+  min-height: var(--tool-size);
+  gap: 0;
+  order: 0;
+  margin: 0;
   padding: 0;
-  border: none;
+  font-size: 0;
   background: transparent;
+  border: 0;
   color: var(--muted);
 }
-#pj-open-folder .ui-icon {
+.masthead #pj-tool-options button > span {
+  display: none;
+}
+.masthead #pj-tool-options button .ui-icon {
+  display: block;
   width: var(--icon-emphasis);
   height: var(--icon-emphasis);
 }
-#pj-open-folder:hover {
+.masthead #pj-tool-options button:is(:hover:enabled, [aria-expanded='true']) {
   background: var(--hover);
   color: var(--text);
 }
@@ -162,26 +202,42 @@ body[data-project] #pj-base {
   height: 16px;
   display: block;
 }
-#pj-tools #theme-button span {
-  display: inline;
-  font-size: inherit;
-  margin: 0;
-}
-#pj-tools #location-open::after {
-  content: '导出位置';
-  position: static;
-  width: auto;
-  height: auto;
-  background: none;
-}
-#pj-tools #skill-guide-button::after {
-  content: '使用指南';
-}
-#pj-tools [data-pj='recent'],
 #pj-tools [data-pj='deliveries'] {
   border-top: 1px solid var(--line-muted) !important;
   border-radius: 0;
   padding-top: 10px;
+}
+@media (max-width: 1120px) {
+  #pj-tool-options {
+    --tool-size: 29px;
+    --tool-space: 5px;
+    --icon-emphasis: 17px;
+  }
+  #pj-tool-options > div {
+    gap: 1px;
+  }
+  #pj-tools #pj-bar-actions {
+    gap: var(--space-1);
+  }
+  #pj-tools #pj-save {
+    padding: 5px 8px;
+    font-size: var(--ui-caption);
+  }
+}
+@media (min-width: 921px) and (max-width: 1020px) {
+  body[data-project] .masthead .work-tabs [data-work] {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+  body[data-project] #pj-switch {
+    gap: 5px;
+  }
+  body:not(.lite) #pj-tools #pj-save .ui-icon {
+    display: none;
+  }
+  body:not(.lite) #pj-export-cmd > summary {
+    padding-inline: 5px;
+  }
 }
 @media (max-width: 895px) {
   #pj-tools #pj-state {
@@ -196,12 +252,24 @@ body[data-project] #pj-base {
     padding-inline: 0;
   }
 }
-@media (max-width: 540px) {
+@media (max-width: 580px) {
+  /* Give each tool a direct hit target, without an overflow menu. */
+  body[data-project] #pj-tools,
+  body[data-project] #pj-bar-actions {
+    display: contents;
+  }
+  #pj-bar-actions #pj-tool-options {
+    width: 100%;
+    justify-content: center;
+    order: 4;
+    --tool-size: clamp(27px, 8.8vw, 34px);
+    --tool-space: clamp(5px, 1.7vw, 11px);
+  }
+  #pj-bar-actions #pj-tool-options::before {
+    display: none;
+  }
   #pj-tools .pj-cmd summary {
     padding: 4px 5px;
-    gap: 3px;
-  }
-  #pj-tools #pj-bar-actions {
     gap: 3px;
   }
   #pj-tools #pj-save {

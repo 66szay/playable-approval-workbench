@@ -1,6 +1,10 @@
 import { $ } from '../ui/dom.js';
 import { el, box, short, kinds, time } from './elements.js';
-import { recordedCapture } from '../timeline/history.js';
+import { captureReviewFrame } from '../timeline/history.js';
+import { createFeedback, reviewPicture } from './feedback.js';
+import { reviewCard, numberReviews } from './review-card.js';
+import { createDrafts } from './drafts.js';
+import { createReviewEditor } from './review-editor.js';
 
 export function createContext({
   api,
@@ -15,11 +19,33 @@ export function createContext({
   notice,
   library,
   jumpTo,
+  versionInfo,
+  staged,
+  updateNote,
+  resumeApproval,
+  toast,
+  sync,
 }) {
   const { btn, open, close } = ui;
-  const refs = new Map();
+  const drafts = createDrafts(() => ({ refs: new Map(), items: [], focus: false }));
+  const feedback = createFeedback({ api, ui, state, versionInfo, showReview, changed: renderRefs, notice, drafts });
+  const editor = createReviewEditor({
+    api, state, ui, staged, updateNote, toast, refresh, feedback, sync,
+    async resumeApproval(hash) {
+      await resumeApproval(hash);
+      close();
+    },
+  });
+  let older = [], hasMore, pageRequest = 0;
   const title = (r) => kinds[r.kind] || r.kind;
+  function activate(tabId) {
+    if (drafts.activate(tabId)) {
+      feedback.detach();
+      renderRefs();
+    }
+  }
   function renderRefs() {
+    const { refs } = drafts.current;
     $('co-refs').replaceChildren(
       ...Array.from(refs, ([key, item]) => {
         const remove = btn(item.label + ' ×', () => {
@@ -30,25 +56,31 @@ export function createContext({
         return remove;
       }),
     );
+    feedback.render();
   }
   function attach(key, label, data) {
-    if (
-      key.startsWith('evt_') &&
-      [...refs.keys()].filter((k) => k.startsWith('evt_')).length >= 6 &&
-      !refs.has(key)
-    )
-      throw Error('最多引用六条记录');
-    refs.set(key, { label, ...data });
+    drafts.current.refs.set(key, { label, ...data });
     renderRefs();
     close();
     switchView('chat');
     $('co-text').focus();
   }
-  function cite(r) {
-    attach(r.id, title(r) + ' · ' + r.title.slice(0, 38), { reviewId: r.id });
+  async function cite(r) {
+    const project = state().project.id;
+    const owner = drafts.current;
+    const detail = r.content ? r : await api('review', { id: r.id });
+    if (project !== state()?.project.id || owner !== drafts.current) return false;
+    feedback.cite(detail);
+    close();
+    switchView('chat');
+    $('co-text').focus();
+    return true;
   }
   async function showReview(event) {
+    const project = state().project.id;
+    const owner = drafts.current;
     const r = await api('review', { id: event.id });
+    if (project !== state()?.project.id || owner !== drafts.current) return;
     const data = r.content;
     const contents = [
       box(
@@ -58,6 +90,8 @@ export function createContext({
         el('span', r.source === 'inbox' ? '目录导入，身份待核对' : '工作台提交', 'co-state'),
       ),
       el('p', r.title),
+      el('small', r.readAt ? '已读历史 · Agent 于 ' + time(r.readAt) + ' 读取'
+        : state().reviewWorkflow ? '已提交 · Agent 未读' : '请更新协同服务以显示已读状态'),
       el('small', 'SHA-256　' + r.hash),
       el(
         'p',
@@ -67,8 +101,21 @@ export function createContext({
     ];
     if (data.supersededBy != null)
       contents.push(el('p', '这条记录已被回溯到第 ' + data.supersededBy + ' 帧的操作取代。', 'co-warn'));
+    if (data.stage?.name) contents.push(el('p', '起始阶段 · ' + data.stage.name));
     if (data.scene_note) contents.push(el('h3', '布局与点选'), el('p', data.scene_note));
     if (data.param_note) contents.push(el('h3', '游戏参数'), el('p', data.param_note));
+    const card = event.numbers ? event : numberReviews([reviewCard(r)])[0];
+    if (card.targets.length)
+      contents.push(
+        el('h3', '引用对象'),
+        ...card.targets.map((n, i) =>
+          box(
+            'co-feedback-line',
+            el('span', String(card.numbers[i]), 'co-feedback-no'),
+            el('p', n.path || n.name),
+          ),
+        ),
+      );
     if (data.text) contents.push(el('p', data.text));
     if (data.recordedFrame != null)
       contents.push(el('small', '录制帧 #' + data.recordedFrame + '　' + Math.round(data.elapsedMs) + ' ms'));
@@ -78,6 +125,7 @@ export function createContext({
     detail.append(el('summary', '查看结构化记录'), el('pre', JSON.stringify(data, null, 2)));
     contents.push(detail);
     const actions = [btn('引用到对话', () => cite(r), 'accent')];
+    if (r.editable) actions.unshift(btn('编辑未读', () => editor.edit(r)));
     if (data.sessionId && data.supersededBy == null && Number.isFinite(data.elapsedMs)) {
       actions.unshift(
         btn('定位时间线', () => {
@@ -87,24 +135,63 @@ export function createContext({
       );
     }
     if (r.hasImage) {
-      const { image } = await api('review-image', { id: r.id });
-      const img = el('img');
-      img.src = image;
-      img.alt = '批注截图';
-      contents.push(img);
-      actions.unshift(btn('附上截图', () => attach('image', '批注截图', { image })));
+      const { image } = await reviewPicture(api, card).catch(() => ({}));
+      if (project !== state()?.project.id || owner !== drafts.current) return;
+      if (image) {
+        const img = el('img');
+        img.src = image;
+        img.alt = '批注截图';
+        img.className = 'co-review-full';
+        contents.splice(1, 0, img, el('small', '截图随批注自动发送给 Agent。'));
+      } else contents.push(el('small', '截图无法显示，请检查原始审阅记录。'));
     }
     open('查看审阅依据', contents, actions);
   }
   function reviews() {
-    return state()?.events?.filter((e) => Object.hasOwn(kinds, e.kind)) || [];
+    const first = state()?.events?.filter((e) => Object.hasOwn(kinds, e.kind)) || [];
+    return older.length ? [...first, ...older.filter((e) => e.seq < first.at(-1)?.seq)] : first;
+  }
+  async function loadMore(reload = false) {
+    const project = state().project.id, requestId = ++pageRequest;
+    const next = reload ? [] : older.slice();
+    const length = reload ? older.length : older.length + 100;
+    let more = state().reviewHasMore;
+    while (more && next.length < length) {
+      const beforeSeq = (next.at(-1) || state().events.at(-1)).seq;
+      const response = await api('reviews', { beforeSeq, limit: 100 });
+      if (project !== state()?.project.id || requestId !== pageRequest) return;
+      next.push(...response.events);
+      more = response.hasMore;
+    }
+    older = next;
+    hasMore = more;
+    render();
+  }
+  async function openRecord(sessionId, row) {
+    if (row.submission === 'draft') {
+      const item = await staged.get('note/' + sessionId + '/' + row.id);
+      if (!item) throw Error('未找到本机草稿，请检查截图是否仍在准备。');
+      return editor.editDraft(item);
+    }
+    if (!state()) throw Error('连接协同服务后可查看、编辑未读记录。');
+    const match = () => reviews().find((r) => r.sessionId === sessionId && r.rowId === row.id);
+    if (!match()) await refresh();
+    if (!match()) throw Error('请在协同的「审批与批注」中查看已同步的记录。');
+    await showReview(match());
   }
   function render() {
+    activate(state().chat.tabId);
     const records = reviews();
-    $('co-record-count').textContent = records.length || '';
+    feedback.reconcile(records);
+    const local = editor.draftCards();
+    $('co-record-count').textContent = records.length + local.length || '';
     const list = $('co-records');
-    list.replaceChildren(
-      ...records.map((r) => {
+    function recordCard(r) {
+        const v = versionInfo(r.hash);
+        const scope =
+          r.targetName && !['review.approved', 'review.changes'].includes(r.kind)
+            ? '对象引用 · ' + r.targetName
+            : '通用';
         const top = box(
           'co-row',
           el('strong', title(r)),
@@ -113,6 +200,7 @@ export function createContext({
         const card = box(
           'co-card',
           top,
+          el('small', [v && 'v' + v.seq, scope].filter(Boolean).join(' · '), 'co-review-scope'),
           el('div', r.title),
           el('small', (r.source === 'inbox' ? '目录导入' : '工作台') + ' · ' + short(r.hash)),
           box(
@@ -123,10 +211,33 @@ export function createContext({
         );
         card.dataset.tone = r.kind === 'review.approved' ? 'ok' : r.kind === 'review.changes' ? 'warn' : '';
         card.dataset.event = r.id;
+        if (state().reviewWorkflow && !r.readAt && r.kind !== 'review.rewind' && r.supersededBy == null)
+          card.querySelector('.co-actions').prepend(btn('编辑', () => editor.edit(r)));
         return card;
-      }),
-    );
-    if (!records.length)
+    }
+    const sections = [];
+    function section(key, label, items) {
+      const group = document.createElement('details');
+      group.className = 'co-review-group';
+      group.dataset.group = key;
+      const previous = list.querySelector('[data-group="' + key + '"]');
+      group.open = !!items.length && (!previous || previous.dataset.empty || previous.open);
+      if (!items.length) group.dataset.empty = '1';
+      group.append(el('summary', label + ' · ' + items.length));
+      group.append(...(items.length ? items : [el('small', '暂无记录', 'co-muted')]));
+      sections.push(group);
+    }
+    section('draft', '未提交', local);
+    section('submitted', state().reviewWorkflow ? '已提交 · 未读' : '已提交',
+      records.filter((r) => !r.readAt && r.supersededBy == null).map(recordCard));
+    section('read', '已读历史', records.filter((r) => r.readAt).map(recordCard));
+    const rewound = records.filter((r) => r.supersededBy != null && !r.readAt);
+    if (rewound.length) section('replaced', '回溯前记录', rewound.map(recordCard));
+    list.replaceChildren(...sections);
+    if (hasMore ?? state().reviewHasMore) list.append(btn('加载更早记录', () => loadMore(), 'co-link'));
+    if (!state().reviewWorkflow)
+      list.prepend(el('p', '当前服务不支持编辑和已读状态，请刷新到新版协同服务。', 'co-warn'));
+    if (!records.length && !local.length)
       list.append(
         el(
           'p',
@@ -145,10 +256,10 @@ export function createContext({
   }
   async function screenshot() {
     if (!current()?.ready) throw Error('请先加载试玩');
+    const owner = drafts.current;
     const frame = reviewFrame();
-    if (frame && !frame.blob && !frame.picture?.blob)
-      throw Error('当前为状态帧，仅支持引用时间与帧号。请回到现场或选择带截图的记录。');
-    const shot = frame ? await recordedCapture(frame) : await request('capture');
+    const shot = await captureReviewFrame(frame, request);
+    if (owner !== drafts.current) return;
     if (frame && reviewFrame() !== frame) throw Error('时间线位置已变化，请重新预览要引用的画面。');
     const metadata = frame ? frameReference(frame) : null;
     if (!shot?.image) throw Error('此画面无法截取，可改用时间点或批注');
@@ -286,37 +397,86 @@ export function createContext({
   }
   ui.wire($('co-add'), add);
   ui.wire($('co-reload'), refresh);
-  ui.wire($('co-analyze'), () => {
+  ui.wire($('co-analyze'), async () => {
     const latest = reviews().find((r) => r.kind === 'review.changes');
     if (!latest) {
       switchView('reviews');
       return notice('请先在「包体与审批」中提交退回意见，或导入退回 JSON。');
     }
-    cite(latest);
-    $('co-text').value = '分析这条退回记录，给出修改方案和逐包复验步骤。';
+    if (!(await cite(latest))) return;
+    if (!$('co-text').value.trim()) $('co-text').value = '分析这条退回记录，给出修改方案和逐包复验步骤。';
   });
   ui.wire($('co-suggest'), () => {
     parameterDiff();
     $('co-text').value = '检查基准包修改的参数，说明会影响哪些包，暂时不要导出。';
   });
   return {
+    activate,
+    openRecord,
+    showDrafts: editor.showDrafts,
+    drop(tabId) {
+      if (drafts.drop(tabId)) {
+        feedback.detach();
+        renderRefs();
+      }
+    },
+    get count() {
+      return drafts.current.refs.size + feedback.count;
+    },
+    countFor(tabId) {
+      const draft = drafts.get(tabId);
+      return draft ? draft.refs.size + draft.items.length : 0;
+    },
+    submitted: feedback.submitted,
+    received: feedback.received,
+    takeFocus: feedback.takeFocus,
+    history: feedback.history,
+    automatic: feedback.automatic,
+    updatedCards: feedback.updatedCards,
+    get hasFeedback() {
+      return feedback.count > 0;
+    },
     render,
-    clear() {
-      refs.clear();
+    reloadHistory() {
+      if (older.length) loadMore(true).catch((e) => notice(e.message));
+    },
+    clear(keepFeedback = false) {
+      pageRequest++;
+      older = [];
+      hasMore = undefined;
+      if (keepFeedback) drafts.current.refs.clear();
+      else {
+        feedback.clear();
+        drafts.clear();
+      }
       renderRefs();
     },
-    payload() {
-      const context = {},
-        reviewIds = [];
+    async prepare() {
+      const { refs } = drafts.current;
+      const attachments = [...refs];
+      const batch = await feedback.prepare();
+      const context = {};
+      if (Object.keys(batch.versions).length) context.reviewVersions = batch.versions;
       let image;
-      for (const [key, ref] of refs) {
-        if (ref.reviewId) reviewIds.push(ref.reviewId);
-        else if (ref.image) {
+      for (const [key, ref] of attachments) {
+        if (ref.image) {
           image = ref.image;
           if (ref.metadata) context.screenshotFrame = ref.metadata;
         } else context[key] = ref.value;
       }
-      return { reviewIds, context, image };
+      return {
+        feedbackMessage: batch.message,
+        payload: {
+          reviewIds: batch.reviewIds, reviewImages: batch.reviewImages, context, image,
+          ...(state()?.reviewWorkflow && { reviewRevisions: batch.revisions }),
+        },
+        valid: () => batch.valid() && attachments.every(([key, ref]) => refs.get(key) === ref),
+        commit() {
+          for (const [key, ref] of attachments) if (refs.get(key) === ref) refs.delete(key);
+          batch.commit();
+          if (refs === drafts.current.refs) renderRefs();
+        },
+      };
     },
   };
 }

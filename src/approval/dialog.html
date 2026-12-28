@@ -8,7 +8,7 @@
         <strong id="pkg-history-count"></strong>
         <p>仅审批原件，建议导出后仍待确认。</p>
         <div id="pkg-history-list"></div>
-        <button type="submit" value="proposals" id="pkg-history-export">仅导出待确认建议 JSON</button>
+        <button type="submit" value="proposals" id="pkg-history-export">提交并导出待确认建议 JSON</button>
       </section>
       <div id="pkg-replay-reference" hidden>
         <img id="pkg-replay-picture" alt="回放定位画面">
@@ -21,7 +21,12 @@
       <label>玩法参数实测<textarea id="pkg-param-note" placeholder="调参前后的画面或玩法变化"></textarea></label>
       <label>审阅人<input id="pkg-reviewer" maxlength="80"></label>
       <p id="pkg-review-status" role="status"></p>
-      <div class="pkg-actions"><button value="changes">退回修改</button><button class="primary" value="approve">通过并导出审批 JSON</button></div>
+      <p id="pkg-draft-state" class="quiet" role="status"></p>
+      <div class="pkg-actions">
+        <button value="draft">保存草稿</button>
+        <button value="changes">提交退回</button>
+        <button class="primary" value="approve">提交通过</button>
+      </div>
     </div>
   </form>
 </dialog>

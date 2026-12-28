@@ -20,6 +20,7 @@ export class Permissions {
     const chat = this.chat,
       rpc = chat.rpc;
     if (!rpc) return;
+    const root = chat.turnPolicy?.cwd ?? chat.project.root;
     if (!Object.hasOwn(approval, method)) {
       rpc.send({ id: rpcId, error: { code: -32601, message: 'Unsupported client request' } });
       return;
@@ -46,11 +47,11 @@ export class Permissions {
       prompt.allow =
         chat.mode === 'workspace-write' &&
         !!p.command &&
-        inside(chat.project.root, p.cwd || chat.project.root) &&
+        inside(root, p.cwd || root) &&
         prompt.details.length <= 12000;
     } else if (method === 'item/fileChange/requestApproval') {
-      prompt.details = p.grantRoot || p.cwd || chat.project.root;
-      prompt.allow = chat.mode === 'workspace-write' && inside(chat.project.root, prompt.details);
+      prompt.details = p.grantRoot || p.cwd || root;
+      prompt.allow = chat.mode === 'workspace-write' && inside(root, prompt.details);
     } else if (method === 'item/permissions/requestApproval') {
       // A paired session never expands its filesystem or network roots.
       prompt.details = JSON.stringify(p.permissions, null, 2);

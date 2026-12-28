@@ -57,7 +57,20 @@ export function controls(notice) {
     body = $('co-dialog-body'),
     actions = $('co-dialog-actions'),
     error = $('co-dialog-error');
-  const close = () => dialog.close();
+  // A shared dialog may be replaced in place, without a native close event.
+  let onDismiss;
+  function dismiss() {
+    const cleanup = onDismiss;
+    onDismiss = null;
+    cleanup?.();
+  }
+  const close = () => {
+    dismiss();
+    dialog.close();
+  };
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) dismiss();
+  });
   const show = (message) => {
     if (!dialog.open) {
       notice(message);
@@ -88,13 +101,15 @@ export function controls(notice) {
     b.type = 'button';
     return wire(b, fn);
   };
-  const open = (title, contents, buttons = []) => {
+  const open = (title, contents, buttons = [], cleanup) => {
+    dismiss();
     $('co-dialog-title').textContent = title;
     if (body.contains($('co-options'))) $('co-park').append($('co-options'));
     body.replaceChildren(...contents);
     actions.replaceChildren(...buttons);
     error.hidden = true;
     if (!dialog.open) dialog.showModal();
+    onDismiss = cleanup;
     body.scrollTop = 0;
   };
   $('co-close').onclick = close;

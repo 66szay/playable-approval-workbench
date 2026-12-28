@@ -1,3 +1,4 @@
+import { localVersion } from '../../companion/cocos-contract.js';
 import { uid } from '../host/bridge.js';
 import { download } from '../ui/dom.js';
 import { outputName } from '../storage/exports.js';
@@ -5,7 +6,7 @@ import { hash, limits, textDecoder } from '../knowledge/zip.js';
 import { project, logEvent, locate, contents, short } from './model.js';
 import {
   openFolder,
-  requestProjectExplorer,
+  addStarter,
   nativeDirectory,
   ensureDirectoryAccess,
   projectDirectory,
@@ -39,7 +40,7 @@ export function transfer(c) {
     if (root) {
       ID('folder-name').textContent = root.name;
       ID('store-help').textContent =
-        '直接在该目录保存版本库 .workbench/，补齐缺少的 index.html、build.json 和 inbox/，保留已有文件。';
+        '在原目录保存 .workbench/，补齐缺少的开发入口。关联本机协同后会沿用或新建 Git 仓库并提交源码，请确认目录可信。';
       return;
     }
     ID('folder-name').textContent = c.folder
@@ -49,7 +50,7 @@ export function transfer(c) {
         : '创建时选择父目录';
     ID('store-help').textContent =
       window.showDirectoryPicker || document.body.hasAttribute('data-native')
-        ? '自动创建独立开发目录，包含 index.html、build.json、审批收件箱 inbox/ 和版本库 .workbench/。同名目录自动编号。'
+        ? '自动创建独立开发目录，同名目录自动编号。新建时已连接协同的工程会自动建 Git 仓库，未连接时仅保存本地版本。'
         : '请使用桌面版或 Chrome、Edge 打开工作台并授权写入目录。';
   }
   async function pick(root = false) {
@@ -111,7 +112,7 @@ export function transfer(c) {
       if (i === Number(next)) step.setAttribute('aria-current', 'step');
       else step.removeAttribute('aria-current');
     }
-    if (!ID('mode')) ID('summary').textContent = '只建立工程并保留关联信息，不创建空版本。';
+    if (!ID('mode')) ID('summary').textContent = '保留源码关联。缺少 index.html 时使用内置演示页作为初始版本。';
     toggleMode();
     ID('page').scrollTop = 0;
   }
@@ -159,6 +160,7 @@ export function transfer(c) {
     });
     const blobs = new Map();
     if (!converting && !editing.canLeave()) return;
+    if (!converting && doc.engine === 'cocos') doc.cocosLocal = localVersion;
     await parent();
     if (converting) {
       if (c.temp.sequence !== c.host.current()?.sequence) throw Error('当前试玩已切换，请重新选择');
@@ -169,7 +171,7 @@ export function transfer(c) {
       )
         return;
       await importSnapshot(doc, c.temp, checked('include'), blobs);
-    }
+    } else await addStarter(doc, blobs);
     logEvent(doc, converting ? '由当前试玩转为工程' : '创建空白工程');
     if (!converting) await editing.flush(true);
     const ref = await commit(newStore(doc, await projectDirectory(c.folder, doc.name)), doc, blobs, writing);
@@ -375,7 +377,7 @@ export function transfer(c) {
       }
       case 'open-folder': {
         const folder = c.ref?.folder;
-        if (!document.body.hasAttribute('data-native')) return requestProjectExplorer(folder);
+        if (!document.body.hasAttribute('data-native')) return c.host.openProjectFolder(c.ref);
         const pipe = window.chrome?.webview;
         if (pipe && folder?.nativeKey) pipe.postMessage('openProjectFolder/' + folder.nativeKey);
         else if (pipe?.postMessageWithAdditionalObjects && folder?.droppedFile)

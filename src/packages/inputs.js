@@ -1,17 +1,26 @@
+import { isStageLink, stageLinkHint } from '../source/stages.js';
+
 const decode = (bytes) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 
 function extractHTML(bytes) {
-  let total = 0;
+  let total = 0, hasLink = false;
   const zip = fflate.unzipSync(new Uint8Array(bytes), {
     filter(entry) {
       if (!/\.html?$/i.test(entry.name) || entry.name.startsWith('__MACOSX/')) return false;
+      if (isStageLink(entry.name)) {
+        hasLink = true;
+        return false;
+      }
       total += entry.originalSize;
       if (total > 150 * 1024 * 1024) throw Error('ZIP 中的 HTML 超过 150 MB，请分批添加');
       return true;
     },
   });
-  if (!Object.keys(zip).length) throw Error('ZIP 中没有 HTML');
-  return Object.entries(zip);
+  const entries = Object.entries(zip);
+  if (!entries.length) throw Error(hasLink ? stageLinkHint : 'ZIP 中没有 HTML');
+  const games = entries.filter(([path, data]) => !isStageLink(path, data));
+  if (!games.length) throw Error(stageLinkHint);
+  return games;
 }
 
 export async function readPackages(files, existing) {
@@ -34,8 +43,15 @@ export async function readPackages(files, existing) {
   }
   for (const file of files) {
     try {
-      if (/\.html?$/i.test(file.name)) add(file.webkitRelativePath || file.name, await file.arrayBuffer());
-      else if (/\.zip$/i.test(file.name)) {
+      if (isStageLink(file.webkitRelativePath || file.name)) {
+        if (files.length === 1) errors.push(stageLinkHint);
+        continue;
+      }
+      if (/\.html?$/i.test(file.name)) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!isStageLink(file.name, bytes)) add(file.webkitRelativePath || file.name, bytes);
+        else if (files.length === 1) errors.push(stageLinkHint);
+      } else if (/\.zip$/i.test(file.name)) {
         for (const [path, bytes] of extractHTML(await file.arrayBuffer())) add(file.name + '!' + path, bytes);
       }
     } catch (error) {

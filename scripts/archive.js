@@ -36,8 +36,10 @@ for (const folder of ['src', 'vendor', 'scripts', 'examples', 'docs', 'tests', '
 for (const file of [
   'playable-workbench.html',
   'playable-workbench-lite.html',
+  'reference-cover.js',
   'release.json',
   'skills/playable-review-workbench.zip',
+  'skills/playable-workbench-dev.zip',
   'skills/playable-parameter-shell.zip',
 ])
   add('distribution/' + file);

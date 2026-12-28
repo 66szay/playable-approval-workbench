@@ -96,16 +96,16 @@ def verify(page):
     assert len(row["parameters"]) == 1
     change = row["parameters"][0]
     assert change["path"] == "reward.points" and change["before"] == 2 and change["after"] == 7
-    assert "screenshot" not in row and "decision" not in row
+    assert row["screenshot"]["dataUrl"].startswith('data:image/jpeg;base64,') and "decision" not in row
+    assert row["target"]["bounds"]["w"] > 0
     original = hashlib.sha256(APPROVAL_DEMO.read_bytes()).hexdigest()
     loc("[data-work=packages]").click()
     loc("#pkg-check").click()
     approval = loc("#pkg-approval")
     expect(loc("#pkg-history-proposals")).to_be_visible()
     expect(loc("#pkg-history-list")).to_contain_text("reward.points")
-    expect(loc("#pkg-replay-picture")).to_be_hidden()
-    assert not loc("#pkg-replay-picture").get_attribute("src")
-    loc("#pkg-include-replay").check()
+    expect(loc("#pkg-replay-picture")).to_be_visible()
+    expect(loc("#pkg-include-replay")).to_be_checked()
     approval.screenshot(path=OUTPUT / "pending.png")
     name, pending = download(page, "#pkg-history-export")
     assert name == "workbench.proposals.json"
@@ -116,10 +116,11 @@ def verify(page):
         assert suggestion[key] == row[key]
     reference = pending["preview_reference"]
     assert reference["source"] == "preview-state" and reference["recorded_frame"] == target["serial"]
-    assert "image" not in reference
+    assert reference["image"] == row["screenshot"]["dataUrl"]
     # Validate the ordinary changes-requested export using only the bundled test fixture.
     loc("#pkg-check").click()
-    expect(loc("#pkg-include-replay")).not_to_be_checked()
+    expect(loc("#pkg-include-replay")).to_be_checked()
+    loc("#pkg-include-replay").uncheck()
     loc("#pkg-scene-note").fill("demo layout check")
     loc("#pkg-param-note").fill("demo parameter check")
     loc("#pkg-reviewer").fill("offline automated test")

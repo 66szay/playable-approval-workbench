@@ -1,9 +1,21 @@
 import { spawn } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { check, clip } from './common.js';
 import release from '../src/release-config.json' with { type: 'json' };
 export { codexBinary } from './codex-install.js';
+
+// Windows can spell the same workspace as ADMINI~1 and Administrator.
+// The restricted-token sandbox treats those as separate writable roots and
+// rejects commands even after reporting workspaceWrite. Only expand 8.3 names
+// at the CLI boundary. Leave the project's identity and storage path intact.
+export function codexWorkingDirectory(root) {
+  if (process.platform !== 'win32' || !/~\d+(?:\.[^\\/]*)?(?:[\\/]|$)/.test(root)) return root;
+  check(realpathSync(root) === root, '工程目录已变化，请重新打开工程。', 'UNBOUND_PROJECT', 409);
+  return realpathSync.native(root);
+}
 
 export function codexConnection({ endpoint, token }, managed = true) {
   const env = { ...process.env, WORKBENCH_MCP_TOKEN: token };
@@ -100,9 +112,10 @@ export async function accountModels(rpc) {
 // JSON-RPC over a private stdio pipe. The only endpoint available to the
 // browser is the narrow workbench API, never this request function.
 export class CodexProcess {
-  constructor({ binary, cwd, connection, onEvent, onRequest, onExit }) {
+  constructor({ binary, cwd, mode, connection, onEvent, onRequest, onExit }) {
     this.binary = binary;
     this.cwd = cwd;
+    this.mode = mode;
     this.connection = connection;
     this.onEvent = onEvent;
     this.onRequest = onRequest;
@@ -111,7 +124,15 @@ export class CodexProcess {
     this.pending = new Map();
   }
   start() {
+    this.cwd = codexWorkingDirectory(this.cwd);
     const { args, env } = codexConnection(this.connection);
+    // Avoid preparing the whole Windows temp tree as a writable sandbox root.
+    // Restrict the change to this app-server's environment, never the parent.
+    let scratch;
+    if (process.platform === 'win32' && this.mode === 'workspace-write') {
+      scratch = mkdtempSync(join(tmpdir(), 'wb-codex-'));
+      env.TMP = env.TEMP = realpathSync.native(scratch);
+    }
     const proc = spawn(this.binary, ['app-server', '--listen', 'stdio://', ...args], {
       env,
       cwd: this.cwd,
@@ -120,6 +141,10 @@ export class CodexProcess {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.proc = proc;
+    if (scratch) proc.once('close', () => {
+      // Build tools may have left files in use. Only remove an empty directory.
+      try { rmdirSync(scratch); } catch {}
+    });
     proc.once('error', (e) => this.ended(e));
     proc.once('exit', () => this.ended(Error('Codex 进程已退出，请重新连接')));
     proc.stdin.on('error', (e) => this.ended(e));

@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { packageNames, sourceKey, fingerprint, freezeInputs, engineOf } from '../../src/channels/plan.js';
 import { executeTask, newTask } from '../../src/channels/jobs.js';
+import { withAutoplayPreview } from '../../src/source/autoplay.js';
+import { hash } from '../../src/knowledge/zip.js';
 
 const files = [{ name: '甲.html' }, { name: '乙.htm' }];
 test('channel names respect the workbench override, extension and per-input templates', () => {
@@ -64,6 +66,36 @@ const preset = {
   config: { selectedChannels: ['appLovin'], storeLinks: { groups: [] } },
 };
 const input = { file: new File(['demo'], 'demo.html'), sha256: 'a', packageName: 'sample' };
+test('only marked preview blocks leave HTML uploads, with original bindings and actual upload digests', async () => {
+  const html = '\uFEFF<!doctype html><head><meta charset="utf-8"></head>\r\n<body>测试</body>';
+  const preview = withAutoplayPreview(
+    html,
+    { name: '开局', goal: '领取积分', steps: [{ action: 'tap', target: '#claim' }] },
+    'window.__test = true;',
+  );
+  const signal = new AbortController().signal;
+  const suffix = new Uint8Array([0, 254, 255]);
+  const file = new File([preview, suffix], 'a.html', { lastModified: 3000 });
+  const binding = await sourceKey('raw', [{ file }]);
+  for (const engine of ['unity', 'html']) {
+    const [upload] = await freezeInputs([{ file }], ['a'], engine, signal);
+    const expected = await new Blob([html, suffix]).bytes();
+    assert.deepEqual(await upload.file.bytes(), expected);
+    assert.equal(upload.file.lastModified, file.lastModified);
+    assert.equal(upload.sha256, await hash(expected));
+    assert.notEqual(binding, await sourceKey('raw', [upload]));
+  }
+  assert.equal(binding, await sourceKey('raw', [{ file }]));
+  const [adjusted] = await freezeInputs([{ name: 'a.html', html: preview }], ['a'], 'html', signal);
+  const game = new TextEncoder().encode(html);
+  assert.deepEqual(await adjusted.file.bytes(), game);
+  assert.equal(adjusted.sha256, await hash(game));
+  const archive = new File([preview, suffix], 'web-mobile.zip');
+  const [zip] = await freezeInputs([{ file: archive }], ['a'], 'cocos', signal);
+  assert.deepEqual(await zip.file.bytes(), await archive.bytes());
+  const incomplete = new File([preview.replace('<!--wb-autoplay:end-->', '')], 'broken.html');
+  await assert.rejects(freezeInputs([{ file: incomplete }], ['b'], 'html', signal), /托管预览块/);
+});
 test('duplicate detection follows uploads and ignores the local ZIP label', async () => {
   const a = await fingerprint(input, preset);
   assert.equal(a, await fingerprint({ ...input, packageName: 'other' }, preset));

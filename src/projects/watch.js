@@ -1,4 +1,4 @@
-import { scan, importRows, buildFiles } from './import.js';
+import { scan, importRows, buildFiles, buildOrder } from './import.js';
 import { scriptUpdate } from './storage.js';
 
 // Keep only file metadata between checks. Unchanged builds need no additional reads.
@@ -41,7 +41,11 @@ export function watchBuilds(c, dialog) {
         const times = new Map(
           changed.map((f) => [f.webkitRelativePath.slice(root.name.length + 1), f.lastModified]),
         );
-        const result = await scan(changed);
+        const starter =
+          root === ref.folder && (!ref.doc.current || ref.doc.versions[0]?.kind === 'starter')
+            ? window.reviewPackage.blank
+            : null;
+        const result = await scan(changed, undefined, starter);
         for (const row of result.files) {
           if (row.kind !== '可试玩') continue;
           row.modified = Math.max(...row.paths.map((p) => times.get(p.split('!')[0]) || 0));
@@ -64,7 +68,7 @@ export function watchBuilds(c, dialog) {
     const before = ref.stamp;
     const external = !initial && (await scriptUpdate(ref, state.manifest));
     if (!initial && !external.doc) state.manifest = external.stamp;
-    if (!updates.length && !external.doc) return;
+    if (!updates.length && !external.doc && (!ref.gitSession?.active() || ref.doc.gitDisabled)) return;
     const accept = () => {
       for (const [key, stamp] of updates) {
         state.seen.set(key, stamp);
@@ -74,13 +78,19 @@ export function watchBuilds(c, dialog) {
     const apply = async () => {
       if (owner !== state || ref !== c.ref || (!initial && blocked())) return;
       if (before !== ref.stamp) return;
+      // An unpaused game can be halfway through a review. Follow only the
+      // first build replacing an untouched starter or an empty preview.
+      const firstBuild = !c.bound || c.host.projects.starter;
+      const prior = ref.doc.current;
       if (external.doc) {
         ref.doc = external.doc;
         ref.stamp = external.digest;
         state.manifest = external.stamp;
         c.refresh();
-        if (ref.doc.current && ref.doc.current !== c.bound) await c.editing.launch(ref.doc.current);
       }
+      // Reconcile committed entry changes first, including all the builds
+      // made while this page was closed. The file scan only sees the last one.
+      if (ref.gitSession?.active() && !ref.doc.gitDisabled) await c.syncGit();
       const known = new Set(ref.doc.versions.flatMap((v) => v.packages.map((p) => p.sha256)));
       for (const hash of ref.ignoredBuilds || []) known.add(hash);
       const unique = new Map();
@@ -89,33 +99,46 @@ export function watchBuilds(c, dialog) {
         if (!known.has(row.sha256) && (!prior || prior.modified < row.modified)) unique.set(row.sha256, row);
       }
       const rows = [...unique.values()];
-      if (!rows.length) return accept();
-      rows.sort((a, b) => a.modified - b.modified);
-      if (c.bound) await c.editing.flush(true);
-      await c.change(async (doc, blobs) => {
-        for (const row of rows) {
-          if (doc.engine === 'auto') doc.engine = row.engine;
-          await importRows(
-            doc,
-            [row],
-            {
-              focus: row.sha256,
-              source: '自动检测 · ' + row.directory + '/' + row.paths[0],
-              kind: 'detected',
-            },
-            blobs,
-          );
-        }
-      });
-      accept();
-      if (!initial) {
-        await c.editing.launch(ref.doc.current);
-        c.notice('已自动打开 ' + rows.at(-1).name);
+      rows.sort(buildOrder);
+      if (rows.length && initial && ref.pairing && !ref.doc.gitDisabled) return;
+      // Never finalize a note, close a dialog or reset a timeline just to
+      // register a build. The normal edit queue keeps saving to c.bound.
+      if (rows.length) {
+        await c.change(async (doc, blobs) => {
+          for (const row of rows) {
+            if (doc.engine === 'auto') doc.engine = row.engine;
+            const note = ref.agentNotes?.get(row.sha256);
+            await importRows(
+              doc,
+              [row],
+              {
+                focus: row.sha256,
+                source: '自动检测 · ' + row.directory + '/' + row.paths[0],
+                kind: 'detected',
+                note,
+                author: note ? 'Agent' : '',
+              },
+              blobs,
+            );
+          }
+        });
       }
+      accept();
+      const target = ref.doc.current;
+      if (initial || !target || prior === target || target === c.bound) return;
+      if (dialog.open && c.page === 'versions') c.redraw(true);
+      const canOpen = () =>
+        firstBuild &&
+        !blocked() &&
+        !document.querySelector('dialog[open], #pkg-approval[data-pending], #note-text:focus, #brush-layer:not([hidden])') &&
+        !document.getElementById('note-text').value &&
+        !c.api.reviewBusy();
+      if (canOpen()) await c.editing.launch(target, canOpen);
+      if (target === c.bound) c.notice('已自动打开 ' + c.host.current().name);
+      else c.notice('新版本已登记，当前试玩保持不变。可在顶部点击「打开新版」。');
     };
     if (initial) await apply();
-    else if (external.doc || state.rows.length) await c.run(apply, true);
-    else accept();
+    else await c.run(apply, true);
   }
   const blocked = () =>
     (dialog.open && c.page !== 'versions') ||
@@ -123,8 +146,7 @@ export function watchBuilds(c, dialog) {
     c.host.packageBusy ||
     c.host.multiple ||
     c.unsaved ||
-    c.host.current()?.workspace.pending() ||
-    document.querySelector('dialog[open]:not(#pj-dialog)');
+    c.host.current()?.workspace.pending();
   async function tick() {
     if (!owner?.ref || busy || c.busy || blocked()) return;
     busy = true;

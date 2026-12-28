@@ -9,6 +9,7 @@ const labels = {
   wb_job_get: '查询任务',
   wb_job_cancel: '取消任务',
   wb_build_candidate: '请求构建',
+  wb_preview_attach: '附上本轮试玩',
   wb_artifacts_list: '核对产物',
   wb_knowledge_search: '检索已共享选型',
 };

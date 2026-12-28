@@ -109,6 +109,8 @@ export function createControls({ state, canTransformSelection, changeMode, annot
       tools.pickPreview?.clear();
     const historical = replay && tools.timeline.inspection;
     const count = historical ? historical.nodes.length : scene.selectedIds.size;
+    $('pick-bottom').disabled = !canUseTool('hand') || !!historical?.busy;
+    $('pick-bottom').setAttribute('aria-pressed', String(historical ? historical.bottom : player.pickBottom));
     for (const button of [$('multi-select'), $('pick-multiple')]) {
       button.disabled = !player.ready || editing.busy;
       button.setAttribute('aria-pressed', String(historical ? historical.multi : scene.multiSelect));
@@ -142,7 +144,7 @@ export function createControls({ state, canTransformSelection, changeMode, annot
       player.paused,
       !replay && player.picking,
     );
-    $('add-note').disabled =
+    $('draft-note').disabled = $('add-note').disabled =
       !review.active || !!historical?.busy || (!tools.brush?.hasInk && !$('note-text').value.trim());
     if (historical) historical.edits.sync();
     else {

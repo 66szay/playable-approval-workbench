@@ -7,6 +7,7 @@ export const FORMAT = 'playable-workbench-project';
 export const engines = { auto: '待定', html: '轻量 HTML', 'team-html': '团队 HTML', cocos: 'Cocos Creator' };
 export const now = () => new Date().toISOString();
 export const checksum = /^[a-f0-9]{64}$/;
+export const thumbnailLimit = 12 * 1024;
 export const htmlText = (bytes) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 export const short = (s) => s.slice(0, 12);
 export const number = (v) => '#' + String(v.seq).padStart(4, '0');
@@ -90,27 +91,28 @@ export function suggestBranch(doc, base) {
   for (let i = 1; ; i++) if (!existing.has('试验 ' + i)) return '试验 ' + i;
 }
 export function orderedTree(doc) {
-  const children = new Map();
-  for (const v of doc.versions) {
-    if (!children.has(v.parentId)) children.set(v.parentId, []);
-    children.get(v.parentId).push(v);
-  }
-  const out = [],
-    stack = (children.get(null) || []).map((v) => ({ v, depth: 0 }));
+  // The manifest already follows registration order. Only a corrected parent
+  // link can require delaying a row until its source has been displayed.
+  const rows = new Map(),
+    waiting = new Map(),
+    continued = new Set(),
+    stack = [...doc.versions].reverse();
   while (stack.length) {
-    const node = stack.pop();
-    out.push(node);
-    const list = children.get(node.v.id) || [];
-    const same = list.findIndex((child) => child.branch === node.v.branch);
-    if (same > 0) list.unshift(...list.splice(same, 1));
-    for (let i = 0; i < list.length; i++) {
-      const child = list[i];
-      const fork = i > 0 || child.branch !== node.v.branch;
-      stack.push({ v: child, depth: node.depth + Number(fork), fork });
+    const v = stack.pop();
+    const parent = rows.get(v.parentId);
+    if (v.parentId !== null && !parent) {
+      if (!waiting.has(v.parentId)) waiting.set(v.parentId, []);
+      waiting.get(v.parentId).push(v);
+      continue;
     }
+    const fork = !!parent && (v.branch !== parent.v.branch || continued.has(v.parentId));
+    if (parent && !fork) continued.add(v.parentId);
+    rows.set(v.id, { v, depth: (parent?.depth ?? 0) + Number(fork), fork });
+    const children = waiting.get(v.id);
+    if (children) for (const child of children.reverse()) stack.push(child);
   }
-  if (out.length !== doc.versions.length) throw Error('版本关系存在循环或缺失');
-  return out;
+  if (rows.size !== doc.versions.length) throw Error('版本关系存在循环或缺失');
+  return [...rows.values()];
 }
 export async function putContent(blobs, data) {
   const bytes = typeof data === 'string' ? encode(data) : data;
@@ -172,7 +174,38 @@ export function restoreVersion(doc, old, current, note) {
   restored.restoredFrom = old.id;
   return restored;
 }
-export function createDelivery(doc, ids, title, note = '') {
+
+export function versionSummary(doc, v) {
+  if (v.note.trim()) return v.note.trim();
+  const parent = versionOf(doc, v.parentId);
+  const size = bytesText(v.packages.reduce((sum, f) => sum + f.size, 0));
+  const caption = v.packages.length === 1 ? v.packages[0].name : v.packages.length + ' 份试玩';
+  const source =
+    v.kind === 'branch' && parent ? '从 ' + number(parent) + ' 创建分支' :
+    v.kind === 'starter' ? '内置演示页' :
+    v.kind === 'detected' ? '自动收录' :
+    v.kind === 'git' ? 'Git 提交' :
+    v.kind === 'script' ? '脚本构建' :
+    v.kind === 'edit' && parent ? '基于 ' + number(parent) + ' 保存' : '导入版本';
+  return [source, caption, size].join(' · ');
+}
+
+// A share is a fresh portable project, scoped to one immutable version. Never
+// serialize unrelated branches, local paths, drafts, or review records.
+export function shareVersion(doc, v) {
+  const shared = project({ name: doc.name, engine: doc.engine });
+  addVersion(
+    shared,
+    { title: v.title, branch: v.branch, note: versionSummary(doc, v), source: '分享自 ' + number(v) },
+    v.packages.map(({ name, sha256, size, spec }) => ({ name, sha256, size, spec })),
+  );
+  for (const { sha256 } of v.packages) {
+    const image = doc.thumbnails?.[sha256];
+    if (image) (shared.thumbnails ??= {})[sha256] = image;
+  }
+  return shared;
+}
+export function deliveryItems(doc, ids) {
   const used = new Set();
   const items = Array.from(new Set(ids), (packageId) => {
     const { item, version } = locate(doc, packageId);
@@ -186,6 +219,10 @@ export function createDelivery(doc, ids, title, note = '') {
     return { packageId, versionId: version.id, sha256: item.sha256, size: item.size, name };
   });
   if (!items.length) throw Error('请勾选交付包体');
+  return items;
+}
+export function createDelivery(doc, ids, title, note = '') {
+  const items = deliveryItems(doc, ids);
   const entry = {
     id: uid(),
     seq: doc.deliveries.length + 1,
@@ -249,6 +286,7 @@ export function validate(doc) {
     if (!values.every((v) => typeof v === 'string')) invalid('文本字段无效');
   };
   text(doc.createdAt, doc.updatedAt, doc.brief, doc.source);
+  if (doc.gitDisabled !== undefined && typeof doc.gitDisabled !== 'boolean') invalid('Git 联动设置');
   const files = new Map(),
     versions = new Set();
   for (const [index, v] of doc.versions.entries()) {
@@ -257,6 +295,10 @@ export function validate(doc) {
     required(v.title, '版本名称');
     required(v.branch, '分支名', 64);
     text(v.at, v.note, v.source, v.author, v.kind);
+    for (const hash of [v.gitCommit, v.gitOrigin])
+      if (hash !== undefined && (typeof hash !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash)))
+        invalid('Git 提交号');
+    if (v.starred !== undefined && typeof v.starred !== 'boolean') invalid('版本星标');
     if (
       v.seq !== index + 1 ||
       !Array.isArray(v.packages) ||
@@ -282,6 +324,20 @@ export function validate(doc) {
     }
   }
   orderedTree(doc);
+  if (doc.thumbnails !== undefined) {
+    if (!doc.thumbnails || typeof doc.thumbnails !== 'object' || Array.isArray(doc.thumbnails))
+      invalid('预览图格式');
+    const hashes = new Set([...files.values()].map(({ f }) => f.sha256));
+    for (const [digest, image] of Object.entries(doc.thumbnails)) {
+      if (
+        !hashes.has(digest) ||
+        typeof image !== 'string' ||
+        image.length > thumbnailLimit ||
+        !/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(image)
+      )
+        invalid('预览图与包体不匹配');
+    }
+  }
   for (const v of doc.versions) if (v.restoredFrom && !versions.has(v.restoredFrom)) invalid('恢复来源');
   if (files.size ? !files.has(doc.current) : doc.current !== null) invalid('工作基线');
   const drafts = new Set();

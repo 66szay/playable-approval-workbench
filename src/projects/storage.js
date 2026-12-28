@@ -1,6 +1,8 @@
+import { guide, launcher, localVersion } from '../../companion/cocos-contract.js';
 import { encode, hash, makeZip, openZip, limits, textDecoder } from '../knowledge/zip.js';
-import { contents, now, validate, checksum, short, locate } from './model.js';
+import { addVersion, contents, now, validate, checksum, short, locate, putContent } from './model.js';
 import { outputName } from '../storage/exports.js';
+import { isStageLink, stageLinkTarget, stagePreview } from '../source/stages.js';
 
 const NAME = 'project.json',
   FOLDER = '.workbench';
@@ -134,44 +136,6 @@ export function nativeDirectory(action, previousKey) {
   });
 }
 
-// Offline HTML cannot start Explorer. The Windows helper watches for a one-shot
-// marker in an approved project, never a command or a path supplied by the page.
-export async function requestProjectExplorer(folder) {
-  let meta;
-  try {
-    meta = await folder.getDirectoryHandle(FOLDER);
-    await meta.getFileHandle(NAME);
-  } catch {
-    throw Error('工程目录已移动或未授权，请重新打开工程。');
-  }
-  const stem = 'reveal-' + crypto.randomUUID();
-  const request = stem + '.request';
-  const opened = stem + '.opened';
-  try {
-    await meta.getFileHandle(request, { create: true });
-  } catch {
-    throw Error('无法向工程目录发送打开请求，请检查目录写入权限。');
-  }
-  try {
-    for (let i = 0; i < 25; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 80));
-      try {
-        await meta.getFileHandle(opened);
-        return;
-      } catch (error) {
-        if (error.name !== 'NotFoundError') throw error;
-      }
-    }
-    throw Error('请先运行「工程文件夹助手.exe」。自定义工程目录可在助手托盘菜单中添加。');
-  } finally {
-    for (const file of [request, opened]) {
-      await meta.removeEntry(file).catch((error) => {
-        if (error.name !== 'NotFoundError') throw error;
-      });
-    }
-  }
-}
-
 export async function projectDirectory(parent, name) {
   await ensureDirectoryAccess(parent);
   const base = Array.from(name).slice(0, 76).join('');
@@ -190,44 +154,60 @@ export async function projectDirectory(parent, name) {
   throw Error('同名工程过多，请更换名称或父目录');
 }
 
-async function scaffold(ref, doc, firstImport = false) {
+async function isStarter(file) {
   const starter = encode(window.reviewPackage.blank);
+  if (file.size !== starter.length) return false;
+  return (await hash(new Uint8Array(await file.arrayBuffer()))) === (await hash(starter));
+}
+
+export async function addStarter(doc, blobs, existingFolder) {
+  if (doc.current || doc.archived) return false;
+  // Only upgrade an empty manifest if its entry is still the original workbench page.
+  if (existingFolder) {
+    const entry = await existingFolder.getFileHandle('index.html');
+    if (!(await isStarter(await entry.getFile()))) return false;
+  }
+  const file = await putContent(blobs, window.reviewPackage.blank);
+  addVersion(
+    doc,
+    { title: '初始版本', kind: 'starter', source: '空白工程 · 内置演示页' },
+    [{ ...file, name: 'index.html', paths: ['index.html'] }],
+  );
+}
+
+async function scaffold(ref, doc, firstImport = false) {
   const dir = ref.folder;
   await dir.getDirectoryHandle('inbox', { create: true });
   async function seed(name, content, replaceStarter = false) {
     let handle;
     try {
       handle = await dir.getFileHandle(name);
-      if (!replaceStarter) return;
-      const file = await handle.getFile();
-      if (
-        file.size !== starter.length ||
-        (await hash(new Uint8Array(await file.arrayBuffer()))) !== (await hash(starter))
-      )
-        return;
+      if (!replaceStarter || !(await isStarter(await handle.getFile()))) return;
     } catch (error) {
       if (error.name !== 'NotFoundError') throw error;
     }
     const bytes = await content();
+    if (!bytes) return; // An unresolved legacy shortcut must not become the development entry.
     const existing = !!handle;
     handle ??= await dir.getFileHandle(name, { create: true });
     await writeFile(handle, bytes, async (file) => {
-      if (
-        existing
-          ? file.size !== starter.length ||
-            (await hash(new Uint8Array(await file.arrayBuffer()))) !== (await hash(starter))
-          : file.size
-      )
-        throw Error(conflict);
+      if (existing ? !(await isStarter(file)) : file.size) throw Error(conflict);
     });
     if ((await hash(await getFile(dir, name))) !== (await hash(bytes)))
       throw Error('开发文件写入校验失败 · ' + name);
   }
   await seed(
     'index.html',
-    () => (doc.current ? readContent(ref, locate(doc, doc.current).item) : starter),
+    async () => (doc.current ? (await readPlayable(ref, doc, doc.current))?.bytes : encode(window.reviewPackage.blank)),
     firstImport,
   );
+  if (doc.engine === 'cocos' && doc.cocosLocal === localVersion && doc.versions.length === 1 &&
+      doc.versions[0].kind === 'starter' && ref.stamp === null) {
+    const source = encode(launcher(doc.id));
+    const digest = await hash(source);
+    await seed('CocosLocal.ps1', () => source);
+    await seed('AGENTS.md', () => encode(guide.replace('__LAUNCHER_SHA__', digest)));
+  }
   await seed('build.json', () => encode(JSON.stringify({ entry: 'index.html', checks: [] }, null, 2) + '\n'));
 }
 
@@ -247,11 +227,30 @@ export async function scriptUpdate(ref, previousStamp) {
     doc.id !== old.id ||
     doc.generation <= old.generation ||
     !added.length ||
-    !added.every((v) => v.kind === 'script') ||
+    !added.every((v) => v.kind === 'script' || (v.kind === 'git' && v.gitCommit)) ||
     old.versions.some((v, i) => v.id !== doc.versions[i].id)
   )
     return { stamp };
   return { stamp, doc, digest };
+}
+
+// The registration script can finish between a keystroke and the next watch
+// tick. Only retry review/draft writes on an otherwise unchanged manifest.
+// Competing edits, changed packages and other writers retain conflict recovery.
+function mergeRegisteredReview(base, local, registered) {
+  const { drafts, records, thumbnails } = local;
+  const additions = { drafts, records, ...(thumbnails && { thumbnails }) };
+  if (JSON.stringify(local) !== JSON.stringify({ ...base, ...additions })) return null;
+  const prior = {
+    ...registered,
+    generation: base.generation,
+    updatedAt: base.updatedAt,
+    current: base.current,
+    versions: registered.versions.slice(0, base.versions.length),
+    log: registered.log.slice(0, base.log.length),
+  };
+  if (JSON.stringify(prior) !== JSON.stringify(base)) return null;
+  return { ...registered, ...additions };
 }
 
 export async function openFolder(folder) {
@@ -330,6 +329,34 @@ export async function objectBytes(ref, digest, size) {
 }
 export const readContent = (ref, file) => objectBytes(ref, file.sha256, file.size);
 
+// Older scanners archived stage-previews/*.stage.html as separate builds.
+// Resolve against the exact sibling path in the same project or ZIP only.
+// Keep the original shortcuts and their history available for backup.
+export async function readPlayable(ref, doc, packageId) {
+  const { version, item } = locate(doc, packageId);
+  const bytes = await readContent(ref, item);
+  if (!isStageLink(item.name, bytes)) return { version, item, bytes };
+  const target = stageLinkTarget(bytes);
+  if (!target) return;
+  const paths = new Set();
+  for (const path of item.paths) {
+    const dir = /^(.*[!/])?stage-previews\/[^!/]+$/i.exec(path);
+    if (dir) paths.add((dir[1] || '') + target.name);
+  }
+  if (!paths.size) return;
+  for (let i = doc.versions.length - 1; i >= 0; i--) {
+    const version = doc.versions[i];
+    const matches = version.packages.filter((p) => p.paths.some((path) => paths.has(path)));
+    if (!matches.length) continue;
+    if (matches.length !== 1) return;
+    const [item] = matches;
+    const bytes = await readContent(ref, item);
+    if (isStageLink(item.name, bytes)) return;
+    if (!stagePreview(bytes, target.id).active) return;
+    return { version, item, bytes, stageId: target.id };
+  }
+}
+
 async function writeFile(handle, data, check) {
   const writer = await handle.createWritable({ mode: 'exclusive' });
   try {
@@ -341,7 +368,8 @@ async function writeFile(handle, data, check) {
     throw e;
   }
 }
-async function saveDisk(ref, doc, blobs, old, progress) {
+async function saveDisk(ref, doc, blobs, old, progress, gitUpdate) {
+  const session = ref.gitSession;
   const meta = await ref.folder.getDirectoryHandle(FOLDER, { create: true });
   const unlocked = async () => {
     try {
@@ -353,6 +381,7 @@ async function saveDisk(ref, doc, blobs, old, progress) {
   };
   await unlocked();
   const check = async (file) => {
+    await unlocked();
     if (ref.stamp === null) {
       if (file.size) throw Error('此目录已有工作台工程。请打开原工程或另选目录。');
     } else if (
@@ -405,7 +434,25 @@ async function saveDisk(ref, doc, blobs, old, progress) {
   await Promise.all(Array.from({ length: Math.min(3, work.length) }, worker));
   if (failure) throw failure;
   await unlocked();
-  if (ref.stamp === null || (!ref.doc.current && doc.current)) await scaffold(ref, doc, ref.stamp !== null);
+  const firstImport =
+    doc.current &&
+    doc.current !== ref.doc.current &&
+    (!ref.doc.current || (ref.doc.versions.length === 1 && ref.doc.versions[0].kind === 'starter')) &&
+    locate(doc, doc.current).version.kind !== 'starter';
+  if (ref.stamp === null || firstImport) await scaffold(ref, doc, ref.stamp !== null);
+  // A directory handle or an old commit hash never authorizes Git operations.
+  // Offline saves follow the ordinary object/manifest path, without a backlog.
+  const online = session?.active() && !doc.gitDisabled && ref.stamp !== null;
+  if (gitUpdate && !online) throw Error('当前工程的协同连接已断开');
+  const added = doc.versions.slice(ref.doc.versions.length);
+  if (online && (gitUpdate || (ref.git?.repository !== false && added.some((v) => !v.gitCommit)))) {
+    const { stamp } = await session.request('-save', { doc, init: false, stamp: ref.stamp, ...gitUpdate });
+    const saved = await getFile(meta, NAME);
+    if (await hash(saved) !== stamp) throw Error(conflict);
+    Object.assign(doc, parseManifest(saved));
+    ref.stamp = stamp;
+    return;
+  }
   const manifest = encode(JSON.stringify(doc, null, 2) + '\n');
   if (manifest.length > limits.manifest) throw Error('工程清单过大');
   const target = await meta.getFileHandle(NAME, { create: ref.stamp === null });
@@ -436,9 +483,10 @@ async function saveBrowser(ref, doc, blobs, old) {
     };
   });
 }
-export async function commit(ref, doc, blobs = new Map(), progress) {
+export async function commit(ref, doc, blobs = new Map(), progress, gitUpdate = null) {
   if (doc.id !== ref.doc.id || doc.generation !== ref.doc.generation) throw Error(conflict);
   const next = { ...doc, generation: doc.generation + 1, updatedAt: now() };
+  delete next.gitPending;
   validate(next);
   const old = ref.doc.generation ? contents(ref.doc) : new Map();
   for (const [digest, blob] of blobs) {
@@ -447,8 +495,23 @@ export async function commit(ref, doc, blobs = new Map(), progress) {
   }
   const save = async () => {
     if (ref.doc.generation !== doc.generation) throw Error(conflict);
-    if (ref.folder) await saveDisk(ref, next, blobs, old, progress);
-    else {
+    if (ref.folder) {
+      try {
+        const created = ref.stamp === null;
+        await saveDisk(ref, next, blobs, old, progress, gitUpdate);
+        if (created) ref.justCreated = true;
+      } catch (error) {
+        if (error.message !== conflict || !ref.stamp) throw error;
+        const external = await scriptUpdate(ref);
+        const merged = external.doc && mergeRegisteredReview(ref.doc, doc, external.doc);
+        if (!merged) throw error;
+        const latest = { ...ref, doc: external.doc, stamp: external.digest };
+        Object.assign(next, merged, { generation: merged.generation + 1, updatedAt: now() });
+        validate(next);
+        await saveDisk(latest, next, blobs, contents(external.doc), progress);
+        ref.stamp = latest.stamp;
+      }
+    } else {
       progress?.(blobs.size, blobs.size);
       await saveBrowser(ref, next, blobs, old);
     }

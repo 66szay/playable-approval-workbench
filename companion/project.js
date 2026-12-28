@@ -6,14 +6,19 @@ import {
   copyFileSync,
   constants,
   lstatSync,
+  writeFileSync,
 } from 'node:fs';
 import { resolve, join, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { check, fields, privateFolder, inside, projectFile, sha, limit, object, label } from './common.js';
+import { validate } from '../src/projects/model.js';
+import { limits, textDecoder } from '../src/knowledge/zip.js';
 
 export const install = fileURLToPath(new URL('../', import.meta.url));
-export const distribution = join(install, 'distribution');
+// The portable HTML package keeps a single copy of the entry pages next to app/.
+const portable = basename(resolve(install)) === 'app' && !existsSync(join(install, 'distribution'));
+export const distribution = portable ? resolve(install, '..') : join(install, 'distribution');
 export const defaultData = join(
   process.env.LOCALAPPDATA || join(homedir(), '.local', 'share'),
   'PlayableWorkbench',
@@ -88,14 +93,59 @@ function loadProfile(path, managed) {
   return profile;
 }
 
+// A legacy project marker can still be opened by an explicit local launcher.
+// Only a validated workbench manifest establishes a browser project identity.
+export function workbenchManifest(root) {
+  try {
+    const file = projectFile(root, '.workbench/project.json');
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > limits.manifest) return null;
+    return validate(JSON.parse(textDecoder.decode(readFileSync(file))));
+  } catch {
+    return null;
+  }
+}
+
+export function workbenchInfo(root) {
+  const doc = workbenchManifest(root);
+  return doc && { id: doc.id, name: doc.name };
+}
+
+function projectStorage(data, root, info) {
+  const path = process.platform === 'win32' ? root.toLowerCase() : root;
+  const storage = (identity) => {
+    const key = sha(identity).slice(0, 20);
+    const home = privateFolder(join(data, 'projects', key));
+    check(!inside(home, root), '不能把协同服务数据作为开发目录');
+    return { key, home };
+  };
+  // Preserve the original path-based database on upgrade. Reusing the folder
+  // for a different manifest must not resurrect its predecessor's history.
+  const original = storage(path);
+  const marker = join(original.home, 'workbench.id');
+  if (info && !existsSync(marker)) {
+    try {
+      writeFileSync(marker, info.id, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+  }
+  if (existsSync(marker)) {
+    const stat = lstatSync(marker);
+    check(stat.isFile() && stat.size <= 96, '工程标识文件无效');
+    if (readFileSync(marker, 'utf8') !== info?.id) return storage(path + '\0' + (info?.id || ''));
+  }
+  return original;
+}
+
 export function createProject(options = {}) {
   const data = privateFolder(resolve(options.dataDir || defaultData));
   const demo = !options.project;
   const root = demo ? privateFolder(join(data, 'demo')) : realpathSync(resolve(options.project));
   check(statSync(root).isDirectory() && !inside(root, data), '工程必须为独立目录，不能包含协同服务数据');
-  const key = sha(process.platform === 'win32' ? root.toLowerCase() : root).slice(0, 20);
-  const home = privateFolder(join(data, 'projects', key));
-  check(!inside(home, root), '不能把协同服务数据作为开发目录');
+  const managed = !demo && existsSync(join(root, '.workbench', 'project.json'));
+  const info = managed ? workbenchInfo(root) : null;
+  const { key, home } = projectStorage(data, root, info);
   if (demo && !existsSync(join(root, 'approval-demo.html'))) {
     copyFileSync(
       join(install, 'examples', 'approval-demo.html'),
@@ -110,7 +160,6 @@ export function createProject(options = {}) {
       constants.COPYFILE_EXCL,
     );
   }
-  const managed = !demo && existsSync(join(root, '.workbench', 'project.json'));
   const automatic = managed && !options.profile && existsSync(join(root, 'build.json'));
   const profile = loadProfile(
     automatic ? projectFile(root, 'build.json') : options.profile,
@@ -141,7 +190,8 @@ export function createProject(options = {}) {
     checks = profile.checks || [];
   return {
     id: key,
-    name: demo ? '积分练习' : basename(root),
+    workbenchId: info?.id ?? null,
+    name: demo ? '积分练习' : info?.name ?? basename(root),
     root,
     home,
     demo,
@@ -151,20 +201,24 @@ export function createProject(options = {}) {
     build,
     checks,
     managed,
-    canEdit: !!entry && !inside(root, install) && !inside(install, root),
+    canEdit: !!entry && !inside(root, install) && !inside(portable ? distribution : install, root),
   };
 }
 
-export function readEntry(project) {
-  if (!project.entry) return null;
-  const file = projectFile(project.root, project.entry, true);
+export function readProjectHtml(project, path, { name, singleLink = false } = {}) {
+  const file = projectFile(project.root, path, true);
   if (!existsSync(file)) return null;
   const stat = lstatSync(file);
   check(stat.isFile() && !stat.isSymbolicLink() && stat.size <= limit.html, '项目入口无效或超过 150 MB');
+  check(!singleLink || stat.nlink === 1, '试玩文件不能是硬链接');
   const bytes = readFileSync(file);
   const html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   check(/<[a-z][\s\S]*>/i.test(html), '构建产物没有 HTML 内容');
-  return { name: basename(file), html, hash: sha(bytes), bytes: bytes.length };
+  return { name: name ?? basename(file), html, hash: sha(bytes), bytes: bytes.length };
+}
+
+export function readEntry(project) {
+  return project.entry ? readProjectHtml(project, project.entry) : null;
 }
 
 export function entryStatus(project) {

@@ -2,6 +2,8 @@
 
 Use 'protect' on existing outputs before a build, then 'register' on the new
 HTML files. A project folder can be initialized here or in the offline editor.
+Standalone commands never inspect or modify Git. Only the paired companion
+requests the dedicated git-save transaction after verifying the project.
 No command runs a build, rewrites a playable or copies the source project.
 """
 
@@ -12,6 +14,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import uuid
@@ -111,10 +115,11 @@ def writer(root):
         path.unlink(missing_ok=True)
 
 
-def save(root, doc, previous):
-    doc["generation"] += 1
-    doc["updatedAt"] = now()
+def write_manifest(root, doc, previous):
     path = internal(root, "project.json")
+    # An older workbench could leave this flag on an unpaired project.
+    # Never queue offline registrations for a future automatic commit.
+    doc.pop("gitPending", None)
     raw = text(doc)
     if len(raw) > 48 * 1024**2:
         raise ValueError("工程清单过大")
@@ -126,6 +131,217 @@ def save(root, doc, previous):
         os.replace(stage, path)
     if path.read_bytes() != raw:
         raise ValueError("工程清单被外部改动，请停止写入并核对")
+    return sha(raw)
+
+
+def save(root, doc, previous):
+    doc["generation"] += 1
+    doc["updatedAt"] = now()
+    return write_manifest(root, doc, previous)
+
+
+# The local companion is the only caller of the Git transaction.
+# Never put the mutable manifest, review records or private inputs into a commit.
+LOCAL = re.compile(
+    r"(^|/)(\.workbench|\.git|node_modules|library|temp|logs|__pycache__|\.venv|\.cache|"
+    r"inbox|交付包|打包结果|验收|private|试玩参考-[0-9a-f]{20})(/|$)|"
+    r"(^|/)(\.env(?:\..*)?|\.npmrc|\.pypirc|\.osupload-mode|.*\.local\.json|"
+    r"id_(rsa|ed25519)|credentials\.json|.*\.(pem|key|p12|pfx|keystore|playproj\.zip))$",
+    re.I,
+)
+
+
+class Repository:
+    def __init__(self, root, initialize=False):
+        self.root = root
+        self.exe = shutil.which("git")
+        if not self.exe:
+            raise ValueError("未找到 Git，请安装 Git 并重启本机服务")
+        self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")
+                    or k.upper() == "GIT_CONFIG_GLOBAL"}
+        self.env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
+        marker = root / ".git"
+        if marker.is_symlink():
+            raise ValueError("不能使用链接的 .git 目录")
+        if not marker.exists():
+            if not initialize:
+                raise ValueError("未找到原工程 Git 仓库，请检查工程目录")
+            self.run("init", "-q", "-b", "main")
+            # Without a global identity, scope the fallback to this new local repo.
+            for key, value in (("user.name", "Playable Workbench"), ("user.email", "workbench@localhost")):
+                if not self.run("config", "--get", key, allow=(1,)).strip():
+                    self.run("config", "--local", key, value)
+        if Path(self.read("rev-parse", "--show-toplevel")).resolve() != root:
+            raise ValueError("仅支持工程根目录自己的 Git 仓库")
+        self.directory = Path(self.read("rev-parse", "--absolute-git-dir")).resolve()
+        if marker.is_dir() and self.directory != marker:
+            raise ValueError("Git 目录不能通过链接指向其他位置")
+        if marker.is_file():
+            back = self.directory / "gitdir"
+            if (marker.stat().st_nlink != 1 or not back.is_file() or back.is_symlink()
+                    or (self.directory / back.read_text("utf-8").strip()).resolve() != marker):
+                raise ValueError("Git 工作树与当前工程目录不匹配")
+
+    def run(self, *args, data=None, allow=(), env=None):
+        try:
+            result = subprocess.run(
+                [self.exe, "-c", "core.fsmonitor=false", "--literal-pathspecs", *args],
+                cwd=self.root, env=env or self.env, input=data or b"", capture_output=True, timeout=90,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except subprocess.TimeoutExpired:
+            raise ValueError("Git 操作超时，请检查仓库和提交钩子") from None
+        if result.returncode and result.returncode not in allow:
+            reason = result.stderr.decode("utf-8", "replace").strip()[-600:]
+            raise ValueError("Git " + args[0] + " 失败 · " + (reason or str(result.returncode)))
+        return result.stdout
+
+    def read(self, *args, **kwargs):
+        return self.run(*args, **kwargs).decode("utf-8").strip()
+
+    def head(self):
+        return self.read("rev-parse", "-q", "--verify", "HEAD", allow=(1,))
+
+    def ignore_local(self):
+        # Keep a clean source tree without rewriting the project's .gitignore.
+        exclude = self.directory / "info" / "exclude"
+        if not (self.root / ".git").is_dir() or exclude.resolve() != exclude:
+            return
+        exclude.parent.mkdir(exist_ok=True)
+        if exclude.exists() and (exclude.stat().st_nlink != 1 or exclude.stat().st_size > 1024**2):
+            return
+        existing = exclude.read_bytes().splitlines() if exclude.exists() else []
+        rules = [b"/.workbench/", b"/inbox/", "/交付包/".encode(), "/打包结果/".encode(), "/build/验收/".encode()]
+        missing = [rule for rule in rules if rule not in existing]
+        if missing:
+            with exclude.open("ab") as out:
+                out.write(b"\n# Playable Workbench\n" + b"\n".join(missing) + b"\n")
+
+    def matching_commit(self, doc, versions, head):
+        # A build may have just been committed by a developer. Require a real
+        # change to this exact entry, not an arbitrary later commit at HEAD.
+        if not head or len(versions) != 1 or versions[0]["kind"] not in ("script", "detected", "import", "starter"):
+            return ""
+        files = versions[0]["packages"]
+        if len(files) != 1 or not files[0]["paths"]:
+            return ""
+        path = files[0]["paths"][0]
+        if (not re.fullmatch(r"[^\\:\0]+\.html?", path, re.I) or path.startswith("/")
+                or set(path.split("/")) & {"", ".", ".."} or LOCAL.search(path)):
+            return ""
+        commit = self.read("log", "-1", "--format=%H", head, "--", path)
+        if not commit or any(v.get("gitCommit") == commit for v in doc["versions"]):
+            return ""
+        entry = self.run("ls-tree", "-z", commit, "--", path)
+        if not entry.startswith((b"100644 blob ", b"100755 blob ")):
+            return ""
+        blob = entry.split(b"\t", 1)[0].split()[-1].decode()
+        data = keypath(self.root, files[0]["sha256"]).read_bytes()
+        if self.read("hash-object", "--stdin", data=data) == blob:
+            return commit
+        if b"\r\n" in data and self.read("hash-object", "--stdin", data=data.replace(b"\r\n", b"\n")) == blob:
+            return commit
+        return ""
+
+    def commit(self, doc, versions, previous):
+        if not versions:
+            return ""
+        self.ignore_local()
+        if not self.read("symbolic-ref", "-q", "HEAD", allow=(1,)):
+            raise ValueError("Git 处于分离 HEAD，请切换到本地分支后再保存")
+        if any((self.directory / name).exists() for name in
+               ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer")):
+            raise ValueError("Git 正在合并或变基，请完成后再保存")
+        index = self.directory / "index"
+        lock = self.directory / "index.lock"
+        try:
+            lock.touch(exist_ok=False)
+        except FileExistsError:
+            raise ValueError("Git 暂存区正忙，请稍后再保存") from None
+        try:
+            head = self.head()
+            if self.run("diff", "--cached", "--name-only", "-z", "--no-ext-diff"):
+                raise ValueError("Git 暂存区已有改动，请先自行提交或取消暂存，再保存版本")
+            with tempfile.TemporaryDirectory(dir=self.directory, prefix="wb-") as tmp:
+                stage = Path(tmp) / "index"
+                env = dict(self.env, GIT_INDEX_FILE=str(stage))
+                if index.exists():
+                    shutil.copyfile(index, stage)
+                elif head:
+                    self.run("read-tree", head, env=env)
+                changes = self.run("ls-files", "-z", "--modified", "--deleted", "--others",
+                                   "--exclude-standard", env=env)
+                paths = [p for p in set(changes.split(b"\0")) if p and not LOCAL.search(p.decode("utf-8"))]
+                if paths:
+                    self.run("add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
+                             data=b"\0".join(paths) + b"\0", env=env)
+                if not self.run("diff", "--cached", "--name-only", "-z", "--no-ext-diff", env=env):
+                    match = self.matching_commit(doc, versions, head)
+                    if match:
+                        return match
+                if self.head() != head or internal(self.root, "project.json").read_bytes() != previous:
+                    raise ValueError("Git 或工程清单已变化，请刷新后重试")
+                title = " ".join(versions[-1]["title"].split())
+                message = [title, "", "Workbench-Project: " + doc["id"]]
+                for v in versions:
+                    message.append("Workbench-Version: " + v["id"])
+                    message.extend("Workbench-Preview: " + f["sha256"] for f in v["packages"])
+                self.run("commit", "--allow-empty", "-q", "-F", "-", env=env,
+                         data=("\n".join(message) + "\n").encode())
+                os.replace(stage, index)
+                return self.head()
+        finally:
+            lock.unlink(missing_ok=True)
+
+
+def companion_versions(old, doc, initialize, link_ids):
+    # Only explicit ids may attach a commit to versions that already exist.
+    # Never infer a backlog from unlinked versions or a stale manifest flag.
+    count = len(old["versions"])
+    if (not isinstance(initialize, bool) or doc["versions"][:count] != old["versions"]
+            or not isinstance(link_ids, list) or not all(isinstance(key, str) for key in link_ids)):
+        raise ValueError("Git 关联请求或历史版本无效")
+    added = doc["versions"][count:]
+    if added:
+        if initialize or link_ids or any("gitCommit" in v for v in added):
+            raise ValueError("不能同时登记新版本和关联旧版本")
+        return added
+    if link_ids:
+        wanted = set(link_ids)
+        versions = [v for v in doc["versions"] if v["id"] in wanted and not v.get("gitCommit")]
+        if len(versions) != len(link_ids):
+            raise ValueError("Git 关联版本不存在、重复或已关联")
+        return versions
+    if not initialize:
+        raise ValueError("没有要关联的 Git 版本")
+    if old["current"]:
+        current = find_base(old, "current")
+        if not current.get("gitCommit"):
+            return [doc["versions"][current["seq"] - 1]]
+    return []
+
+
+def companion_save(root, request):
+    with writer(root):
+        old, previous = load(root)
+        doc = request["doc"]
+        if (request["stamp"] != sha(previous) or old["id"] != doc["id"] or old["archived"] or doc["archived"]
+                or doc["generation"] != old["generation"] + 1):
+            raise ValueError("工程清单已变化，请重新打开后再保存")
+        versions = companion_versions(old, doc, request["init"], request.get("linkIds", []))
+        if len(text(doc)) + 100 * len(versions) > 48 * 1024**2:
+            raise ValueError("工程清单过大")
+        for v in versions:
+            for f in v["packages"]:
+                path = keypath(root, f["sha256"])
+                if path.stat().st_size != f["size"] or sha(path.read_bytes()) != f["sha256"]:
+                    raise ValueError("版本原件已变化，请重新核对")
+        repo = Repository(root, request["init"])
+        commit = repo.commit(doc, versions, previous)
+        for version in versions:
+            version["gitCommit"] = commit
+        stamp = write_manifest(root, doc, previous)
+        return dict(stamp=stamp)
 
 
 def event(doc, message, version=None):
@@ -193,7 +409,8 @@ def archive_bytes(root, file, data):
     return digest
 
 
-def register(root, files, title, parent, branch=None, note="", source="", author="", protect=False, spec=""):
+def register(root, files, title, parent, branch=None, note="", source="", author="", protect=False, spec="",
+             *, expected=None):
     if not files:
         raise ValueError("至少指定一份自包含 HTML")
     if not title.strip() or len(title) > 120:
@@ -202,12 +419,21 @@ def register(root, files, title, parent, branch=None, note="", source="", author
         doc, previous = load(root)
         base = find_base(doc, parent)
         original = {f["sha256"] for v in doc["versions"] for f in v["packages"]}
+        # Optional compare-and-swap for a single audited development build.
+        # Keep manual registration (including intentional duplicates) unchanged.
+        if expected is not None:
+            if len(files) != 1 or protect or doc["archived"] or previous != expected["manifest"]:
+                raise ValueError("登记前工程已变化或无法写入，请重新核对工作包")
+            if expected["sha256"] in original:
+                raise ValueError("此包已留版，请核对当前版本后复用")
         packages = []
         for raw in files:
             path = Path(raw).resolve(strict=True)
             if path.suffix.lower() not in (".html", ".htm") or not 0 < path.stat().st_size <= LIMIT:
                 raise ValueError("只接受不超过 128 MiB 的自包含 HTML")
             data = path.read_bytes()
+            if expected is not None and sha(data) != expected["sha256"]:
+                raise ValueError("登记前入口内容已变化，请重新验收")
             if not re.search(r"<[a-zA-Z][\s\S]*>", data.decode("utf-8")):
                 raise ValueError("缺少 HTML 标记 · " + path.name)
             digest = archive_bytes(root, path, data)
@@ -323,11 +549,14 @@ def main():
             sub.add_argument("--branch")
     actions.add_parser("verify", help="逐项核验已保存的文件")
     actions.add_parser("status", help="显示版本与基线")
+    actions.add_parser("git-save", help=argparse.SUPPRESS)
     exp = actions.add_parser("backup", help="导出工程备份，不覆盖同名文件")
     exp.add_argument("output", type=Path)
     args = parser.parse_args()
     root = args.project.resolve()
-    if args.action == "init":
+    if args.action == "git-save":
+        result = companion_save(root, json.load(sys.stdin))
+    elif args.action == "init":
         result = create(root, args.name, args.engine, args.source)
     elif args.action in ("protect", "register"):
         result = register(

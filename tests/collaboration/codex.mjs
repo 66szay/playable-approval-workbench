@@ -239,17 +239,28 @@ try {
     );
   });
   state.turns++;
-  const thread = server.chat.threadId;
+  const { tabId, threadId: thread } = server.chat;
   const taskID = task.id;
   assert.equal(server.store.job(taskID).state, 'waiting');
   assert.equal(await $('#co-messages .co-msg[data-type=tool]').count(), 4);
   await $('#co-messages').getByText('已读取退回记录。', { exact: false }).waitFor();
   assert.equal(await $('#co-messages table td strong').textContent(), '7');
   await p.screenshot({ path: join(output, 'conversation-' + state.cli.split(' ').at(-1) + '.png') });
-  await click('#co-new');
+  await click('#co-agent');
   await click('.co-choice[data-mode=read-only]');
   await $('#co-welcome').waitFor();
+  // Close the original tab so history must resume its persisted CLI thread.
+  const tabs = $('#co-conversations [role=tab]');
+  assert.equal(await tabs.count(), 2);
+  await tabs.first().hover();
+  const [closed] = await Promise.all([
+    p.waitForResponse((r) => r.url().endsWith('/api/chat/close') && r.request().method() === 'POST'),
+    $('#co-conversations [data-close-tab]').first().click(),
+  ]);
+  assert.equal(closed.status(), 200);
+  await tabs.nth(1).waitFor({ state: 'detached' });
   await resume();
+  assert.notEqual(server.chat.tabId, tabId);
   await enter('继续讨论上一条退回意见。');
   await wait(() => step === 6 && !server.chat.turnId && !server.chat.sending);
   assert.equal(server.chat.threadId, thread);

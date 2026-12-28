@@ -1,4 +1,4 @@
-"""Check the desktop close and edition guards with an offline WebView2 bridge."""
+"""Check desktop service shortcuts and close guards with an offline WebView2 bridge."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,16 +10,53 @@ from verify_channel_builds import JOBS, parse_form, preset_library
 BRIDGE = """(() => {
   if (window !== top) return;
   const pipe = window.chrome.webview = new EventTarget();
+  const settings = {lite: location.pathname.endsWith('-lite.html')};
   window.actions = [];
+  window.launches = [];
+  window.navigation.addEventListener('navigate', event => {
+    if (!event.destination.url.startsWith('playable-workbench:')) return;
+    event.preventDefault();
+    launches.push(event.destination.url);
+  });
+  const send = data => pipe.dispatchEvent(new MessageEvent('message', {data}));
+  window.desktopStatus = status => send({type:'status', status, settings});
   pipe.postMessage = action => {
     actions.push(action);
-    if (!['hello', 'edit'].includes(action)) return;
-    const settings = {lite: location.pathname.endsWith('-lite.html')};
-    const data = action === 'hello' ? {type:'status', status:'stopped', settings}
-                                    : {type:'draft', settings};
-    queueMicrotask(() => pipe.dispatchEvent(new MessageEvent('message', {data})));
+    if (action === 'hello') queueMicrotask(() => desktopStatus('stopped'));
+    if (action === 'edit') queueMicrotask(() => send({type:'draft', settings}));
   };
 })()"""
+
+
+def service_shortcuts(page):
+    def press(key, expected=None):
+        before = page.evaluate('actions.length')
+        page.keyboard.press('Control+Alt+' + key)
+        sent = page.evaluate('index => actions.slice(index)', before)
+        assert sent == ([expected] if expected else []), (key, sent)
+
+    press('x')
+    press('r', 'start')
+    page.evaluate("desktopStatus('starting')")
+    press('r')
+    page.evaluate("desktopStatus('running')")
+    press('r', 'restart')
+    editor = page.evaluate_handle("document.body.appendChild(document.createElement('textarea'))")
+    editor.evaluate('element => element.focus()')
+    press('x')
+    press('r')
+    editor.evaluate('element => element.remove()')
+    page.locator('#ds-settings').click()
+    expect(page.locator('#ds-dialog')).to_be_visible()
+    press('x')
+    press('r')
+    page.locator('#ds-close').click()
+    press('x', 'stop')
+    page.evaluate("desktopStatus('stopping')")
+    press('r')
+    page.evaluate("desktopStatus('stopped')")
+    press('x')
+    assert page.evaluate('launches') == []
 
 
 def exercise(browser, html, library):
@@ -31,6 +68,9 @@ def exercise(browser, html, library):
         req = route.request
         if req.url == url and req.method == 'GET':
             return route.fulfill(path=html, content_type='text/html')
+        if req.url.startswith('http://127.0.0.1:43127/'):
+            errors.append('Unexpected request to the HTML service')
+            return route.abort()
         if req.url not in (JOBS, job):
             return route.abort()
         headers = {
@@ -67,6 +107,7 @@ def exercise(browser, html, library):
         page.goto(url)
         q = page.locator
         expect(q('#ds-bar')).to_have_attribute('data-status', 'stopped')
+        service_shortcuts(page)
         q('#ds-channel').click()
         q('#ch-mode').select_option('unity')
         q('#ch-file').set_input_files(
@@ -102,7 +143,7 @@ def exercise(browser, html, library):
         page.wait_for_function("actions.at(-1) === 'allowClose'")
         assert len(prompts) == 2 and not errors, (prompts, errors)
         assert calls[0] == ('POST', JOBS) and set(calls[1:]) == {('GET', job)}, calls
-        print(html.name, 'offline desktop bridge, queue, close and edition guards passed')
+        print(html.name, 'offline desktop service shortcuts, queue, close and edition guards passed')
 
 
 if __name__ == '__main__':

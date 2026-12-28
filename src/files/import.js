@@ -1,3 +1,5 @@
+import { isStageLink, stageLinkHint } from '../source/stages.js';
+
 // Pick and drop use the same reader in both editions, including multi-entry ZIPs.
 export const createPlayableImporter = (loadSource, toast, intercept) => {
   const $ = (id) => document.getElementById(id);
@@ -6,6 +8,7 @@ export const createPlayableImporter = (loadSource, toast, intercept) => {
     if (!file) return;
     const ticket = ++importTicket;
     try {
+      if (isStageLink(file.name)) return toast(stageLinkHint);
       if (intercept?.(file)) return;
       let bytes = new Uint8Array(await file.arrayBuffer()),
         name = file.name,
@@ -15,7 +18,8 @@ export const createPlayableImporter = (loadSource, toast, intercept) => {
         const entries = fflate.unzipSync(bytes, {
           filter: (entry) => /\.html?$/i.test(entry.name) && !entry.name.startsWith('__MACOSX/'),
         });
-        const paths = Object.keys(entries);
+        const paths = Object.keys(entries).filter((path) => !isStageLink(path, entries[path]));
+        if (!paths.length && Object.keys(entries).length) throw Error(stageLinkHint);
         if (!paths.length) throw Error('包内没有 HTML；资源 ZIP 请在「换皮资产」页导入');
         let selectedPath = paths[0];
         if (paths.length > 1) {

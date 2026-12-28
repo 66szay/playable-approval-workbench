@@ -1,4 +1,5 @@
 import { readManifest } from '../approval/review.js';
+import { stripAutoplayPreview } from '../source/autoplay.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -38,6 +39,7 @@ export async function prepareBatch({
   probe,
   status,
   validateFields,
+  forExport = false,
 }) {
   const paths = Object.keys(values);
   const forbidden = new Set(['__proto__', 'prototype', 'constructor']);
@@ -47,13 +49,17 @@ export async function prepareBatch({
 
   const expected = new Map(descriptors.map((f) => [f.path, f]));
   const results = new Map();
+  const previews = forExport ? new Map() : results;
   for (const item of entries) {
     try {
       const other = item !== base;
       const schema = readManifest(item.html);
       if (other && schema) checkStructure(schema.parameters, values, expected);
       if (schema) validateFields?.(schema.parameters, values);
-      const html = other ? writeParams(item.html, values) : item.html;
+      // Validate the exact deliverable. Switching the base after an export
+      // must still reopen the edited preview, including its autoplay plan.
+      const preview = other ? writeParams(item.html, values) : item.html;
+      const html = forExport ? stripAutoplayPreview(preview) : preview;
       if (other && paths.length) {
         const written = valuesOf(html);
         if (paths.some((k) => !same(values[k], written[k]))) throw Error('参数写入不完整');
@@ -68,10 +74,11 @@ export async function prepareBatch({
         }
       }
       results.set(item, html);
+      if (forExport) previews.set(item, preview);
     } catch (error) {
       throw Error(item.name + ' · ' + error.message + '，本批次未导出');
     }
   }
   const note = paths.length ? (strict ? '已检查启动值' : '仅检查静态写入') : '保留原值';
-  return { results, count: paths.length, note };
+  return { results, previews, count: paths.length, note };
 }

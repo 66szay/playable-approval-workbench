@@ -33,9 +33,17 @@ namespace PlayableWorkbench
             await Eval("($('pj-name').value='切换版本保存测试',$('pj-name').dispatchEvent(new Event('input',{bubbles:true})))");
             await ProjectAction("create");
             await WaitFor("$('ds-path').textContent==='切换版本保存测试' && $('ds-bar').dataset.status==='running'", 35000);
-            if (settings.entry != "index.html" || !settings.managedProfile || !System.IO.File.Exists(settings.profile)
+            if (settings.entry != null || !settings.managedProfile || !System.IO.File.Exists(settings.profile)
                 || !System.IO.Directory.Exists(settings.inbox)) throw new Exception("工程绑定失败");
-            await WaitFor("!$('pj-dialog').open && !$('brush-button').disabled");
+            var saved = System.IO.Path.Combine(home, "test-preferences.json");
+            var legacy = settings.Copy();
+            legacy.entry = "index.html";
+            legacy.Save(saved);
+            if (Preferences.Read(saved).entry != null) throw new Exception("旧版自动入口未恢复为跟随构建配置");
+            legacy.entryOverride = true;
+            legacy.Save(saved);
+            if (Preferences.Read(saved).entry != "index.html") throw new Exception("手选入口被构建配置替代");
+            await WaitFor("!$('pj-dialog').open && !$('brush-button').disabled && $('co-entry').title.includes('index.html')");
             string root = settings.project;
             await VerifyFolderButton(root);
             await TapControl("brush-button");

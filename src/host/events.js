@@ -10,7 +10,6 @@ export function createEvents({
   journal,
   drafts,
   records,
-  annotations,
   controls,
   hierarchy,
   inspector,
@@ -20,7 +19,6 @@ export function createEvents({
   const { renderJournal } = journal;
   const { scheduleSave } = drafts;
   const { stamp, addRecord } = records;
-  const { attachCapture } = annotations;
   const { syncControls, shortcut } = controls;
   const { indexTree, applyVisibilityState } = hierarchy;
   const { showBounds, showInspection, inspectResponse, selectObject } = inspector;
@@ -40,6 +38,7 @@ export function createEvents({
     const m = bridge.receive(event);
     if (!m) return;
     const p = m.payload || {};
+    tools.workbench.autoplay.receive(m.type, p);
     tools.timeline.receive(m.type, p);
     switch (m.type) {
       case 'fileDropPort':
@@ -94,6 +93,7 @@ export function createEvents({
         const wasPaused = player.paused;
         player.paused = !!p.paused;
         player.picking = !!p.picking;
+        if (!player.paused) player.pickBottom = false;
         syncControls();
         if (player.paused !== wasPaused) {
           if (finite(p.frame)) player.metric.frame = p.frame;
@@ -152,9 +152,6 @@ export function createEvents({
         if (review.browseId === review.active.id && review.filter === 'performance') renderJournal();
         break;
       }
-      case 'capture':
-        attachCapture(p);
-        break;
       case 'event':
         pushBounded(review.active, 'events', { ...stamp(), ...p }, limits.events);
         if (review.browseId === review.active.id && review.filter === 'events') renderJournal();

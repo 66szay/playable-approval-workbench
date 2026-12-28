@@ -62,7 +62,8 @@ namespace PlayableWorkbench
         Preferences settings, draft;
         ServiceHost service;
         CoreWebView2 core;
-        bool transitioning, closing, closed, launched;
+        readonly System.Threading.SemaphoreSlim transition = new System.Threading.SemaphoreSlim(1, 1);
+        bool closing, closed, launched;
         TaskCompletionSource<bool> closeDecision;
         string status = "stopped", message = "";
 
@@ -286,18 +287,25 @@ namespace PlayableWorkbench
                 }
                 return;
             }
-            if (transitioning) return;
-            transitioning = true;
+            // A project can open while the automatic service is starting, or
+            // during a previous restart. Its folder and binding handshakes need
+            // a reply even then. Keep ignoring duplicate service button clicks.
+            bool needsReply = action == "projectParent" || action == "pickParent" || action == "pickRoot"
+                || action.StartsWith("bindProject/", StringComparison.Ordinal)
+                || action.StartsWith("recentProject/", StringComparison.Ordinal);
+            if (needsReply) await transition.WaitAsync();
+            else if (!transition.Wait(0)) return;
             try
             {
                 // Leave the WebView2 callback before opening any native modal UI.
                 await Task.Yield();
                 if (closing || !Trusted(Page)) return;
-                string projectRoot = null;
+                string projectRoot = null, projectKey = null;
                 if (action.StartsWith("bindProject/") || action.StartsWith("recentProject/"))
                 {
                     string[] fields = action.Split('/');
                     projectRoot = CheckedProjectRoot(RegisteredFolder(fields));
+                    projectKey = action.Substring(fields[0].Length + 1);
                     action = fields[0];
                 }
                 switch (action)
@@ -345,7 +353,11 @@ namespace PlayableWorkbench
                         break;
                     case "bindProject":
                         if (string.Equals(settings.project, projectRoot, StringComparison.OrdinalIgnoreCase)
-                            && settings.entry != null && settings.profile != null && settings.inbox != null) break;
+                            && settings.profile != null && settings.inbox != null)
+                        {
+                            Post(new { type = "applied", projectKey });
+                            break;
+                        }
                         draft = settings.Copy();
                         draft.BindProject(projectRoot);
                         goto case "apply";
@@ -360,7 +372,7 @@ namespace PlayableWorkbench
                         if (run) await StopService();
                         settings = draft;
                         draft = null;
-                        Post(new { type = "applied" });
+                        Post(new { type = "applied", projectKey });
                         if (run) await StartService();
                         else Status("stopped");
                         break;
@@ -399,7 +411,7 @@ namespace PlayableWorkbench
                     Status("error", error.Message);
                 else Post(new { type = "warning", message = error.Message });
             }
-            finally { transitioning = false; }
+            finally { transition.Release(); }
         }
 
         async void ClosingWindow(object sender, FormClosingEventArgs e)
@@ -411,7 +423,8 @@ namespace PlayableWorkbench
             try
             {
                 await Task.Yield();
-                while (transitioning) await Task.Delay(40);
+                await transition.WaitAsync();
+                transition.Release();
                 if (Trusted(Page) && e.CloseReason == CloseReason.UserClosing)
                 {
                     closeDecision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
-from review_test_support import WORKBENCH, live_frame, read_export
+from review_test_support import WORKBENCH, annotation_image, live_frame, read_export
 
 GAME = b"""<!doctype html><style>
 body {margin:0; background:#152030}
@@ -171,7 +171,8 @@ def verify_history_edits(page, target, out):
         assert action["kind"] == "annotation" and action["frameSource"] == "recording"
         assert action["recordedFrame"] == target["serial"] and action["elapsedMs"] == target["ms"]
         assert action["target"]["history"]["recordedFrame"] == target["serial"]
-        assert "screenshot" not in action
+        # Move, visibility and undo all refer to the unmodified source picture.
+        assert action["screenshot"]["dataUrl"] == actions[0]["screenshot"]["dataUrl"]
     for i, before, after in [(0, 0, moved), (5, moved, 0)]:
         assert actions[i]["target"]["name"] == "button#alpha"
         assert actions[i]["before"]["position"] == [before, 0, 0]
@@ -338,7 +339,10 @@ def verify(page, out=None):
     for row in notes:
         assert row["recordedFrame"] == target["serial"] and row["elapsedMs"] == target["ms"]
         assert row["target"]["history"]["recordedFrame"] == target["serial"]
-        assert row["frameSource"] == "recording" and "screenshot" not in row
+        assert row["frameSource"] == "recording"
+        image = annotation_image(row)
+        red, green, blue = image.getpixel((int(image.width * .65), int(image.height * .18)))
+        assert red > 220 and green > 180 and blue < 140  # original amber Bravo, never live mint Fresh
     for row in (notes[0], notes[-1]):
         assert row["target"]["name"] == "button#bravo"
         assert str(row["target"]["id"]) == historical_id

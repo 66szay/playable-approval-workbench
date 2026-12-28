@@ -1,15 +1,17 @@
 ---
 name: playable-parameter-shell
-description: 为离线试玩工作台接入纯 HTML 或 Cocos Creator 3.x 的真实玩法参数，处理协议 2 上报、启动覆盖与实时应用。适用于参数壳注入、游戏参数为 0 项、套用参数方案或导出调节后的试玩。
+description: 为离线试玩工作台接入纯 HTML 或 Cocos Creator 3.x 的真实玩法参数，按业务分组，审计完整预览包的协议 2 上报、启动覆盖和导出重开。适用于参数壳注入、游戏参数为 0 项、改值未生效、套用参数方案或导出调节后的试玩。
 ---
 
 # 参数壳注入与使用
 
 可以直接说：“使用 $playable-parameter-shell，把每次领取的补给数量接入工作台。保留当前默认数量，另存一份每次领取 5 个的试玩。”
 
+涉及工作台内的工程开发或批注改稿时，先按 `$playable-workbench-dev` 确认工程、基线和当前预览入口。用本技能检查同一版完整 HTML。参数方案、调节实验包和实测记录放入本版本 QA 目录，默认 `build/验收/<完整包 SHA-256 前12位>/`。通过后回到开发技能同步工程、版本和对话试玩。仅查参数或导出方案时保留当前工程和预览原件。
+
 ## 第一次调参
 
-1. 用桌面浏览器打开工作台。完整版文件名为 `playable-workbench.html`，房车工程中的入口为 `dist/试玩审阅台.html`。只需手动调节和导出试玩也可用 `playable-workbench-lite.html`，默认进入「游戏参数」。批量方案及本技能的自动化脚本使用完整版。
+1. 用桌面浏览器打开工作台。完整版文件名为 `playable-workbench.html`。首次出现欢迎页时点 **进入编辑区**，已进入项目时保留当前绑定。只需手动调节和导出试玩也可用 `playable-workbench-lite.html`。批量方案及本技能的自动化脚本使用完整版。
 2. 点 **导入 HTML / ZIP**，选择随本技能提供的 [补给站示例](assets/supply.html)，然后点 **领取补给**。画面上的数量从 0 变为 2。
 3. 打开 **游戏参数 → 补给站**，将 **每次领取** 改为 `5`，按 Tab 提交。回到试玩再领取一次，总数应从 2 变为 7。
 4. 点顶部 **导出当前试玩 HTML**。断网后单独打开新文件，从 0 领取一次应得到 5。重新导入新文件，用 **恢复默认** 把单次增量还原为 2。
@@ -19,6 +21,12 @@ description: 为离线试玩工作台接入纯 HTML 或 Cocos Creator 3.x 的真
 ## 给自己的游戏接入参数
 
 先定位用户指定效果的实际消费点，例如发放奖励时相加的数值。记录原始默认值、单位、可用范围，以及它在启动时读取还是每次操作时读取。用原包做一次相同操作作为对照。若现有包已经上报所需字段，可直接使用面板；只有未声明的字段才需改造。
+
+### 划分可编辑范围
+
+- 对照旧版报告和本次改动，把可安全调节的业务量列入清单。每项关联稳定路径、中文分组和名称、类型、原默认值、实际值、单位、范围或选项、生效时机、消费位置与复验动作。改名或改类型时核对旧方案的迁移。不要直接暴露节点引用、UUID、运行中余额、临时计时器、密钥或调试开关。
+- 按调节目的拆组。例如护送类试玩把生命与速度放入「角色操作」，初始资源和掉落放入「资源收益」，建造与购买费用放入「建设与解锁」，门耐久与撞击伤害放入「防守」，充能击杀数放入「无人机」，镜头俯角及横竖视野放入「镜头」。依实际玩法选组，用 `groupOrder` 和 `order` 排序。SDK 投放项单列，不能替代玩法分组。
+- 用 `options.min/max/step` 或 `options.items` 限定有效输入，在游戏内同步校验跨字段条件。例如开局唯一木材来源必须足够支付必经维修费，除数、射击间隔和充能阈值需保留安全下限。可在 `hint` 说明单位、适用阶段与是否需重开。
 
 ### 纯 HTML、DOM 或 Canvas
 
@@ -33,7 +41,7 @@ description: 为离线试玩工作台接入纯 HTML 或 Cocos Creator 3.x 的真
 
 ### Cocos Creator 3.x
 
-1. 查找已有 `pcParam`、`PcParamsManager`、业务组件和对应场景。沿用已挂载的脚本和 UUID；新接入时可将 [PcParamsManager.ts](assets/PcParamsManager.ts) 加入游戏脚本目录，让 Creator 生成该项目自己的 `.meta`。
+1. 查找已有 `pcParam`、`PcParamsManager`、业务组件和对应场景。核对装饰器是否登记 `__pcParamMetaList__`。旧版 `PCParams.ts` 可能只做源码标记并读取平铺键，不能代替协议 2。沿用现有管理器及 UUID，首次接入时可将 [PcParamsManager.ts](assets/PcParamsManager.ts) 加入游戏脚本目录，让 Creator 生成该项目自己的 `.meta`。
 2. 从该脚本导入 `pcParam`，为实际业务字段添加声明。示例中保留现有的 `@property`、字段名及序列化值。使用目标工程原有的组件和类型。
 
    ```ts
@@ -41,25 +49,35 @@ description: 为离线试玩工作台接入纯 HTML 或 Cocos Creator 3.x 的真
    import { pcParam } from './PcParamsManager';
 
    // 在已有的组件类内，为发放奖励时实际读取的字段添加装饰器
-   @pcParam({ label: '每次领取', group: '补给站', type: 'integer', options: { min: 0, max: 20 } })
+   @pcParam({ label: '每次领取', group: '补给站', groupOrder: 10, order: 1,
+     type: 'integer', hint: '个，下次领取生效', options: { min: 0, max: 20, step: 1 } })
    @property
    perClaim = 2;
    ```
 
 3. 启动阶段就要消费覆盖值时，把 `PcParamsManager` 挂在目标场景的活动节点上。它以执行顺序 `-10000` 在普通业务组件前同步调用 `window.__PC_RUNTIME__.应用`。核对首次消费、缓存和更早的初始化。没有提前接入的场景也可能被工作台自动发现，发现时间可能晚于业务首次读取。
 4. 按工程已有方式重新构建自包含 HTML，从新包的实际报告读取字段完整路径和场景默认值。路径含节点层级、同名序号、组件和字段名。场景首次扫描后才实例化的预制体，可从场景中已声明的配置组件读取参数，再在实例化时传入。
+5. 核对场景生成器、活动场景和构建剔除规则。工作台修改 Cocos 绑定会写回组件字段，已在模型构造时缓存的价格、预算和生命值需重开后检查。若承诺实时生效，应让实际消费逻辑读取新值并刷新相关状态。
 
 ## 让 agent 用脚本读取和套用方案
 
-对于打开后即可看到参数的自包含试玩，[workbench_params.py](scripts/workbench_params.py) 通过本地工作台执行导入和导出。需要 Python、Python 包 `playwright` 和桌面 Chrome。已安装 Playwright Chromium 的环境可传 `--channel chromium`。以下命令从本技能目录运行，把工作台路径替换为实际文件。
+对于打开后即可看到参数的自包含试玩，[workbench_params.py](scripts/workbench_params.py) 用全新的离线浏览器环境打开本地工作台。需要 Python、Python 包 `playwright` 和桌面 Chrome。已安装 Playwright Chromium 的环境可传 `--channel chromium`。以下示例从本技能目录执行，替换工作台和 QA 路径。验收时将示例换为本轮完整 HTML。
 
 ```powershell
-python scripts/workbench_params.py "D:/路径/playable-workbench.html" assets/supply.html base.json
+$wb = "D:/路径/playable-workbench.html"
+$qa = "D:/工程/build/验收/本版本"
+python -B -X utf8 scripts/workbench_params.py $wb assets/supply.html "$qa/base.json" --audit "$qa/params.json"
 # 将 base.json 另存为 reward5.json，把 values 中的 supply.perClaim 改为 5
-python scripts/workbench_params.py "D:/路径/playable-workbench.html" assets/supply.html reward5.html --apply reward5.json
+python -B -X utf8 scripts/workbench_params.py $wb assets/supply.html "$qa/reward5.html" --apply "$qa/reward5.json" --audit "$qa/reward5-audit.json"
 ```
 
-脚本另存到新的文件名。若要先进入关卡才能上报参数，可用 Playwright 操作 `#game-frame` 中的真实玩法，进入目标画面后在宿主页面点 **重新读取**。在新导出的 HTML 中重复触发原消费动作，记录修改前后可见结果。面板能显示新值只验证了接线的其中一步。
+脚本只写新文件。不加 `--audit` 可读取已有的普通方案。工作台开发交付时使用 `--audit`。报告的 `sha256` 对应输入 HTML，`writableCount`、`groups`、`fields` 记录工作台实测的可写项数、分组计数及各字段的默认值、当前值和选项。零项、缺少业务分组或必要声明会令审计失败，检查退出码、`ok` 和 `errors`。套用时审计要求无跳过项，独立重开调节包核对上报值，并记下 `exportSha256` 与 `verifiedPaths`。
+
+### 验收实际效果
+
+1. 逐项对照预期清单，核实没有漏组、路径漂移、重复含义或仅 SDK 可调。需进关才上报时，可在工程的 Python 验收脚本中导入本技能的 `scripts/workbench_params.py`，调用 `run(wb, game, output, audit_path=audit, prepare=enter_level)`。路径传 `Path`，回调 `enter_level(page)` 用 Playwright 操作 `#game-frame` 到达目标画面并等待玩法就绪。脚本随后重新读取工作台报告。按关卡保存证据并记录触发步骤。
+2. 在面板修改本次新增或调整字段，按生效时机验证。每个受影响分组至少实测一条可观测链路，例如「建造金币 20 → 25」同时验证地贴、实际扣款和后续购买。测试有效边界及会影响进度的组合。
+3. 在调节包独立重开后重复相同输入，核对玩法结果。重新导入调节包并恢复默认，再检查一次。保存改前、改后、重开和恢复结果，记录尚未覆盖的场景。脚本核对上报值，实际扣款、伤害、动作和镜头需要另外实测。失败时修复源工程并重新构建、重新审计。
 
 ## 常见卡点
 

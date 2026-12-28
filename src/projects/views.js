@@ -8,7 +8,9 @@ import {
   number,
   short,
   bytesText,
+  versionSummary,
 } from './model.js';
+import { versionHistory } from './git-history.js';
 import { recordTypes } from './records.js';
 import {
   action,
@@ -104,32 +106,106 @@ export function projectPage(c) {
     body: page(c, doc),
   };
 }
+function gitStatus(git, settings = false) {
+  if (!git || git.paused) return '';
+  const problem = git.error;
+  if (!settings && !git?.repository && !problem) return '';
+  const label = git?.repository
+    ? 'Git · ' + (git.branch || '分离的 HEAD')
+    : git?.repository === false && !problem ? '工程目录尚未初始化 Git' : 'Git 未连接';
+  return (
+    '<div class="pj-git-status"><div class="pj-inline">' +
+    '<span class="pj-grow pj-ellipsis" title="' + esc(label) + '">' + esc(label) + '</span>' +
+    (git?.head ? code(short(git.head)) : '') +
+    action('git-refresh', '↻', '', 'text-button', '', 'aria-label="刷新 Git 记录" title="刷新 Git 记录"') +
+    '</div>' +
+    (problem ? '<p role="status" title="' + esc(problem) + '">' + esc(problem) + '</p>' : '') +
+    '</div>'
+  );
+}
+function gitChanges(changes) {
+  if (!changes) return '';
+  if (!changes.total) return hint('当前工作区没有待提交的改动。');
+  const summary = ['已暂存 ' + changes.staged, '未暂存 ' + changes.unstaged,
+    '未跟踪 ' + changes.untracked, '冲突 ' + changes.conflicts].join(' · ');
+  return hint(summary) + '<pre class="pj-json pj-git-files">' +
+    changes.files.map(({ code, path }) => esc(code + '  ' + path)).join('\n') + '</pre>' +
+    (changes.total > changes.files.length ? hint('共 ' + changes.total + ' 项，显示前 100 项。') : '');
+}
+export function gitSettings(ref) {
+  const { git } = ref;
+  if (!ref.folder || !git) return '';
+  const toggle = ref.doc.archived ? '' : action('git-toggle', git.paused ? '启用 Git 联动' : '暂停 Git 联动',
+    '', 'text-button', '', 'aria-pressed="' + !git.paused + '"');
+  const title = heading('本地 Git', toggle);
+  if (git.paused) return title + hint('此工程已暂停 Git 联动。留版只更新工作台，其他工程不受影响。');
+  const init = git.repository === false && !git.error && !ref.doc.archived;
+  return (
+    title +
+    box(
+      gitStatus(git, true) +
+      (init ? action('git-init', '初始化 Git 仓库') : '') +
+      (git.repository ? action('git-changes', git.changes ? '重新检查改动' : '查看工作区改动') : '') +
+      gitChanges(git.changes) +
+      hint(git.repository
+        ? '仅管理当前工程。留版会提交未忽略的源码改动，不推送。暂停或断开协同后只保留工作台版本。'
+        : '可在工程根目录建仓。请在本机安装 Git 和 Python 3.10 以上版本。'),
+    )
+  );
+}
+function commitRow(commit) {
+  const title = commit.title || '（无标题）';
+  return inList(
+    title + ' ' + commit.hash,
+    '<div class="pj-git-commit pj-ellipsis" title="' + esc(title) + '">' + esc(title) + '</div>',
+  );
+}
+function commitInfo(commit, version) {
+  if (!commit) return '';
+  const title = commit.title && commit.title !== version.title ? commit.title : '';
+  return (
+    '<div class="pj-trace pj-git-link" title="' + esc(commit.hash) + '">' +
+    code('Git ' + short(commit.hash)) +
+    (title ? '<span class="pj-grow pj-ellipsis" title="' + esc(title) + '">' + esc(title) + '</span>' : '') +
+    '</div>'
+  );
+}
 function versions(c, doc) {
-  if (!doc.versions.length) {
-    return empty(
-      '还没有试玩版本',
-      '生成试玩 HTML 或 ZIP 后，工作台会自动纳入版本并打开。',
-      link('add', '导入外部版本') + link('log', '记录开发进展'),
-      'versions',
-    );
-  }
-  const selected = versionOf(doc, c.selected) || locate(doc, doc.current).version;
-  const current = locate(doc, doc.current).version;
+  const noPreview = () => empty(
+    '还没有试玩版本',
+    '生成试玩 HTML 或 ZIP 后，工作台会自动纳入版本并打开。',
+    link('add', '导入外部版本') + link('log', '记录开发进展'),
+    'versions',
+  );
+  const current = doc.current && locate(doc, doc.current).version;
+  const selected = versionOf(doc, c.selected) || current;
   const tree = orderedTree(doc);
+  const history = c.ref.git?.repository ? versionHistory(tree, c.ref.git.commits) : tree;
+  const status = gitStatus(c.ref.git);
+  if (!history.length && !status) return noPreview();
   const meta =
     heading('版本 · ' + tree.length, link('add', '导入外部版本', '', 'plus')) +
-    search('名称、分支、文件、指纹、批注');
+    status +
+    '<div class="pj-version-search">' +
+    search(c.ref.git?.repository ? '搜索版本、提交或指纹' : '名称、分支、文件、指纹、批注') +
+    action('star-filter', '星标 ' + tree.filter(({ v }) => v.starred).length, '', 'text-button', 'star',
+      'aria-label="仅看星标版本" title="仅看星标版本" aria-pressed="false"') +
+    '</div>';
   const side =
     meta +
     '<div class="pj-scroll">' +
-    tree
-      .map(({ v, depth, fork }) => {
+    history
+      .map(({ v, depth, fork, commit }) => {
+        if (!v) return commitRow(commit);
+        const summary = versionSummary(doc, v);
         const key = [
           labelOf(v),
           v.branch,
           v.source,
-          v.note,
+          summary,
           v.author,
+          commit?.title,
+          commit?.hash,
           v.packages.map(packKey).join(' '),
           doc.records
             .filter((r) => r.versionId === v.id)
@@ -137,44 +213,67 @@ function versions(c, doc) {
             .join(' '),
         ].join(' ');
         const parent = versionOf(doc, v.parentId);
-        const status =
-          (v.id === current.id ? '工作版 · ' : '') + (v.origin === 'unknown' ? '来源未明' : v.branch);
+        const active = v === selected;
+        const star = action('star', '', v.id, 'text-button pj-star', 'star',
+          'aria-pressed="' + !!v.starred + '" aria-label="' + number(v) +
+          ' 星标" title="' + (v.starred ? '取消星标' : '添加星标') + '"');
+        const playing = v.packages.find((f) => f.id === c.bound);
+        const shown = playing || v.packages.find((f) => doc.thumbnails?.[f.sha256]) || v.packages[0];
+        const starter = v.kind === 'starter';
+        const cover = starter
+          ? '<span class="pj-thumbnail pj-starter" title="空白工程的内置演示页"><span class="pj-thumbnail-fallback">' +
+            icon('folder') + '初始页</span></span>'
+          : '<span class="pj-thumbnail" title="打开试玩后可保存原件画面"><span class="pj-thumbnail-fallback">' +
+            icon('play') + (playing ? '暂无图' : '待预览') + '</span><img hidden data-pj-hash="' +
+            shown.sha256 + '" alt="' + esc(shown.name + ' 预览图') + '"></span>';
+        const draft = doc.drafts.some((d) => v.packages.some((f) => f.id === d.packageId));
         const detail =
-          (fork && parent ? '源自 ' + number(parent) + ' · ' : '') +
-          status +
+          (parent ? '源自 ' + number(parent) : v.origin === 'unknown' ? '来源未明' : '起始版本') +
+          ' · ' + v.branch +
           ' · ' +
           v.packages.length +
           ' 包';
+        const actions = active
+          ? '<div class="pj-version-actions">' +
+            action('share-version', '分享', v.id, 'text-button', 'share', 'title="下载仅含此版的工程分享包"') +
+            action('export-version', '导出', v.id, 'text-button', 'download',
+              'title="导出此版全部原件，多个包体将合并为 ZIP"') +
+            action('fork', 'Fork', v.id, 'text-button', 'versions', 'title="从此版原件新建分支"') +
+            '</div>'
+          : '';
         return inList(
           key,
-          '<button type="button" class="pj-version" data-pj="select" data-value="' +
+          '<div class="pj-version-card" style="--indent:' + Math.min(depth, 4) + '">' +
+            '<button type="button" class="pj-version" data-pj="select" data-value="' +
             v.id +
             '" data-parent="' +
             (v.parentId || '') +
             '"' +
-            activeAttr(v.id === selected.id) +
-            ' style="--indent:' +
-            Math.min(depth, 5) +
-            '"><i class="pj-dot' +
+            activeAttr(active) +
+            '><i class="pj-dot' +
             (fork ? ' fork' : '') +
             (v.origin === 'unknown' ? ' detached' : '') +
-            '"></i><span class="pj-grow"><span class="pj-version-name">' +
+            '"></i><span class="pj-version-top">' + cover +
+            '<span class="pj-grow"><span class="pj-version-status">' +
             code(number(v)) +
-            ' ' +
-            esc(v.title) +
-            '</span><small class="pj-ellipsis">' +
-            esc(detail) +
-            '</small></span>' +
-            (doc.drafts.some((d) => v.packages.some((f) => f.id === d.packageId))
-              ? badge('草稿', 'warn')
-              : '') +
-            '</button>',
+            (doc.versions.at(-1) === v ? badge('最新', 'ok') : '') +
+            (playing ? badge('预览中') : v === current ? badge('工作版') : '') +
+            (draft ? badge('草稿', 'warn') : '') +
+            '</span><span class="pj-version-name pj-ellipsis" title="' + esc(v.title) + '">' +
+            esc(v.title) + '</span><small class="pj-ellipsis">' +
+            esc((v.author ? v.author + ' · ' : '') + when(v.at)) +
+            '</small></span></span>' +
+            '<span class="pj-version-summary">' + esc(summary) + '</span>' +
+            '<small class="pj-ellipsis pj-version-parent" title="' + esc(detail) + '">' +
+            esc(detail) + '</small></button>' + star + actions + '</div>',
         );
       })
       .join('') +
     none +
     '</div>';
+  if (!selected) return split(side, noPreview());
   const v = selected;
+  const commit = history.find((item) => item.v === v).commit;
   const chain = ancestors(doc, v);
   const parents = chain.length
     ? chain
@@ -183,11 +282,10 @@ function versions(c, doc) {
         .join('') + (chain.length > 3 ? link('tab', '共 ' + chain.length + ' 代', 'compare') : '')
     : small(v.origin === 'unknown' ? '来源未明' : '起始版本');
   const reviews = doc.records.filter((r) => r.versionId === v.id);
-  const editable = c.host.current() && c.bound === doc.current;
+  const editable = c.host.current() && v.packages.some((f) => f.id === c.bound);
   const ops = more(
     '更多版本操作',
     link('fork', '从此版分支', '', 'versions') +
-      link('describe', '整理版本信息', '', 'settings') +
       link('relation', '修订父版本', '', 'folder') +
       (current !== v ? link('restore', '恢复为新版本', '', 'back') : '') +
       '<hr>' +
@@ -200,12 +298,13 @@ function versions(c, doc) {
     (v === current ? badge('工作版', 'ok') : '') +
     small(when(v.at)) +
     '</div>' +
-    buttons((editable && v === current ? link('save', '保存新版本', '', 'plus') : '') + ops) +
+    buttons((editable ? link('save', '保存新版本', '', 'plus') : '') + ops) +
     '</div>' +
-    '<h2>' +
+    '<div class="pj-inline"><h2>' +
     esc(v.title) +
-    '</h2>' +
-    (v.note ? '<p class="pj-note">' + esc(v.note) + '</p>' : '') +
+    '</h2>' + link('describe', '改名与说明', '', 'edit') + '</div>' +
+    commitInfo(commit, v) +
+    '<p class="pj-note">' + esc(versionSummary(doc, v)) + '</p>' +
     '<div class="pj-trace">' +
     parents +
     (v.origin === 'unknown' ? link('relation', '补充来源') : '') +
@@ -219,7 +318,7 @@ function versions(c, doc) {
     c.tab === 'reviews'
       ? reviewRows(c, reviews)
       : c.tab === 'compare'
-        ? comparison(doc, v, chain)
+        ? comparison(doc, v, chain, commit)
         : packs(c, doc, v);
   return split(
     side,
@@ -298,7 +397,7 @@ function packs(c, doc, v) {
     hint('交付和原件导出都使用已保存版本。草稿修改需先保存为新版本。')
   );
 }
-function comparison(doc, v, chain) {
+function comparison(doc, v, chain, commit) {
   const parent = chain[0];
   const rows = [];
   const used = new Set();
@@ -338,9 +437,12 @@ function comparison(doc, v, chain) {
           restore: '历史恢复',
           script: '脚本构建',
           demo: '内置示例',
+          starter: '空白工程初始页',
         }[v.kind] || v.kind,
       ) +
-        row('源码关联', v.source || '仅有包体') +
+        (commit ? mid('Git 提交', code(commit.hash)) : '') +
+        (commit && v.gitOrigin ? mid('备份来源提交', code(v.gitOrigin)) : '') +
+        (v.source || !commit ? row('源码关联', v.source || '仅有包体') : '') +
         (v.author ? row('制作者', v.author) : '') +
         (v.restoredFrom
           ? mid('恢复自', link('select', labelOf(versionOf(doc, v.restoredFrom)), v.restoredFrom))
@@ -556,7 +658,8 @@ function settings(c, doc) {
         '</div>' +
         area('brief', '项目需求与说明', doc.brief) +
         field('source', '关联源码或原项目', doc.source, '源码路径、提交号或构建清单', 2000) +
-        hint('只保存来源和交付证据。工程备份不会复制可编辑源码或引擎缓存。'),
+        hint('工程备份保留来源和交付证据，不包含可编辑源码、Git 历史或引擎缓存。') +
+        '<div id="pj-git-settings">' + gitSettings(c.ref) + '</div>',
     ) +
     stack(
       heading('存储与维护') +

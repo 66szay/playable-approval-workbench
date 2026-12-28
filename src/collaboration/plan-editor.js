@@ -1,4 +1,5 @@
 import { el, box, toggle, field, short, shown } from './elements.js';
+import { createReviewParamField } from '../parameters/fields.js';
 
 function editor(field) {
   const { type, options = {}, value } = field;
@@ -26,7 +27,14 @@ function editor(field) {
       control.append(option);
     }
     get = () => values[control.selectedIndex];
-  } else if (['list', 'array', 'matrix', 'curve'].includes(type) || typeof value === 'object') {
+  } else if (type === 'curve') {
+    let draft = value ?? field.default ?? [];
+    control = createReviewParamField(field, draft, (next) => { draft = next; });
+    get = () => {
+      if (control.querySelector('[aria-invalid="true"]')) throw Error('请检查曲线数据 · ' + field.path);
+      return draft;
+    };
+  } else if (['list', 'array', 'matrix'].includes(type) || typeof value === 'object') {
     control.value = JSON.stringify(value);
     get = () => {
       try {
@@ -49,7 +57,7 @@ export function planEditor({ ui, snapshot, submit }) {
   }));
   const include = toggle('同步基准包已修改的参数（' + Object.keys(snapshot.changes).length + ' 项）', true);
   const types = snapshot.parameters.filter(
-    (f) => !f.readonly && (!f.target?.injector || f.target.injector === 'head-script'),
+    (f) => !f.hidden && !f.readonly && (!f.target?.injector || f.target.injector === 'head-script'),
   );
   const list = box('co-fields'),
     variants = [];

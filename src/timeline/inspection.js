@@ -1,6 +1,7 @@
 import { $, element } from '../ui/dom.js';
 import { createPickPreview } from '../editor/pick-preview.js';
 import { sanitizeFrameNode } from '../runtime/full/frame-index.js';
+import { hitContainers, pickLayerIndex } from '../runtime/full/pick-layers.js';
 import { timecode } from './history.js';
 import { createHistoryTree } from './object-tree.js';
 import { createHistoryTransforms } from './transform.js';
@@ -20,6 +21,16 @@ export function hitsAt(index, { x, y }) {
         visible !== false && b && x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h,
     )
     .reverse();
+}
+
+// The 2D index includes containers for the hierarchy and transparent effects
+// for manual selection. Neither should displace the lowest painted target.
+export function bottomHit(layers, index) {
+  const parents = new Map(index.nodes.map((n) => [n.id, n.parentId]));
+  const targets = layers.filter((n) => !n.passThrough).map((n) => n.id);
+  const containers = hitContainers(targets, (id) => parents.get(id));
+  const hit = layers.findLastIndex((node) => !node.passThrough && !containers.has(node.id));
+  return Math.max(0, hit);
 }
 
 const decoded = new WeakMap();
@@ -134,6 +145,8 @@ export function createFrameInspector({
   let nodes = [],
     hits = [],
     layer = 0,
+    layerSource,
+    bottom = false,
     multi = false,
     lastMessage = '';
   const tree = createHistoryTree({
@@ -256,7 +269,7 @@ export function createFrameInspector({
     reset();
     frame = next;
     ready = enabled;
-    if (!frame) multi = false;
+    if (!frame) multi = bottom = false;
     if (moved || !enabled) tree.reset(next);
     // A 2D index populates the tree synchronously. Publish this frame's
     // capabilities before the first eye button is painted.
@@ -329,26 +342,37 @@ export function createFrameInspector({
       return 'recorded-projection';
     return 'state-hit';
   }
-  async function query(append = false, toggle = false) {
+  function layerIndex(layers, cycle) {
+    if (!cycle && !bottom) return 0;
+    return pickLayerIndex(layers.map((n) => n.id), nodes.at(-1)?.id, cycle, bottom);
+  }
+  function readHits(result, cycle) {
+    const layers = Array.isArray(result.hits)
+      ? result.hits.slice(0, 32).map((n) => sanitizeFrameNode(n)).filter(Boolean)
+      : [];
+    const cursor = layerIndex(layers, cycle);
+    return { layers, cursor, node: layers[cursor] || sanitizeFrameNode(result.node) };
+  }
+  async function query(append = false, toggle = false, cycle = false) {
     if (!canQuery() || !ready || busy || !point) return;
+    const location = { ...point, all: bottom || cycle };
+    function apply(result, source) {
+      const picked = readHits(result, cycle);
+      hits = picked.layers;
+      layer = picked.cursor;
+      layerSource = source || hitSource(picked.node);
+      choose(picked.node, layerSource, append, toggle);
+    }
     if (frame.stateOnly) {
       const current = frame;
       operation = new AbortController();
       const { signal } = operation;
       busy = true;
       try {
-        const result = await view.pick(frame, point);
-        const node = sanitizeFrameNode(result.node);
+        const result = await view.pick(frame, location);
         if (signal.aborted || current !== frame) return;
         busy = false;
-        if (node)
-          hits = Array.isArray(result.hits)
-            ? result.hits
-                .slice(0, 32)
-                .map((n) => sanitizeFrameNode(n))
-                .filter(Boolean)
-            : [];
-        choose(node, hitSource(node), append, toggle);
+        apply(result);
       } catch (e) {
         if (signal.aborted) return;
         busy = false;
@@ -379,11 +403,10 @@ export function createFrameInspector({
         probe = result;
         if (!index) tree.load();
       }
-      const node = sanitizeFrameNode(await probe.pick(point));
+      const result = await probe.pick(location);
       if (signal.aborted) return;
       busy = false;
-      if (node) hits = [];
-      choose(node, 'replayed-hit', append, toggle);
+      apply(result, 'replayed-hit');
     } catch (error) {
       if (signal.aborted) return;
       abort();
@@ -410,13 +433,17 @@ export function createFrameInspector({
     if (!location) return;
     index ||= decode(frame.objectIndex);
     const layers = hitsAt(index && { nodes: index.nodes.map(edits.displayed) }, location);
-    const candidate = layers[0];
+    const cursor =
+      bottom && !event.altKey && layers.length > 1
+        ? bottomHit(layers, index)
+        : layerIndex(layers, event.altKey);
+    const candidate = layers[cursor];
     const replay =
       canQuery() &&
       (!index ||
         (!candidate && index.partial) ||
         (candidate?.kind === 'dom' && candidate.components.includes('canvas')));
-    return { location, layers, replay };
+    return { location, layers, cursor, replay };
   }
 
   function hover(event) {
@@ -424,15 +451,15 @@ export function createFrameInspector({
     const target = targetAt(event);
     if (!target) return preview.clear();
     const { viewport } = frame;
-    if (!target.replay) return preview.show(target.layers[0], viewport);
-    if (frame.stateOnly)
-      return preview.query(async () => ({
-        node: sanitizeFrameNode((await view.pick(frame, target.location)).node),
-        viewport,
-      }));
+    if (!target.replay) return preview.show(target.layers[target.cursor], viewport);
     // Never start a replay on hover. Reuse only a previously verified frame.
-    if (!probe?.active) return preview.clear();
-    preview.query(async () => ({ node: sanitizeFrameNode(await probe.pick(target.location)), viewport }));
+    if (!frame.stateOnly && !probe?.active) return preview.clear();
+    const location = { ...target.location, all: bottom || event.altKey };
+    preview.query(async () => {
+      const result = await (frame.stateOnly ? view.pick(frame, location) : probe.pick(location));
+      const node = location.all ? readHits(result, event.altKey).node : sanitizeFrameNode(result.node);
+      return { node, viewport };
+    });
   }
   image.addEventListener('pointermove', hover);
   image.addEventListener('pointerdown', freeze);
@@ -448,8 +475,8 @@ export function createFrameInspector({
       view.method !== 'unavailable' &&
       $('brush-layer').hidden
     ) {
-      const { clientX, clientY, ctrlKey, metaKey, shiftKey } = event;
-      waitingPick = { clientX, clientY, ctrlKey, metaKey, shiftKey };
+      const { clientX, clientY, ctrlKey, metaKey, shiftKey, altKey } = event;
+      waitingPick = { clientX, clientY, ctrlKey, metaKey, shiftKey, altKey };
       return;
     }
     const target = targetAt(event);
@@ -461,25 +488,19 @@ export function createFrameInspector({
     const append = toggle || event.shiftKey;
     point = target.location;
     hits = target.layers;
-    layer = 0;
-    if (target.replay) return query(append, toggle);
-    if (hits[0] || index)
-      choose(
-        index.nodes.find((n) => n.id === hits[0]?.id),
-        'recorded-bounds',
-        append,
-        toggle,
-      );
+    layer = target.cursor;
+    layerSource = 'recorded-bounds';
+    if (target.replay) return query(append, toggle, event.altKey);
+    if (index) choose(index.nodes.find((n) => n.id === hits[layer]?.id), layerSource, append, toggle);
     else render();
   }
   $('history-next').onclick = () => {
     if (busy || !hits.length) return;
     beforeMove();
     layer = (layer + 1) % hits.length;
-    choose(
-      index?.nodes.find((n) => n.id === hits[layer].id) || hits[layer],
-      index ? 'recorded-bounds' : hitSource(hits[layer]),
-    );
+    const hit = hits[layer];
+    if (layerSource === 'recorded-bounds') choose(index.nodes.find((n) => n.id === hit.id), layerSource);
+    else choose(hit, layerSource === 'replayed-hit' ? layerSource : hitSource(hit));
   };
   $('history-query').onclick = () => {
     beforeMove();
@@ -527,6 +548,13 @@ export function createFrameInspector({
     },
     get multi() {
       return multi;
+    },
+    get bottom() {
+      return bottom;
+    },
+    toggleBottom() {
+      preview.clear();
+      bottom = !bottom;
     },
     get busy() {
       return busy;

@@ -359,6 +359,34 @@ function assertPartial(history, state, stale, healthy) {
   }
 }
 
+test('a surviving middle layer cannot displace the bottom of a deep partial recording', async (t) => {
+  const { scene, add, history } = await sceneFixture(t);
+  for (let i = 0; i < 40; ++i) add('layer-' + i, scene);
+  const engine = window.reviewCocos;
+  const create = engine.createHistoryPicker;
+  engine.createHistoryPicker = (...args) => {
+    const reader = create(...args);
+    reader.pickAll = () => [reader.inspect('layer-1')];
+    return reader;
+  };
+  engine.historyBounds = (rows) =>
+    rows.flatMap(({ label }, i) =>
+      label.data.id.startsWith('layer-')
+        ? [{ i, layer: 0, ui: true, bounds: { x: 0, y: 0, w: 32, h: 32 } }]
+        : [],
+    );
+  const { state } = history.capture();
+  scene.children.pop().isValid = false;
+  engine.pause(true);
+  assertPartial(history, state, ['layer-39'], 'layer-0');
+  const stack = history.pickOriginal(16, 16);
+  assert.equal(stack.length, 32);
+  assert.equal(stack[0].id, 'layer-39');
+  assert.equal(stack.at(-1).id, 'layer-0');
+  assert.deepEqual(history.pickAll(16, 16).map((node) => node.id), ['layer-1']);
+  assert.equal(history.leave(), true);
+});
+
 test('destroyed Cocos rows remain recorded and cannot alias a same-name replacement or a later frame', async (t) => {
   const { history, actor, extra, scene, add, director } = await sceneFixture(t);
   actor._lpos.x = 3;

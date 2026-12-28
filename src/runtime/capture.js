@@ -1,4 +1,23 @@
 import { attachment, pictureSize } from './picture.js';
+import { visibleOverlays } from './embedded-overlays.js';
+import { liveLayer, paintRecording, visible } from './recording-surface.js';
+
+// The recording painter copies a non-executable visual tree and inlines it
+// as a static SVG image. Only the rasterized viewport leaves the sandbox.
+async function captureViewport(viewport, main, overlays) {
+  const { width, height } = viewport;
+  if (!document.body || !width || !height || scrollX || scrollY) throw Error('视口不可用');
+  const copy = document.createElement('canvas');
+  Object.assign(copy, pictureSize(width, height, Math.max(1, window.devicePixelRatio || 1)));
+  const source = { flush() {}, image: liveLayer };
+  const surface = await paintRecording(copy.getContext('2d'), source, width, height, {
+    composite: true,
+    attachment: true,
+    overlays,
+  });
+  if (surface === 'canvas-only' && !main) throw Error('没有可读取的页面内容');
+  return { ...attachment(copy), surface };
+}
 
 // Attach a bounded canvas image to a note. Read WebGL inside the render event,
 // before the browser discards the back buffer. The host draws the selection UI.
@@ -26,7 +45,8 @@ export function setCameraCapture(callback) {
       const requestId = message.payload?.requestId;
       if (typeof requestId !== 'string' && typeof requestId !== 'number') return;
       let done = false;
-      function reply(image = null, width = 0, height = 0, canvasRect = null) {
+      const viewport = { width: innerWidth, height: innerHeight };
+      function reply(image = null, width = 0, height = 0, canvasRect = null, surface = 'canvas') {
         if (done) return;
         done = true;
         parent.postMessage(
@@ -40,7 +60,8 @@ export function setCameraCapture(callback) {
               width,
               height,
               canvasRect,
-              viewport: { width: innerWidth, height: innerHeight },
+              viewport,
+              surface,
             },
           },
           '*',
@@ -58,7 +79,7 @@ export function setCameraCapture(callback) {
         .filter((item) => item.area > 0)
         .sort((a, b) => b.area - a.area);
       // In DOM playables a canvas can be just a coin effect or a portrait.
-      // Only export it as a visual reference if it occupies most of the viewport.
+      // Smaller canvases need the surrounding DOM to make sense.
       const main = candidates.find((item) => item.area >= innerWidth * innerHeight * 0.5);
       let camera;
       try {
@@ -67,14 +88,34 @@ export function setCameraCapture(callback) {
         return reply();
       }
       const canvas = camera?.canvas || cc?.game?.canvas || main?.canvas;
+      const overlays = visibleOverlays(visible);
+      function captureLayers() {
+        captureViewport(viewport, main, overlays).then(
+          (shot) => reply(shot.image, shot.width, shot.height, null, shot.surface),
+          () => reply(),
+        );
+      }
+      if (!camera && !cc?.game?.canvas && (!main || candidates.length > 1 || hasOverlay()))
+        return captureLayers();
+      function hasOverlay() {
+        return [...document.body.querySelectorAll(':not(canvas,script,style)')].some(
+          (node) => !node.contains(canvas) && visible(node),
+        );
+      }
       if (!canvas?.width || !canvas.height) return reply();
+      let drawn = false;
       function capture() {
         if (done) return;
+        drawn = true;
+        // Capture the WebGL base in the draw callback even for an overlay.
+        // Its back buffer may be gone by the time the child's pixels arrive.
+        if (overlays.length) return captureLayers();
         try {
           const copy = document.createElement('canvas');
           Object.assign(copy, pictureSize(canvas.width, canvas.height));
           const ctx = copy.getContext('2d');
-          ctx.drawImage(canvas, 0, 0, copy.width, copy.height);
+          const layer = camera || cc?.game?.canvas ? canvas : liveLayer(canvas);
+          ctx.drawImage(layer, 0, 0, copy.width, copy.height);
           if (camera?.hud) ctx.drawImage(camera.hud, 0, 0, copy.width, copy.height);
           // A discarded transparent framebuffer would export as a misleading black JPEG.
           const pixels = ctx.getImageData(0, 0, copy.width, copy.height).data;
@@ -96,7 +137,7 @@ export function setCameraCapture(callback) {
         cc.director.once(afterDraw, capture);
         window.reviewCocos.redraw?.();
         nativeTimeout(() => {
-          if (!done) {
+          if (!done && !drawn) {
             cc.director.off(afterDraw, capture);
             reply();
           }

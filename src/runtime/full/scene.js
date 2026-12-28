@@ -1,4 +1,5 @@
 import { createCustomAdapter, isCustomScene } from './custom-adapter.js';
+import { limitHits } from './history-query.js';
 import { createHtmlCamera } from '../adapters/html-camera.js';
 import { setCameraCapture } from '../capture.js';
 
@@ -35,7 +36,8 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
 
   function publishTree() {
     pendingTree = false;
-    send('tree', { nodes: adapter.nodes(), canvasLayers: adapter === dom && dom.canvasLayers });
+    const nodes = kind === 'custom' ? adapter.treeNodes(clock.paused && !worldAvailable) : adapter.nodes();
+    send('tree', { nodes, canvasLayers: adapter === dom && dom.canvasLayers });
   }
 
   function observeDom() {
@@ -103,7 +105,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     }
     if (kind === 'cocos') {
       const pick = adapter.createHistoryPicker();
-      return { pick, nodes: pick.nodes, inspect: pick.inspect };
+      return { pick, pickAll: pick.pickAll, nodes: pick.nodes, inspect: pick.inspect };
     }
     if (kind === 'custom') {
       // The live adapter refreshes the entire hierarchy on every inspection.
@@ -128,6 +130,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
         nodes: () => Array.from(nodes.values()),
         inspect,
         pick: (x, y) => inspect(adapter.pick(x, y)),
+        pickAll: (x, y) => limitHits(adapter.pickAll(x, y)).map(inspect).filter(Boolean),
       };
     }
     if (objects?.historyReader) return objects.historyReader();
@@ -154,6 +157,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
         const id = dom.pick(x, y);
         return dom.elementFor(id) === document.body ? null : inspect(id);
       },
+      pickAll: (x, y) => limitHits(dom.pickAll(x, y).filter((id) => ids.has(id))).map(inspect).filter(Boolean),
     };
   }
   function historyReader(method) {
@@ -184,7 +188,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
       return adapter === dom && htmlCamera.inspectOnRestore;
     },
     historyReader,
-    pickHistory(x, y, method) {
+    pickHistory(x, y, method, all = false) {
       if (!clock.paused || !Number.isFinite(x) || !Number.isFinite(y)) return null;
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
       const el = document.elementFromPoint(x, y);
@@ -193,7 +197,10 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
         el?.closest('input, select, textarea, [role="textbox"], [contenteditable]')
       )
         return null;
-      return historyReader(method)?.pick(x, y) ?? null;
+      const reader = historyReader(method);
+      if (all && reader?.pickAll) return reader.pickAll(x, y);
+      const hit = reader?.pick(x, y) ?? null;
+      return all ? (hit ? [hit] : []) : hit;
     },
     worldCommand(p) {
       if (!clock.paused) throw Error('请先暂停试玩');
@@ -211,6 +218,7 @@ export function createScene({ dom, clock, metrics, emit, send, later }) {
     },
     pause(value) {
       historyPicker = null;
+      if (kind === 'custom' && !worldAvailable) pendingTree = true;
       if (adapter === dom && htmlCamera.objects) {
         pendingTree = true;
         if (!value) htmlCamera.objects.clear?.();

@@ -41,6 +41,36 @@ function fixture() {
   return { actor, group, renderer, history, first, second, objects, id, parent };
 }
 
+test('Three through picks order distinct meshes by depth, skipping hidden or clipped geometry', () => {
+  const { actor, group, objects, id, history, first } = fixture();
+  assert.equal(history.show(first), true);
+  const back = actor.clone(), front = actor.clone();
+  back.position.z = -2;
+  front.position.z = 2;
+  const hidden = actor.clone(), clipped = actor.clone();
+  hidden.visible = false;
+  clipped.position.z = -200;
+  group.add(back, front, hidden, clipped);
+  group.updateMatrixWorld();
+  const raycast = front.raycast;
+  front.raycast = function (raycaster, hits) {
+    raycast.call(this, raycaster, hits);
+    if (hits.length) hits.push({ distance: 14 });
+  };
+  objects.append({ id: 'root', path: 'root', visible: true }, [], 100);
+  const expected = ['three:' + front.id, id, 'three:' + back.id];
+  assert.equal(objects.pick(160, 160), expected[0]);
+  assert.deepEqual(objects.pickAll(160, 160), expected);
+  assert.deepEqual(objects.pickAll(10, 10), []);
+  const reader = objects.historyReader();
+  assert.deepEqual(reader.pickAll(160, 160).map((n) => n.id), expected);
+  assert.equal(reader.pick(160, 160).id, expected[0]);
+  assert.deepEqual(reader.pickAll(10, 10), []);
+  objects.clear();
+  assert.deepEqual(objects.pickAll(160, 160), []);
+  assert.equal(reader.pickAll(160, 160).at(-1).id, expected[2]);
+});
+
 test('Three edits refresh parent and mesh projections and picking without changing the sampled pose', () => {
   const { history, first, second, actor, group, objects, id, parent } = fixture();
   const before = first.values.slice();

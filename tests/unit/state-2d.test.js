@@ -239,6 +239,29 @@ test('manifest DOM saves only inline bitmap backgrounds, CSS grid precision and 
   assert.equal(css.backgroundImage, inline);
 });
 
+test('mixed background layers keep blend modes without admitting new image sources', (t) => {
+  const { body, ctx } = fixture(t);
+  const driver = createState2D();
+  ctx.fillRect(0, 0, 200, 300);
+  const image = 'url("data:image/webp;base64,' + 'A'.repeat(4096) + '")';
+  const tint = 'linear-gradient(rgba(1, 2, 3, 0.2), rgb(6, 7, 8) 70%)';
+  body.style.backgroundBlendMode = 'multiply, normal';
+  for (const value of [tint + ', ' + image, image + ', ' + tint, image + ', ' + tint + ', ' + image]) {
+    body.style.backgroundImage = value;
+    const saved = driver.capture('', true);
+    assert.equal(saved.state.body.style.backgroundImage, value);
+    assert.equal(saved.state.body.style.backgroundBlendMode, 'multiply, normal');
+  }
+  for (const layer of [
+    'url("https://example.invalid/image")', 'url("data:image/svg+xml;base64,AAAA")',
+    'image-set("x" 1x)', 'linear-gradient(red, url("file:///x"))', 'paint(x)',
+    'linear-gradient(var(--x), red)', 'linear-gradient(red, blue) trailing', '',
+  ]) {
+    body.style.backgroundImage = image + ', ' + layer;
+    assert.equal(driver.capture('', true), null);
+  }
+});
+
 function editing(t) {
   const f = fixture(t);
   const { body, canvas } = f;

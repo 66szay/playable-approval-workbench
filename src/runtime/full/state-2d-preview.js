@@ -1,6 +1,69 @@
-// Redraw only a selected recording point. No live layout reads, pixel
-// readbacks, blob encodes, persistent URLs or new canvas hooks are needed.
-export async function preview2D(state, width, height, images, paint, build) {
+import { encodeRecording, pictureSize } from '../picture.js';
+
+// A board can use the same inline texture on hundreds of elements, including
+// pseudo-elements. Give each distinct, already validated bitmap one CSS
+// variable in this detached SVG only. The original recorded styles stay intact.
+function snapshotBody(state, images, build, preview) {
+  const backgrounds = new Map();
+  function reference(value) {
+    let name = backgrounds.get(value);
+    if (!name) {
+      name = '--review-bg-' + backgrounds.size;
+      backgrounds.set(value, name);
+    }
+    return 'var(' + name + ')';
+  }
+  // Only substitute already validated bitmap tokens. A gradient, including
+  // the commas within rgba() and between color stops, stays intact.
+  const body = build(state.body, images, preview, undefined, (value) =>
+    value.replace(/url\("data:image\/[^"]+"\)/gi, reference),
+  );
+  for (const [value, name] of backgrounds) body.style.setProperty(name, value);
+  return body;
+}
+
+// Preserve stacking contexts for attachments and detailed mixed-canvas
+// thumbnails. Convert only detached copies, never live game canvases.
+function stackedBody(state, images, build) {
+  const body = snapshotBody(state, images, build, false);
+  for (const canvas of body.querySelectorAll('canvas')) {
+    const img = document.createElement('img');
+    img.width = canvas.width;
+    img.height = canvas.height;
+    img.style.cssText = canvas.style.cssText;
+    img.src = canvas.toDataURL('image/png');
+    if (!img.src.startsWith('data:image/png;base64,')) throw Error('历史画布不可读');
+    canvas.replaceWith(img);
+  }
+  const markup = new XMLSerializer().serializeToString(body);
+  if (markup.length > 24 * 1024 * 1024) throw Error('历史画面过大');
+  return markup;
+}
+
+export async function attachment2D(state, images, build) {
+  const markup = stackedBody(state, images, build);
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, pictureSize(state.width, state.height, Math.max(1, window.devicePixelRatio || 1)));
+  const { width, height } = canvas;
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height +
+    '" viewBox="0 0 ' + state.width + ' ' + state.height + '" preserveAspectRatio="none">' +
+    '<foreignObject width="100%" height="100%">' + markup + '</foreignObject></svg>';
+  const image = new Image();
+  image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  await image.decode();
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'Canvas';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = state.background;
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(image, 0, 0, width, height);
+  return { ...(await encodeRecording(canvas)), surface: 'state-2d' };
+}
+
+// Redraw only a selected recording point. Compact cards never serialize
+// canvases or read back pixels while the game is running.
+export async function preview2D(state, width, height, images, paint, build, compact = false) {
   if (
     !state?.width ||
     !state.height ||
@@ -37,8 +100,12 @@ export async function preview2D(state, width, height, images, paint, build) {
       ctx.fillStyle = color;
       ctx.fillRect(dx, dy, state.width * scale, state.height * scale);
     }
-    layers.sort((a, b) => (Number(a.row.style.zIndex) || 0) - (Number(b.row.style.zIndex) || 0));
-    for (const { row, opacity } of layers) {
+    // A backdrop on a pseudo-element otherwise covers the already drawn
+    // portrait canvases when the DOM pass lands on top of the bitmap pass.
+    const stacked = dom && !compact && layers.some(({ row }) => row.raster);
+    if (!stacked)
+      layers.sort((a, b) => (Number(a.row.style.zIndex) || 0) - (Number(b.row.style.zIndex) || 0));
+    for (const { row, opacity } of stacked ? [] : layers) {
       const { x, y, w, h } = row.box;
       const dest = [dx + x * scale, dy + y * scale, w * scale, h * scale];
       const pw = Math.max(1, Math.min(width, Math.round(w * scale)));
@@ -56,11 +123,15 @@ export async function preview2D(state, width, height, images, paint, build) {
         ctx.drawImage(surface, ...dest);
       }
     }
-    if (dom) {
+    // During play, a new timeline card must not serialize the whole DOM and
+    // decode a large SVG in the middle of the user's gesture. Use the recorded
+    // image layers as a miniature. Hover and pause still request the full view.
+    if (dom && (!compact || !layers.length)) {
       // Reuse the same inert node builder as the full-size view. Only
       // allowlisted presentation data enters this self-contained SVG.
-      const body = build(state.body, images, true);
-      const markup = new XMLSerializer().serializeToString(body);
+      const markup = stacked
+        ? stackedBody(state, images, build)
+        : new XMLSerializer().serializeToString(snapshotBody(state, images, build, true));
       const svg =
         '<svg xmlns="http://www.w3.org/2000/svg" width="' +
         width +

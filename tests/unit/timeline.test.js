@@ -1,8 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHistory, recordedNote, timecode } from '../../src/timeline/history.js';
-import { hitsAt, pointInFrame } from '../../src/timeline/inspection.js';
+import { captureReviewFrame, createHistory, recordedNote, timecode } from '../../src/timeline/history.js';
+import { bottomHit, hitsAt, pointInFrame } from '../../src/timeline/inspection.js';
+import { pickLayerIndex } from '../../src/runtime/full/pick-layers.js';
 import { parameterSnapshot } from '../../src/runtime/state-recorder.js';
+
+test('historical annotations reject stale serials and diagrams and never fall back to the live frame', async () => {
+  const history = createHistory();
+  const frame = { serial: 1, stateOnly: true, ms: 50 };
+  history.add(frame);
+  let calls = 0;
+  const request = async (type, data) => {
+    assert.equal(type, 'statePreview');
+    assert.deepEqual(data, { serial: 1, action: 'attachment' });
+    calls++;
+    return { serial: 1, diagram: true, recording: {} };
+  };
+  const simultaneous = [captureReviewFrame(frame, request), captureReviewFrame(frame, request)];
+  for (const shot of simultaneous) await assert.rejects(shot, /没有可用原画/);
+  assert.equal(calls, 1);
+  await assert.rejects(captureReviewFrame(frame, async () => ({ serial: 2, recording: {} })), /没有可用原画/);
+  history.clear();
+  history.add({ serial: 1, stateOnly: true, ms: 50 });
+  await assert.rejects(captureReviewFrame(frame, request), /已失效/);
+  assert.equal(calls, 1);
+});
 
 test('long state timelines keep the opening, old stops and recent samples through compaction', () => {
   const h = createHistory({ maxIndexBytes: 64 });
@@ -147,4 +169,23 @@ test('history picks use the recorded CSS viewport and descend through overlappin
     [1, 0],
   );
   assert.deepEqual(hitsAt({ nodes }, { x: 150, y: 400 }), []);
+});
+
+test('a through pick skips group and decoration bounds without removing them from the history stack', () => {
+  const bounds = { x: 0, y: 0, w: 40, h: 40 };
+  const index = { nodes: [
+    { id: 'fx', passThrough: true, bounds },
+    { id: 'page', bounds },
+    { id: 'canvas', parentId: 'page', bounds },
+    { id: 0, parentId: 'canvas', bounds, kind: 'canvas-draw' },
+    { id: 'hidden', visible: false, bounds },
+    { id: 'cover', parentId: 'page', bounds },
+  ] };
+  const layers = hitsAt(index, { x: 20, y: 20 });
+  const ids = layers.map((n) => n.id);
+  assert.deepEqual(ids, ['cover', 0, 'canvas', 'page', 'fx']);
+  assert.equal(layers[bottomHit(layers, index)].id, 0);
+  assert.equal(ids[pickLayerIndex(ids, null, true, false)], 0);
+  assert.equal(ids[pickLayerIndex(ids, 0, true, true)], 'canvas');
+  assert.equal(ids[pickLayerIndex(ids, 'fx', true, false)], 'cover');
 });

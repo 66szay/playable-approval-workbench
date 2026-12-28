@@ -2,10 +2,9 @@ import { prologue } from './prologue.js';
 import { createDOMLayout } from './dom-layout.js';
 import { localizeParamReports } from './parameters.js';
 import { prepareRvRewind } from '../runtime/adapters/rv-rewind.js';
+import { isStageLink, stageLinkHint } from './stages.js';
 // Prepare an in-memory copy. The selected file and its script order stay intact.
 const virtualBase = 'https://playable.invalid/';
-const manifestBase = "const base = new URL('.', location.href).href;";
-const withBase = "const base = new URL('.', document.baseURI).href;";
 // Opaque-origin preview frames cannot use browser storage. Some otherwise
 // offline playables read settings during boot. Give each run its own store.
 function sessionStorageFallback() {
@@ -91,29 +90,49 @@ export function withReplayPlan(doc, session, plan) {
   return doc.slice(0, offset) + 'window.__reviewReplay=JSON.parse(' + data + ');\n' + doc.slice(offset);
 }
 
-export function prepare(html, session, runtime) {
+export function prepare(html, session, runtime, stageId) {
+  if (isStageLink('', html)) throw Error(stageLinkHint);
   html = prepareRvRewind(html);
   if (window.prepareSandPreview) html = window.prepareSandPreview(html);
   html = localizeParamReports(html);
-  // Our single-file Cocos packer resolves its embedded resource map against a
-  // directory. An about:srcdoc URL has no directory, so use the injected base.
-  if (html.includes('function localURL(input)') && html.includes('const manifest =')) {
-    html = html.replace(manifestBase, withBase);
-  }
   const code =
     '(' +
     receivePreviewDrops.toString() +
     ')(' +
     JSON.stringify(session) +
-    ');\n(' +
-    sessionStorageFallback.toString() +
-    ')();\n' +
+    ');\n' +
     sessionHeader(session) +
+    (stageId === undefined ? '' : 'window.__PLAYABLE_STAGE__=' + JSON.stringify(stageId) + ';\n') +
     (window.location?.hash === '#image-replay' ? 'window.__reviewImages=true;\n' : '') +
     (window.reviewPackage.edition === 'lite'
       ? ''
       : 'window.__reviewDOMLayout=(' + createDOMLayout.toString() + ')();\n') +
     runtime;
+  return sandboxDocument(html, code);
+}
+
+// Cocos archive loaders resolve paths against location.href. about:srcdoc has
+// no directory, so use the same base as SystemJS without rewriting game code.
+function usePreviewBase() {
+  const NativeURL = window.URL;
+  window.URL = class URL extends NativeURL {
+    constructor(input, base) {
+      super(input, base === location.href || base === location ? document.baseURI : base);
+    }
+  };
+}
+
+// Reference playables get their own ephemeral storage and no review runtime,
+// project bridge, drop port, recording session or workspace transformations.
+export function prepareReference(html, coverRuntime = '') {
+  // Respect an embedded packer's virtual origin (also used by SystemJS).
+  const head = html.slice(0, 16384).split(/<script\b|<\/head\b|<body\b/i, 1)[0];
+  const ownBase = /<base\b[^>]*?\shref\s*=/i.test(head.replace(/<!--[\s\S]*?-->/g, ''));
+  return sandboxDocument(html, coverRuntime, ownBase);
+}
+
+function sandboxDocument(html, code, ownBase = false) {
+  const setup = '(' + sessionStorageFallback.toString() + ')();\n(' + usePreviewBase.toString() + ')();\n';
   const policy =
     "default-src data: blob:; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; " +
     "style-src 'unsafe-inline' blob: data:; connect-src blob: data:; form-action 'none'";
@@ -121,10 +140,9 @@ export function prepare(html, session, runtime) {
     '<meta http-equiv="Content-Security-Policy" content="' +
     policy +
     '">' +
-    '<base href="' +
-    virtualBase +
-    '"><script>' +
-    code.replace(/<\/script/gi, '<\\/script') +
+    (ownBase ? '' : '<base href="' + virtualBase + '">') +
+    '<script>' +
+    (setup + code).replace(/<\/script/gi, '<\\/script') +
     '<' +
     '/script>';
   // Only match document prologue markup. Text in JS, comments or templates

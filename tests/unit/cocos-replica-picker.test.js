@@ -19,6 +19,9 @@ class Vec3 {
     for (const key of ['x', 'y', 'z']) out[key] = a[key] + b[key] * k;
     return out;
   }
+  static add(out, a, b) {
+    return Vec3.scaleAndAdd(out, a, b, 1);
+  }
   static cross(out, a, b) {
     out.x = a.y * b.z - a.z * b.y;
     out.y = a.z * b.x - a.x * b.z;
@@ -54,7 +57,7 @@ async function fixture(t) {
     screenPointToRay: (x, y) => ({ o: new Vec3(x, y), d: new Vec3(0, 0, 1) }),
   };
   const models = [];
-  const scene = { getComponentsInChildren: () => [camera], renderScene: { models } };
+  const scene = { ...makeNode('scene'), getComponentsInChildren: () => [camera], renderScene: { models } };
   const director = { getScene: () => scene, root: { device: {} }, isPaused: () => true, pause() {} };
   const rect = { left: 0, top: 0, right: 128, bottom: 128, width: 128, height: 128 };
   const canvas = { ...rect, style: {}, getBoundingClientRect: () => rect };
@@ -76,7 +79,7 @@ async function fixture(t) {
   });
   await import(`../../src/runtime/adapters/cocos.js?replica=${++serial}`);
   window.reviewCocos.pause(true);
-  return { create: window.reviewCocos.createHistoryPicker, models };
+  return { create: window.reviewCocos.createHistoryPicker, models, camera, scene };
 }
 
 function makeNode(uuid, x = 48) {
@@ -127,6 +130,60 @@ function row(id, original) {
   return { node: { deref: () => original }, label: { data } };
 }
 
+test('live pick-through respects camera priority, UI paint order, mesh depth and visibility', async (t) => {
+  const { scene, camera, models } = await fixture(t);
+  const overlay = sprite('overlay'),
+    hud = sprite('hud'),
+    label = sprite('label'),
+    empty = sprite('empty'),
+    hidden = sprite('hidden'),
+    inactive = sprite('inactive');
+  camera.priority = 0;
+  camera.worldToScreen = ({ z }) => ({ z: z / 10 });
+  scene.getComponentsInChildren = () => [camera, { ...camera, priority: 1, visibility: 2 }];
+  overlay.layer = 2;
+  empty._uiProps.uiComp.string = '';
+  hidden._uiProps.opacity = 0;
+  inactive.activeInHierarchy = false;
+  scene.children.push(overlay, hud, label, empty, hidden, inactive);
+  const near = makeNode('near');
+  for (const [node, depth] of [
+    [makeNode('far'), 8],
+    [near, 9],
+    [near, 3],
+    [inactive, 5],
+    [makeNode('clipped'), 12],
+  ])
+    models.push({ node, worldBounds: { depth }, enabled: true });
+  const engine = window.reviewCocos;
+  assert.equal(engine.pick(48, 64), 'overlay');
+  assert.deepEqual(engine.pickAll(48, 64), ['overlay', 'label', 'hud', 'near', 'far']);
+  assert.deepEqual(engine.pickAll(48, 64, true), engine.pickAll(48, 64));
+  assert.deepEqual(engine.pickAll(100, 64), ['near', 'far']);
+  assert.deepEqual(engine.pickAll(-1, 64), []);
+  assert.deepEqual(engine.pickAll(NaN, 64), []);
+});
+
+test('editor camera compares world UI planes with meshes on the same ray', async (t) => {
+  const { scene, camera, models } = await fixture(t);
+  const panel = sprite('panel');
+  panel.worldPosition.z = 4;
+  panel.ui.convertToNodeSpaceAR = (v) => Vec3.scaleAndAdd(new Vec3(), v, panel.worldPosition, -1);
+  scene.children.push(panel);
+  models.push(
+    { node: makeNode('back'), worldBounds: { depth: 7 }, enabled: true },
+    { node: makeNode('front'), worldBounds: { depth: 2 }, enabled: true },
+  );
+  window.cc.Director = { EVENT_AFTER_DRAW: 'draw' };
+  window.cc.director.on = () => {};
+  window.createReviewWorldCamera = () => ({ observer: camera });
+  const engine = window.reviewCocos;
+  assert.ok(engine.attach());
+  const point = { action: 'pick', u: 48 / 128, v: 0.5 };
+  assert.equal(engine.worldCommand(point), 'front');
+  assert.deepEqual(engine.worldCommand({ ...point, all: true }), ['front', 'panel', 'back']);
+});
+
 test('replica UI picks use recorded IDs and masks, then reproject to the edited replica', async (t) => {
   const { create } = await fixture(t);
   const back = sprite('back'),
@@ -147,11 +204,15 @@ test('replica UI picks use recorded IDs and masks, then reproject to the edited 
   assert.equal(item.path, 'scene/old-root/icon');
   assert.deepEqual(item.gizmo.origin, [48, 64]);
   assert.equal(picker(56, 64).id, 'back');
+  assert.deepEqual(picker.pickAll(40, 64).map((n) => n.id), ['icon', 'back']);
+  assert.deepEqual(picker.pickAll(56, 64).map((n) => n.id), ['back']);
   replica.worldPosition.x = 96;
   const moved = create(rows, hits, true, null, copies);
   assert.equal(moved(40, 64).id, 'back');
   assert.equal(moved(104, 64), null);
   assert.equal(moved(88, 64).id, 'icon');
+  assert.deepEqual(moved.pickAll(40, 64).map((n) => n.id), ['back']);
+  assert.deepEqual(moved.pickAll(88, 64).map((n) => n.id), ['icon']);
   assert.deepEqual(moved.inspect('icon').bounds, { x: 80, y: 48, w: 32, h: 32 });
   assert.deepEqual(moved.inspect('icon').gizmo.origin, [96, 64]);
   assert.equal(hits[0].bounds.x, 32);
@@ -204,6 +265,7 @@ test('replica meshes use object identity before depth sorting and preserve origi
   const copies = new Map([[rows[0].node, replica]]);
   const picker = create(rows, [], true, null, copies);
   const actor = picker(54, 64);
+  assert.deepEqual(picker.pickAll(54, 64).map((n) => n.id), ['actor', 'back']);
   assert.equal(actor.id, 'actor');
   assert.equal(actor.name, 'actor');
   assert.deepEqual(actor.worldPosition, [54, 64, 0]);
@@ -214,4 +276,5 @@ test('replica meshes use object identity before depth sorting and preserve origi
   assert.equal(create(rows, [], false)(54, 64).worldPosition[0], 111);
   window.reviewCocos.pause(false);
   assert.equal(picker(54, 64), null);
+  assert.deepEqual(picker.pickAll(54, 64), []);
 });

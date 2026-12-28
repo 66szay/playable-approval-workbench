@@ -1,3 +1,4 @@
+import { captureLaunchDecodes } from './adapters/cocos-launch-images.js';
 import { createCocosReplay } from './adapters/cocos-replay.js';
 import { createInputPlayer, observeInputs } from './replay-input.js';
 
@@ -140,7 +141,8 @@ export function createReplayRuntime(send, realTime, session) {
     clock = value;
     observeInputs(
       (input) => append('input', { input }, 128 + JSON.stringify(input).length * 2),
-      () => active() && !clock.paused,
+      // A user may cancel a held scripted gesture while the game is paused.
+      (autoplay) => active() && (!clock.paused || autoplay),
       () => disable('此操作包含表单输入，仅可回看'),
     );
     window.addEventListener('resize', () => {
@@ -149,7 +151,7 @@ export function createReplayRuntime(send, realTime, session) {
       append('resize', { viewport: currentSize });
     });
     window.addEventListener('blur', () => {
-      if (active() && !clock.paused) append('release');
+      if (active() && !clock.paused) append('release', { manualOnly: true });
     });
   }
   function beforeFrame(stamp) {
@@ -311,8 +313,18 @@ export function createReplayRuntime(send, realTime, session) {
           if (!clock.rafs.size) await until(() => clock.rafs.size, '未能重建动画回调');
           expected = row.cocos || null;
           lastFrame = i === last;
-          clock.tick(row.stamp);
-          expected = null;
+          if (plan.boot && i === begin) {
+            const decoded = captureLaunchDecodes(() => clock.tick(row.stamp));
+            expected = null;
+            if (decoded) {
+              let settled = false;
+              decoded.then(() => { settled = true; });
+              await until(() => settled, '等待 Cocos 首帧图片解码超时', 10000);
+            }
+          } else {
+            clock.tick(row.stamp);
+            expected = null;
+          }
           break;
         case 'timer':
           if (!clock.timer(row) && !plan.boot) {
@@ -327,7 +339,7 @@ export function createReplayRuntime(send, realTime, session) {
           player.play(row.input);
           break;
         case 'release':
-          player.release();
+          player.release(row.manualOnly);
           break;
         case 'resize':
           await resize(row.viewport);
@@ -449,8 +461,8 @@ export function createReplayRuntime(send, realTime, session) {
       player.finish();
     },
     pause() {
-      // The live input guard releases held gestures before a manual pause.
-      if (active()) append('release');
+      // A manual pause releases physical input but freezes scripted gestures.
+      if (active()) append('release', { manualOnly: true });
     },
     resume() {
       if (player) {

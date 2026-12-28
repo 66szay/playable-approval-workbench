@@ -1,6 +1,9 @@
 import { nearestState } from './track.js';
 import { retirementBatch } from '../runtime/state-budget.js';
-import { attachment, validPicture } from '../runtime/picture.js';
+import { attachment, validAttachment, validPicture, validPictureSize } from '../runtime/picture.js';
+
+const retired = new WeakSet();
+const pendingShots = new WeakMap();
 
 // Store compressed frames only for this preview. The journal keeps individual
 // annotated images separately and never serializes the entire recording.
@@ -25,6 +28,7 @@ export function createHistory({
     delete frame.objectIndex;
   }
   function release(frame) {
+    if (frame.stateOnly) retired.add(frame);
     bytes -= frame.blob?.size || 0;
     releaseIndex(frame);
   }
@@ -94,6 +98,8 @@ export function createHistory({
     return nearestState(frames, ms) ?? null;
   }
   function clear() {
+    // Another game can start its recording with the very same serial.
+    for (const frame of frames) if (frame.stateOnly) retired.add(frame);
     dropped.length = 0;
     indexed.clear();
     indexedStops.clear();
@@ -134,17 +140,40 @@ export function recordedNote(frame) {
   };
 }
 
-export async function recordedCapture(frame) {
-  const shot = frame.picture || frame;
+export async function captureReviewFrame(frame, request) {
+  if (frame) {
+    // Multiple notes can refer to a single frame, especially during undo.
+    // Share just the in-flight rendering, never retain a second image cache.
+    if (!pendingShots.has(frame))
+      pendingShots.set(frame, recordedCapture(frame, request).finally(() => pendingShots.delete(frame)));
+    return pendingShots.get(frame);
+  }
+  const shot = await request('capture');
+  if (!validAttachment(shot?.image) || !validPictureSize(shot)) throw Error('当前画面无法截取');
+  return shot;
+}
+
+export async function recordedCapture(frame, request) {
+  let shot = frame.picture || frame;
+  if (frame.stateOnly && !frame.picture && request) {
+    // Do not substitute a hover thumbnail, diagram, adjacent frame or live
+    // screenshot when the exact recorded state is missing.
+    if (retired.has(frame)) throw Error('此录制帧已失效');
+    const result = await request('statePreview', { serial: frame.serial, action: 'attachment' });
+    if (retired.has(frame) || result?.serial !== frame.serial || result.diagram || !result.recording)
+      throw Error('此录制帧没有可用原画');
+    shot = result.recording;
+  }
   if (!validPicture(shot)) throw Error('录制画面不可用');
   const { viewport } = frame;
   const bitmap = await createImageBitmap(shot.blob);
   const canvas = document.createElement('canvas');
   try {
+    if (bitmap.width !== shot.width || bitmap.height !== shot.height) throw Error('录制画面尺寸不符');
     canvas.width = shot.width;
     canvas.height = shot.height;
     canvas.getContext('2d').drawImage(bitmap, 0, 0);
-    return { ...attachment(canvas), viewport };
+    return { ...attachment(canvas), viewport, surface: shot.surface };
   } finally {
     bitmap.close();
   }

@@ -1,12 +1,15 @@
 import { createRewind } from './rewind.js';
+import { isAutoplayInput } from './replay-input.js';
 import { createState2D } from './full/state-2d.js';
 import { createThreeHistory } from './adapters/three-history.js';
 import { createCocosHistory, recordedCocosObjects } from './adapters/cocos-history.js';
 import { createPictureSampler } from './state-picture.js';
+import { maskLiveOverlays, visibleOverlays } from './embedded-overlays.js';
+import { visible } from './recording-surface.js';
 import { sanitizeFrameNode } from './full/frame-index.js';
-import { queryHistory } from './full/history-query.js';
+import { historyHits, queryHistory } from './full/history-query.js';
 import { captureProjection, previewProjection } from './adapters/preview-3d.js';
-import { retirementBatch, sampleInterval } from './state-budget.js';
+import { retirementBatch, recordingProfile, recordingInterval, usesStyleCache } from './state-budget.js';
 import { applyFrameEdits } from './full/frame-edits.js';
 
 const MB = 1024 * 1024;
@@ -56,8 +59,10 @@ export function createStateRecorder({
     active,
     parameterData,
     paramsDirty = true,
+    profile,
     lastViewport;
   const flat = createState2D({
+    now,
     enabled: () =>
       enabled &&
       !active &&
@@ -111,12 +116,13 @@ export function createStateRecorder({
       item.objectData = info.objectData;
       item.bytes += info.objectData.length * 2;
     }
+    if (method === '2d' && usesStyleCache(info.profile)) item.dense = true;
     if (picture) {
       // A late encode may belong to a truncated branch or discarded frame.
       // Charge the compressed size to the same budget as the object state.
       picture.then((shot) => {
         if (samples.get(info.serial) !== item) return;
-        if (!shot && !item.state) {
+        if (!shot && (!item.state || item.requiresPicture)) {
           forget(info.serial);
           send('stateEvicted', { ids: [info.serial] });
         } else if (shot) {
@@ -163,11 +169,15 @@ export function createStateRecorder({
   }
   function leave() {
     if (!active) return;
-    if (active.driver.leave() === false) throw Error('无法还原暂停现场，请重新载入试玩');
-    const resumeCamera = active.resumeCamera;
-    active = null;
-    getScene?.()?.resetHistoryPicker();
-    resumeCamera?.();
+    const previous = active;
+    try {
+      if (previous.driver.leave() === false) throw Error('无法还原暂停现场，请重新载入试玩');
+      active = null;
+      getScene?.()?.resetHistoryPicker();
+      previous.resumeCamera?.();
+    } finally {
+      previous.unmask?.();
+    }
   }
   function show(id, shot) {
     if (!clock.paused) throw Error('需要先暂停试玩');
@@ -183,6 +193,7 @@ export function createStateRecorder({
       // The live picker must use the exact same observer after a read-only
       // timeline visit. Retain its pose across seeks within this driver.
       active = { driver: item.driver, method: item.method, resumeCamera: scene?.suspendCamera() };
+      if (item.driver === cocos) active.unmask = maskLiveOverlays();
     }
     if (active.id === id) {
       if (active.edited) {
@@ -200,6 +211,7 @@ export function createStateRecorder({
       scene?.resetHistoryPicker();
       if (
         item.state &&
+        !item.requiresPicture &&
         (!resized || item.driver === flat) &&
         item.driver.show(item.state, item.driver === cocos ? shot : undefined)
       )
@@ -218,9 +230,26 @@ export function createStateRecorder({
     return null;
   }
   // No game ticks, pause, state swap or live-canvas copy on hover.
-  async function preview({ requestId, serial }) {
+  async function preview({ requestId, serial, action }) {
     const item = samples.get(serial);
+    if (action === 'attachment') {
+      let recording;
+      try {
+        recording = await item?.picture;
+        if (!recording && item?.driver === flat && item.state && !item.approximate)
+          recording = await flat.attachment(item.state);
+      } catch {
+        // Rejected image resources and released state still permit a text note.
+      }
+      send('statePreview', {
+        requestId,
+        serial,
+        recording: samples.get(serial) === item ? recording : undefined,
+      });
+      return;
+    }
     let bitmap,
+      compact = false,
       diagram = false,
       picture = false;
     if (item) {
@@ -237,8 +266,9 @@ export function createStateRecorder({
           diagram = true;
           bitmap = await previewProjection(item.projection, w, h);
         } else if (item.driver.preview) {
-          bitmap = await item.driver.preview(item.state, w, h, clock.paused);
-          diagram = item.driver !== flat;
+          compact = action === 'card' && item.dense && !clock.paused;
+          bitmap = await item.driver.preview(item.state, w, h, clock.paused, compact);
+          diagram = compact || item.driver !== flat;
         }
       } catch {
         /* Use an object diagram when thumbnail rendering is unavailable. */
@@ -246,7 +276,7 @@ export function createStateRecorder({
     }
     try {
       if (bitmap && samples.get(serial) === item) {
-        send('statePreview', { requestId, serial, bitmap, diagram, picture }, [bitmap]);
+        send('statePreview', { requestId, serial, bitmap, diagram, picture, compact }, [bitmap]);
         return;
       }
     } catch {
@@ -327,10 +357,13 @@ export function createStateRecorder({
     if (action === 'pick') {
       const { x, y } = p;
       if (![x, y].every(Number.isFinite)) throw Error('无效坐标');
-      if (active.recorded || (active.projectOriginal && !active.edited)) {
-        const candidates = active.recorded ? active.recorded.pickAll(x, y) : cocos.pickOriginal(x, y);
-        const hits = candidates.map((n) => sanitizeFrameNode(n)).filter(Boolean);
-        send('stateView', { requestId, serial: id, node: hits[0], hits });
+      if (active.recorded || (active.projectOriginal && !active.edited) || p.all) {
+        let candidates;
+        if (active.recorded) candidates = active.recorded.pickAll(x, y);
+        else if (active.projectOriginal && !active.edited) candidates = cocos.pickOriginal(x, y);
+        else if (active.driver === cocos) candidates = cocos.pickAll(x, y);
+        else if (active.driver !== flat) candidates = getScene?.()?.pickHistory(x, y, active.method, true);
+        send('stateView', { requestId, serial: id, ...historyHits(candidates || []) });
         return;
       }
       const node =
@@ -346,10 +379,10 @@ export function createStateRecorder({
   }
   function cachePresentation(info, direct = false) {
     const scene = getScene?.();
-    function capturePicture(engine) {
+    function capturePicture(engine, overlays) {
       if (replay.playing) return;
       try {
-        return pictures.capture(info, engine);
+        return pictures.capture(info, engine, overlays);
       } catch {
         /* Keep the state even if the browser blocks the copy. */
       }
@@ -357,8 +390,12 @@ export function createStateRecorder({
     try {
       if (scene?.kind === 'cocos') {
         const state = cocos.capture();
-        const picture = capturePicture(true);
-        if (picture === null) return;
+        const overlays = visibleOverlays(visible);
+        const picture = capturePicture(true, overlays);
+        if (picture === null || (overlays.length && !picture)) return;
+        // A node-only redraw would silently remove the recorded modal. Use
+        // the composite image and the read-only recorded Cocos object index.
+        if (overlays.length && state) state.requiresPicture = true;
         store(info, cocos, state || (picture && { state: null, bytes: 96 }), 'cocos', picture);
       } else if (scene?.three || scene?.webglHistory) {
         const driver = scene.three ? three : scene.webglHistory;
@@ -372,7 +409,12 @@ export function createStateRecorder({
           picture,
         );
       } else if (!window.rv?.__reviewRewind) {
-        const state = flat.capture(info.objectData, scene?.kind === 'custom' || !!window.playableReviewScene);
+        const dense = usesStyleCache(info.profile);
+        const state = flat.capture(
+          info.objectData,
+          dense || scene?.kind === 'custom' || !!window.playableReviewScene,
+          dense && !info.stop,
+        );
         const picture = !state && !direct && !window.cc?.game && capturePicture(false);
         store(info, flat, state || (picture && { state: null, bytes: 96 }), '2d', picture);
       }
@@ -388,16 +430,24 @@ export function createStateRecorder({
       !document.body ||
       !innerWidth ||
       !innerHeight ||
-      (!stop && (clock.paused || document.readyState === 'loading'))
+      (!stop && (clock.paused || clock.referenceHeld || document.readyState === 'loading'))
     )
       return;
     const t = clock.gameTime();
-    if (!stop && t - last < (input ? 32 : nextInterval)) return;
-    last = t;
+    if (!stop && t - last < (input ? recordingInterval(profile, cost, traffic, true) : nextInterval)) return;
     const started = now();
+    const current = recordingProfile(getScene?.(), document.body, !!window.rv?.__reviewRewind);
+    if (profile !== current) {
+      profile = current;
+      cost = traffic = 0;
+      flat.resetCache();
+    }
+    if (usesStyleCache(profile) && !stop && !flat.prepare()) return;
+    last = t;
     const viewport = { width: innerWidth, height: innerHeight };
     const info = {
       stateOnly: true,
+      profile,
       serial: ++serial,
       metrics: read(),
       stop,
@@ -432,20 +482,22 @@ export function createStateRecorder({
     if (info.localState !== capture.lastMethod && !info.highlight) info.highlight = 'change';
     capture.lastMethod = info.localState;
     input = false;
-    cost = cost * 0.75 + (now() - started) * 0.25;
+    if (!stop) cost = cost * 0.75 + (now() - started) * 0.25;
     // A first scene snapshot is often much larger than the later sparse
     // updates. Limit its influence on the following recording cadence.
     traffic = traffic * 0.75 + Math.min(128 * 1024, samples.get(info.serial)?.bytes || 0) * 0.25;
-    nextInterval = info.localState ? sampleInterval(cost, traffic) : Math.max(80, sampleInterval(cost, 0));
+    nextInterval = recordingInterval(profile, cost, info.localState ? traffic : 0);
+    if (!info.localState) nextInterval = Math.max(80, nextInterval);
+    info.sampleInterval = nextInterval;
     info.stateBytes = bytes;
     info.sampleCost = cost;
     if (!info.localState && !info.trace && !info.canRestore && !info.unavailable) return;
     send('recordedFrame', info);
   }
   function note(e) {
-    if (enabled && !clock.paused && e.isTrusted && !e.repeat) input = true;
+    if (enabled && !clock.paused && (e.isTrusted || isAutoplayInput(e)) && !e.repeat) input = true;
   }
-  for (const type of ['pointerdown', 'keydown', 'click']) window.addEventListener(type, note, true);
+  for (const type of ['pointerdown', 'touchstart', 'keydown', 'click']) window.addEventListener(type, note, true);
   repeat(() => {
     if (clock.gameTime() - last >= 115) capture();
   }, 60);
@@ -465,6 +517,7 @@ export function createStateRecorder({
     sample: () => capture(),
     pause() {
       replay.pause();
+      flat.resetCache();
       capture(true);
     },
     resume() {
@@ -475,11 +528,13 @@ export function createStateRecorder({
     },
     invalidate() {
       leave();
+      flat.resetCache();
       paramsDirty = true;
       rewind.invalidate();
     },
     set({ active: value }) {
       enabled = !!value;
+      flat.resetCache();
       last = -Infinity;
       input = false;
     },
@@ -492,6 +547,7 @@ export function createStateRecorder({
     },
     restore(payload, closeCamera) {
       leave();
+      flat.resetCache();
       const result = rewind.restore(payload, closeCamera);
       replay.truncate(payload.serial);
       for (const id of samples.keys()) if (id > payload.serial) forget(id);

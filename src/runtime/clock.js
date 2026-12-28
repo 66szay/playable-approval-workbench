@@ -7,7 +7,11 @@ export function installPlayableClock(options) {
   const cancelFrame = window.cancelAnimationFrame.bind(window);
   const later = window.setTimeout.bind(window);
   const cancelLater = window.clearTimeout.bind(window);
+  // The reviewer's pause owns the editing/recording lifecycle. Temporary
+  // reference holds only suspend scheduling, sound and animation.
+  const holds = new Set();
   let paused = false,
+    reviewPaused = false,
     pausedAt = 0,
     pausedDuration = 0;
   // In a replay candidate only the recorded scheduler advances game time.
@@ -127,21 +131,33 @@ export function installPlayableClock(options) {
   window.clearTimeout = window.clearInterval = clearTimer;
 
   const heldAnimations = new Set(),
-    heldMedia = new Set();
+    heldMedia = new Map(),
+    detachedMedia = new Set();
   // Stage replay silently, including detached media played from a click.
   // Restore the original mute flags only when the recovered game resumes.
   let staging = !!simulation;
   const muted = new Map();
   const mediaPlay = HTMLMediaElement.prototype.play;
-  if (staging) {
-    HTMLMediaElement.prototype.play = function (...args) {
-      if (staging && !muted.has(this)) {
-        muted.set(this, this.muted);
-        this.muted = true;
-      }
-      return Reflect.apply(mediaPlay, this, args);
-    };
+  // A common game soundtrack uses new Audio() without adding it to the DOM.
+  // The document's capturing play listener never sees those elements.
+  function forgetMedia({ currentTarget: element }) {
+    if (!element.paused && !element.ended && !element.error) return;
+    detachedMedia.delete(element);
+    for (const type of ['pause', 'ended', 'error']) element.removeEventListener(type, forgetMedia);
   }
+  HTMLMediaElement.prototype.play = function (...args) {
+    if (staging && !muted.has(this)) {
+      muted.set(this, this.muted);
+      this.muted = true;
+    }
+    const result = Reflect.apply(mediaPlay, this, args);
+    if (!this.isConnected && !this.paused && !detachedMedia.has(this)) {
+      detachedMedia.add(this);
+      for (const type of ['pause', 'ended', 'error']) this.addEventListener(type, forgetMedia);
+      if (paused && !staging) holdMedia(this);
+    }
+    return result;
+  };
   const contexts = new Set(),
     heldContexts = new Set(),
     suspendOperations = new WeakMap();
@@ -187,7 +203,7 @@ export function installPlayableClock(options) {
   }
   function holdMedia(element) {
     if (element instanceof HTMLMediaElement && !element.paused && !element.ended) {
-      heldMedia.add(element);
+      heldMedia.set(element, !element.isConnected);
       element.pause();
     }
   }
@@ -209,9 +225,11 @@ export function installPlayableClock(options) {
     },
     true,
   );
-  function setPaused(value) {
+  function suspend(value, notify) {
     if (value === paused) return;
     const now = realTime();
+    // Queue child freezes before the recorder requests the pause picture.
+    options?.onSuspend?.(value);
     if (value) {
       pausedAt = now;
       paused = true;
@@ -220,9 +238,10 @@ export function installPlayableClock(options) {
         cancelLater(t.handle);
         t.left = Math.max(0, t.due - gameTime());
       }
-      onPause?.(true);
+      if (notify) onPause?.(true);
       holdAnimations();
       document.querySelectorAll('video,audio').forEach(holdMedia);
+      if (!staging) detachedMedia.forEach(holdMedia);
       for (const ref of contexts) {
         const ctx = ref.deref();
         if (ctx) holdAudio(ctx);
@@ -231,7 +250,6 @@ export function installPlayableClock(options) {
     } else {
       if (staging) {
         staging = false;
-        HTMLMediaElement.prototype.play = mediaPlay;
         for (const [el, original] of muted) {
           if (!el.isConnected) el.pause();
           el.muted = original;
@@ -243,7 +261,8 @@ export function installPlayableClock(options) {
       for (const t of timers.values()) armTimer(t);
       scheduleFrame();
       for (const a of heldAnimations) if (a.playState === 'paused') a.play();
-      for (const m of heldMedia) if (m.isConnected && m.paused) m.play().catch(() => {});
+      for (const [m, detached] of heldMedia)
+        if ((m.isConnected || detached) && m.paused) m.play().catch(() => {});
       heldAnimations.clear();
       heldMedia.clear();
       for (const ctx of heldContexts) {
@@ -255,8 +274,20 @@ export function installPlayableClock(options) {
           })
           .catch(() => {});
       }
-      onPause?.(false);
+      if (notify) onPause?.(false);
     }
+  }
+  function setPaused(value) {
+    if (reviewPaused === value) return;
+    reviewPaused = value;
+    if (holds.size) onPause?.(value);
+    else suspend(value, true);
+  }
+  function referenceHold({ id, held }) {
+    if (!id || typeof id !== 'string' || typeof held !== 'boolean') return;
+    if (held) holds.add(id);
+    else holds.delete(id);
+    suspend(reviewPaused || holds.size > 0, false);
   }
 
   // These callbacks stay in the original sandbox. Game-owned mutable data
@@ -361,12 +392,16 @@ export function installPlayableClock(options) {
     checkpoint,
     restore,
     setPaused,
+    referenceHold,
+    get referenceHeld() {
+      return holds.size > 0;
+    },
     holdAnimations,
     gameTime,
     rafs,
     nextFrameId: () => nextId,
     get paused() {
-      return paused;
+      return reviewPaused;
     },
   };
 }

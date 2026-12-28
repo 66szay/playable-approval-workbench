@@ -7,10 +7,12 @@ import { lastDraw } from './state-2d-ids.js';
 export function createCanvasPicks(domVisibility) {
   const proto = window.CanvasRenderingContext2D?.prototype;
   const states = new WeakMap(),
+    paints = new WeakMap(),
     index = new Map();
   const limit = 256;
   let paused = false,
     serial = 0,
+    paintSerial = 0,
     changed;
 
   function observe(method, record) {
@@ -58,7 +60,15 @@ export function createCanvasPicks(domVisibility) {
     if (right > left && bottom > top) return { left, top, right, bottom };
   }
 
-  function add(ctx, state, bounds, name, method) {
+  // Equal bounds can be a repaint or distinct objects occupying the same
+  // pixels. Retain only primitive paint keys, never the image or gradient.
+  function paintKey(paint) {
+    if (!paint || typeof paint !== 'object') return paint;
+    let key = paints.get(paint);
+    if (!key) paints.set(paint, (key = ++paintSerial));
+    return key;
+  }
+  function add(ctx, state, bounds, name, method, imageArgs) {
     if (!bounds || !ctx.globalAlpha) return;
     const { left, top, right, bottom } = bounds;
     // A full-board fill usually starts a frame. Keep the canvas itself as its
@@ -68,7 +78,18 @@ export function createCanvasPicks(domVisibility) {
         state.items.length = 0;
     } else {
       if (state.items.length === limit) state.items.shift();
-      const item = { id: 'draw:' + ++serial, name, method, ...bounds };
+      const paint = imageArgs ? imageArgs[0] : method.startsWith('stroke') ? ctx.strokeStyle : ctx.fillStyle;
+      const item = { id: 'draw:' + ++serial, name, method, paint: paintKey(paint), ...bounds };
+      if (imageArgs?.length === 9) {
+        // Different sprites can also share a single source atlas.
+        const [, x, y, w, h] = imageArgs;
+        if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w) && Number.isFinite(h)) {
+          item.sx = x;
+          item.sy = y;
+          item.sw = w;
+          item.sh = h;
+        }
+      }
       state.items.push(item);
       lastDraw.set(ctx, item);
     }
@@ -101,7 +122,7 @@ export function createCanvasPicks(domVisibility) {
       w ?? (image.naturalWidth || image.videoWidth || image.width),
       h ?? (image.naturalHeight || image.videoHeight || image.height),
     );
-    add(ctx, state, b, clip(image.alt || image.id || '图像', 40), 'drawImage');
+    add(ctx, state, b, clip(image.alt || image.id || '图像', 40), 'drawImage', args);
   });
   for (const method of ['fillText', 'strokeText'])
     observe(method, (ctx, state, [text, x, y, maxWidth]) => {
@@ -143,7 +164,9 @@ export function createCanvasPicks(domVisibility) {
     // latest paint order without changing the live hit index.
     const unique = new Map();
     for (const item of state.items) {
-      const key = [item.left, item.top, item.right, item.bottom, item.method].join(',');
+      const parts = [item.left, item.top, item.right, item.bottom, item.method, item.paint, item.name];
+      if (item.sx != null) parts.push(item.sx, item.sy, item.sw, item.sh);
+      const key = parts.join(',');
       unique.delete(key);
       unique.set(key, item);
     }
@@ -214,14 +237,21 @@ export function createCanvasPicks(domVisibility) {
     const { el, node, item } = row;
     return { ...node, ...visibility(id), bounds: bounds(el, el.getBoundingClientRect(), item) };
   }
-  function pick(el, x, y) {
+  function pick(el, x, y, all = false) {
     const items = paused && states.get(el)?.items;
-    if (!items?.length) return;
+    if (!items?.length) return all ? [] : undefined;
     const rect = el.getBoundingClientRect();
     x = ((x - rect.x) * el.width) / rect.width;
     y = ((y - rect.y) * el.height) / rect.height;
-    return items.findLast((r) => x >= r.left && y >= r.top && x < r.right && y < r.bottom && index.has(r.id))
-      ?.id;
+    const hits = all ? [] : undefined;
+    for (let i = items.length - 1; i >= 0; --i) {
+      const r = items[i];
+      if (x >= r.left && y >= r.top && x < r.right && y < r.bottom && index.has(r.id)) {
+        if (!all) return r.id;
+        hits.push(r.id);
+      }
+    }
+    return hits;
   }
   return {
     append,
@@ -229,6 +259,7 @@ export function createCanvasPicks(domVisibility) {
     inspect,
     visibility,
     pick,
+    pickAll: (el, x, y) => pick(el, x, y, true),
     reset: () => index.clear(),
     get active() {
       return index.size > 0;

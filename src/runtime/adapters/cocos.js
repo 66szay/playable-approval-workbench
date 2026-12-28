@@ -1,7 +1,7 @@
 // Cocos Creator 3.x. Inject before the game starts and attach after its first scene is live.
 import { replayingDirector } from './cocos-replay.js';
 import { drawPausedScene } from './cocos-history.js';
-import { historyDetails } from '../full/history-query.js';
+import { historyDetails, limitHits } from '../full/history-query.js';
 import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projection.js';
 
 (() => {
@@ -394,8 +394,8 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
   function worldCommand(p) {
     if (!paused || !world) throw Error('请先暂停试玩');
     if (p.action === 'pick') {
-      if (!world.observer || !Number.isFinite(p.u) || !Number.isFinite(p.v)) return;
-      return pick(p.u * innerWidth, p.v * innerHeight);
+      if (!world.observer || !Number.isFinite(p.u) || !Number.isFinite(p.v)) return p.all ? [] : undefined;
+      return (p.all ? pickAll : pick)(p.u * innerWidth, p.v * innerHeight);
     }
     if (p.action === 'open') {
       if (!world.open(p.optional)) return;
@@ -474,7 +474,15 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     return x >= 0 && x <= ui.width && y >= 0 && y <= ui.height ? d : 0;
   }
 
-  function pick(x, y, history = null) {
+  // The same node can render through several cameras or own several models.
+  // Keep its frontmost hit, in camera priority order.
+  function pickAll(x, y, history = null) {
+    const ids = new Set();
+    pick(x, y, history, ids);
+    return [...ids];
+  }
+
+  function pick(x, y, history = null, ids = null) {
     if (!ready() || !Number.isFinite(x) || !Number.isFinite(y)) return null;
     const view = history?.view || viewInfo();
     if (!view) return null;
@@ -495,6 +503,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       const { Vec3 } = window.cc,
         hit = new Vec3();
       const rayEnd = world?.observer ? Vec3.add(new Vec3(), ray.o, ray.d) : null;
+      const depthHits = ids && [];
       let best = null,
         distance = Infinity;
       function consider(node, d) {
@@ -502,6 +511,12 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
         Vec3.scaleAndAdd(hit, ray.o, ray.d, d);
         const depth = camera.worldToScreen(hit).z;
         if (depth >= 0 && depth <= 1) {
+          // With the editor camera, world-space UI and meshes share depth.
+          // Single picks retain the nearest-distance shortcut.
+          if (depthHits) {
+            depthHits.push({ node, d });
+            return;
+          }
           distance = d;
           best = node;
         }
@@ -509,7 +524,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       // Sibling draw order is forward depth-first, hit-test topmost painted UI first.
       for (let i = active.length - 1; i >= 0; i--) {
         const node = active[i];
-        if (history && (!node.isValid || !node.activeInHierarchy)) continue;
+        if (node.isValid === false || (history && !node.activeInHierarchy)) continue;
         const props = node._uiProps,
           renderer = props?.uiComp;
         if (
@@ -539,7 +554,8 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
             const b = hit.bounds;
             if (!containsPixel(hit.mask, (x - b.x) / b.w, (y - b.y) / b.h)) continue;
           }
-          return id;
+          if (!ids) return id;
+          ids.add(id);
         }
       }
       for (const model of scene.renderScene?.models || []) {
@@ -548,10 +564,16 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
           continue;
         // A replaced model can still occupy the original UUID. Reject it
         // before depth sorting so it cannot occlude a historical replica.
-        if (history && (!node.isValid || history.idOf(node) == null)) continue;
+        if (node.isValid === false || (history && history.idOf(node) == null)) continue;
         consider(node, modelHit(ray, model));
       }
       if (best) return history ? history.idOf(best) : best.uuid;
+      if (depthHits) {
+        for (const { node } of depthHits.sort((a, b) => a.d - b.d)) {
+          const id = history ? history.idOf(node) : node.uuid;
+          if (id != null) ids.add(id);
+        }
+      }
     }
     return null;
   }
@@ -629,6 +651,10 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
       const node = entries.get(item?.id);
       return node?.isValid && node.activeInHierarchy ? item : null;
     };
+    query.pickAll = (x, y) => {
+      if (!valid() || !history.view) return [];
+      return limitHits(pickAll(x, y, history)).map(details.inspect).filter(Boolean);
+    };
     query.inspect = (id) => (valid() && entries.get(id)?.isValid ? details.inspect(id) : null);
     query.nodes = () =>
       valid() ? (list ||= Object.freeze(Array.from(entries, ([id, node]) => labelFor(node, id)))) : [];
@@ -700,6 +726,7 @@ import { captureRays, containsPixel, meshPose, spriteMask } from './cocos-projec
     preview,
     transform,
     pick,
+    pickAll: (x, y) => pickAll(x, y),
     createHistoryPicker,
     historyLabel,
     historyBounds,

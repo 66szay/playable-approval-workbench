@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trackWebGL, paintRecording } from '../../src/runtime/recording-surface.js';
+import { liveLayer, trackWebGL, paintRecording } from '../../src/runtime/recording-surface.js';
 
-function fixture(t) {
+function fixture(t, recording = () => true) {
   let copies = 0;
   class Canvas extends EventTarget {
     width = 1280;
@@ -46,7 +46,7 @@ function fixture(t) {
     for (const name of ['HTMLCanvasElement', 'innerWidth', 'innerHeight', 'getComputedStyle', 'document'])
       delete globalThis[name];
   });
-  const gl = trackWebGL(() => true);
+  const gl = trackWebGL(recording);
   const samples = [];
   const destination = {
     canvas: { width: 640, height: 360 },
@@ -61,6 +61,26 @@ function fixture(t) {
   }
   return { Canvas, gl, copies: () => copies, sample, samples };
 }
+
+test('a live note can reuse a discarded back buffer only until an unrecorded draw or resize', async (t) => {
+  let enabled = true;
+  const { Canvas } = fixture(t, () => enabled);
+  const canvas = new Canvas();
+  const ctx = canvas.getContext('webgl');
+  ctx.drawArrays(7);
+  await Promise.resolve();
+  canvas.pixel = null;
+  assert.equal(liveLayer(canvas).pixel, 7);
+  enabled = false;
+  ctx.drawArrays(8);
+  assert.equal(liveLayer(canvas), canvas);
+  enabled = true;
+  ctx.drawArrays(9);
+  await Promise.resolve();
+  assert.equal(liveLayer(canvas).pixel, 9);
+  canvas.width++;
+  assert.equal(liveLayer(canvas), canvas);
+});
 
 for (const preserved of [true, false]) {
   test(`WebGL preserveDrawingBuffer=${preserved} keeps the last image between draws`, async (t) => {

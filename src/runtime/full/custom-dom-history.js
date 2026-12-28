@@ -4,7 +4,7 @@ import { recordedDomGizmo } from './state-2d-edit.js';
 // Supplement a declared container with individual controls and visual leaves.
 // A button owns its decorative descendants. Recording both its image and its
 // hit target as unrelated objects would make it impossible to move as a unit.
-const controls = 'button,[role="button"],[role="option"],[role="listitem"],[data-id],[data-review-id]';
+const controls = 'button,a[href],[role="button"],[role="option"],[role="listitem"],[data-id],[data-review-id]';
 const leaves = controls + ',[data-node-name],[data-review-name],img,canvas';
 const excluded =
   'script,style,template,iframe,object,embed,input,textarea,select,[role=textbox],[contenteditable]';
@@ -72,6 +72,7 @@ function row(el, entry, item, visibility, treeOrder, cache) {
     visible,
     treeOrder,
   };
+  if (css.pointerEvents === 'none') node.passThrough = true;
   // Preserve opt-in scalar fields without invoking a game-provided getter.
   const state = Object.getOwnPropertyDescriptor(item || entry, 'reviewState');
   if (state && 'value' in state) node.reviewState = state.value;
@@ -86,6 +87,7 @@ function row(el, entry, item, visibility, treeOrder, cache) {
   }
   return {
     node,
+    passThrough: !!node.passThrough,
     z: Number(css.zIndex) || 0,
     details: {
       inspect() {
@@ -102,21 +104,26 @@ export function createCustomDomHistory() {
   let serial = 0,
     selectors,
     previous = [];
-  function collect(entries) {
+  function collect(entries, live = false) {
     const body = globalThis.document?.body;
     if (!body || typeof WeakRef !== 'function') return;
     // Re-query authored selectors on each sample. A previously matching node
     // can remain attached while its selector starts matching a replacement.
-    for (const [ref, id] of previous) {
-      const el = ref.deref();
-      if (el && elementIds.get(el) === id) elementIds.delete(el);
+    // A live inspection shares identities, never the recorder's association
+    // between captured elements and the inert historical presentation.
+    if (!live) {
+      for (const [ref, id] of previous) {
+        const el = ref.deref();
+        if (el && elementIds.get(el) === id) elementIds.delete(el);
+      }
+      previous = [];
     }
-    previous = [];
     const owners = new Map(),
       byId = new Map(),
       cache = { visibility: new WeakMap(), axes: new WeakMap() };
     const reserved = new Set(entries.map((entry) => entry.id));
     function register(el, id) {
+      if (live) return;
       previous.push([new WeakRef(el), id]);
       elementIds.set(el, id);
     }
@@ -143,16 +150,18 @@ export function createCustomDomHistory() {
       describe: (binding, item, visibility, i) => row(binding.el, binding.entry, item, visibility, i, cache),
     };
     let count = 0;
-    for (const el of body.querySelectorAll(leaves)) {
+    for (const el of body.querySelectorAll(live ? controls : leaves)) {
       if (++count > 512) {
         collection.partial = true;
         break;
       }
       if (owners.has(el) || !allowed(el, body)) continue;
+      if (live && (el.closest('[aria-hidden="true"]') || getComputedStyle(el).pointerEvents === 'none'))
+        continue;
       let parent = el.parentElement;
       while (parent && !owners.has(parent) && !parent.matches(controls)) parent = parent.parentElement;
       const owner = owners.get(parent);
-      if (!owner || parent.matches('button,[role="button"]')) continue;
+      if (!owner || parent.matches('button,a[href],[role="button"]')) continue;
       const key = el.getAttribute('data-review-id') ?? el.getAttribute('data-id');
       let token = identities.get(el);
       if (!token || token.key !== key || reserved.has(token.id)) {
@@ -169,8 +178,19 @@ export function createCustomDomHistory() {
         parentId: owner.entry.id,
         components: [el.localName, el.classList?.[0]].filter(Boolean),
       };
-      register(el, entry.id);
-      owner.children.push(row(el, entry, null, {}, entries.length + count, cache));
+      if (live) {
+        // No editable pose on inferred live nodes. Only trust a paused
+        // control while the same DOM element still owns the same data ID.
+        owner.children.push({
+          el,
+          entry: { ...entry, kind: 'dom', liveControl: true },
+          current: () => allowed(el, body) && owner.el.contains(el) &&
+            (el.getAttribute('data-review-id') ?? el.getAttribute('data-id')) === key,
+        });
+      } else {
+        register(el, entry.id);
+        owner.children.push(row(el, entry, null, {}, entries.length + count, cache));
+      }
     }
     return collection;
   }

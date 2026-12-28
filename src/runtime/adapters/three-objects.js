@@ -1,5 +1,5 @@
 import { clip } from '../full/protocol.js';
-import { historyDetails } from '../full/history-query.js';
+import { historyDetails, limitHits } from '../full/history-query.js';
 
 // Three's development hook is emitted even by bundled modules and IIFEs.
 // Observe the renderer's real onscreen pass without rewriting game source or
@@ -223,7 +223,7 @@ export function threeObjects(canvas, scene, lens) {
       gizmo: node.visible ? projection(mesh, lens(), canvas) : undefined,
     };
   }
-  function pick(x, y, index = rows) {
+  function pick(x, y, index = rows, layers) {
     if (!index.size) return;
     const raycaster = rayFor(lens(), canvas, x, y);
     const hits = [];
@@ -237,14 +237,22 @@ export function threeObjects(canvas, scene, lens) {
       } catch {
         continue;
       }
-      for (const hit of hits) {
-        if (hit.distance < nearest) {
-          nearest = hit.distance;
-          selected = id;
-        }
+      // A single mesh can intersect the ray many times. Its nearest face
+      // determines its one position in the selection order.
+      let depth = Infinity;
+      for (const hit of hits) if (hit.distance < depth) depth = hit.distance;
+      if (depth < nearest) {
+        nearest = depth;
+        selected = id;
       }
+      if (layers && depth < Infinity) layers.push({ id, depth });
     }
     return selected;
+  }
+  function pickAll(x, y, index = rows) {
+    const layers = [];
+    pick(x, y, index, layers);
+    return layers.sort((a, b) => a.depth - b.depth).map((hit) => hit.id);
   }
   function historyReader() {
     const index = new Map(),
@@ -276,13 +284,15 @@ export function threeObjects(canvas, scene, lens) {
     scene.traverse(visit);
     if (!index.has('three:' + camera.id)) visit(camera);
     const nodes = Object.freeze(Array.from(index.values(), (row) => row.node));
+    const details = historyDetails(
+      (id) => inspectHistory(id, index),
+      (x, y) => pick(x, y, index),
+    );
     return {
       nodes: () => nodes,
-      ...historyDetails(
-        (id) => inspectHistory(id, index),
-        (x, y) => pick(x, y, index),
-      ),
+      ...details,
+      pickAll: (x, y) => limitHits(pickAll(x, y, index)).map(details.inspect),
     };
   }
-  return { canvas, append, inspect, inspectHistory, historyReader, pick, clear: () => rows.clear() };
+  return { canvas, append, inspect, inspectHistory, historyReader, pick, pickAll, clear: () => rows.clear() };
 }

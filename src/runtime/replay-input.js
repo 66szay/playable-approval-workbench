@@ -22,6 +22,11 @@ const coords = (e) => [e.clientX, e.clientY, e.screenX, e.screenY];
 const contacts = (list) =>
   Array.from(list, (t) => [t.identifier, ...coords(t), t.radiusX, t.radiusY, t.force]);
 
+// A live scripted gesture belongs in the rewind trace. Only accept the exact
+// event while our driver is dispatching it, never an arbitrary game event.
+const scripted = new WeakSet();
+export const isAutoplayInput = (event) => scripted.has(event);
+
 function pathTo(element) {
   if (element === window) return 'window';
   if (element === document) return 'document';
@@ -34,7 +39,8 @@ function pathTo(element) {
 
 export function observeInputs(record, active, unsupported) {
   function capture(event) {
-    if (!active() || !event.isTrusted) return;
+    const autoplay = isAutoplayInput(event);
+    if ((!event.isTrusted && !autoplay) || !active(autoplay)) return;
     const target = event.target;
     if (target?.isContentEditable || target?.closest?.('textarea,input,select,[role=textbox]')) {
       if (event.type === 'keydown' || event.type === 'input' || event.type === 'change') unsupported();
@@ -51,6 +57,7 @@ export function observeInputs(record, active, unsupported) {
         (event.shiftKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.ctrlKey ? 4 : 0) | (event.metaKey ? 8 : 0),
       stamp: event.timeStamp,
     };
+    if (autoplay) row.autoplay = true;
     if (type.startsWith('key')) {
       if (event.metaKey || event.ctrlKey) return;
       Object.assign(row, {
@@ -104,8 +111,9 @@ function targetOf(row) {
   throw Error('找不到原操作对应的游戏元素');
 }
 
-export function createInputPlayer() {
+export function createInputPlayer({ autoplay = false } = {}) {
   const held = new Map();
+  const captured = new Map();
   let dispatching = false;
   // The browser has no physical pointer for a replayed drag. Emulate capture
   // only while dispatching the recorded events, then restore the native API.
@@ -113,11 +121,14 @@ export function createInputPlayer() {
   for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture']) {
     const original = Element.prototype[name];
     if (!original) continue;
-    methods.set(name, original);
-    Element.prototype[name] = function (id) {
+    const wrapper = function (id) {
       if (!dispatching) return Reflect.apply(original, this, arguments);
-      if (name === 'hasPointerCapture') return held.has('p' + id);
+      if (name === 'hasPointerCapture') return captured.get(id) === this;
+      if (name === 'releasePointerCapture') captured.delete(id);
+      else if (held.has('p' + id)) captured.set(id, this);
     };
+    Element.prototype[name] = wrapper;
+    methods.set(name, { original, wrapper });
   }
 
   function play(row, target = targetOf(row)) {
@@ -206,33 +217,47 @@ export function createInputPlayer() {
       Object.defineProperty(event, 'timeStamp', { value: row.stamp });
     } catch {}
     if (/(down|start)$/.test(type)) held.set(key, { row, target });
+    if (type === 'pointerdown' && row.pointerType === 'touch') captured.set(row.pointerId, target);
+    if (type === 'pointerup' || type === 'pointercancel') captured.delete(row.pointerId);
+    if (autoplay && type.endsWith('move') && held.has(key)) {
+      const down = held.get(key).row;
+      down.p = row.p;
+      down.changed = row.changed;
+    }
     if (/(up|cancel)$/.test(type) || (type === 'touchend' && !row.touches.length)) held.delete(key);
     // Do not activate hyperlinks or submit forms in the staging frame.
     if (type === 'click' && target.closest?.('a[href],form')) event.preventDefault();
     dispatching = true;
+    if (autoplay) scripted.add(event);
     try {
-      target.dispatchEvent(event);
+      return target.dispatchEvent(event);
     } finally {
+      if (autoplay) scripted.delete(event);
       dispatching = false;
     }
   }
-  function release() {
+  function release(manualOnly = false) {
     for (const { target, row } of [...held.values()]) {
+      if (manualOnly && row.autoplay) continue;
       const type = {
         keydown: 'keyup',
         pointerdown: 'pointercancel',
         mousedown: 'mouseup',
         touchstart: 'touchcancel',
       }[row.type];
-      play({ ...row, type, bs: 0, pressure: 0, touches: [] }, target);
+      const stamp = autoplay ? performance.now() : row.stamp;
+      play({ ...row, type, stamp, bs: 0, pressure: 0, touches: [] }, captured.get(row.pointerId) || target);
     }
-    held.clear();
+    if (!manualOnly) held.clear();
   }
   return {
     play,
     release,
+    captured: (id) => captured.get(id),
     finish() {
-      for (const [name, fn] of methods) Element.prototype[name] = fn;
+      for (const [name, { original, wrapper }] of methods) {
+        if (Element.prototype[name] === wrapper) Element.prototype[name] = original;
+      }
     },
   };
 }

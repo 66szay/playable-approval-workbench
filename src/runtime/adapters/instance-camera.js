@@ -1,7 +1,7 @@
 import { observeInstances } from './instance-capture.js';
 import { createInstanceRenderer } from './instance-renderer.js';
 import { renderPose, renderDetails } from './render-transform.js';
-import { historyDetails } from '../full/history-query.js';
+import { historyDetails, limitHits } from '../full/history-query.js';
 
 // The editor layer is a sibling of the game's body. The original composite and
 // its UI stay in place underneath it. Returning to the game needs no game tick.
@@ -60,7 +60,7 @@ function createSurface(internal, offscreen = false) {
 
 function createDriver(source, surface, historical = false) {
   const { canvas } = source;
-  let frame, renderer, view, error, ids, layer, previous;
+  let frame, renderer, view, error, ids, layer, previous, sample;
   let changes = new Map();
   const programs = historical ? new Map() : undefined;
   const rows = new Map();
@@ -83,7 +83,7 @@ function createDriver(source, surface, historical = false) {
     }
   }
   function draw(next) {
-    ids = null;
+    ids = sample = null;
     view = next;
     if (!view) return layer?.canvas.remove();
     prepare().render(view);
@@ -98,7 +98,7 @@ function createDriver(source, surface, historical = false) {
     }
     rows.clear();
     changes = new Map();
-    error = ids = view = renderer = frame = null;
+    error = ids = sample = view = renderer = frame = null;
   }
 
   function edit(edits) {
@@ -167,6 +167,24 @@ function createDriver(source, surface, historical = false) {
       ((height - 1 - Math.floor((y * height) / innerHeight)) * width + Math.floor((x * width) / innerWidth));
     return rows.get(ids[i] + ids[i + 1] * 256)?.node.id || null;
   }
+  function pickAll(x, y) {
+    const front = pick(x, y);
+    if (!front) return [];
+    const px = Math.floor((x * renderer.width) / innerWidth),
+      py = renderer.height - 1 - Math.floor((y * renderer.height) / innerHeight);
+    if (sample?.x !== px || sample.y !== py) {
+      // Reuse a hover sample on click. Keep the ordinary ID buffer and the
+      // visible boxes unchanged, including the renderer's tie-breaking rule.
+      const hits = [front];
+      const keys = renderer.render(view, true, { x: px, y: py });
+      for (const key of keys) {
+        const node = rows.get(key)?.node;
+        if (node?.visible && node.id !== front) hits.push(node.id);
+      }
+      sample = { x: px, y: py, hits };
+    }
+    return sample.hits;
+  }
   function lookup(id) {
     if (typeof id === 'string' && id.startsWith('instance:')) return rows.get(Number(id.slice(9)));
   }
@@ -174,6 +192,7 @@ function createDriver(source, surface, historical = false) {
     canvas,
     clear,
     pick,
+    pickAll,
     append(parent, nodes, limit) {
       try {
         prepare();
@@ -181,7 +200,7 @@ function createDriver(source, surface, historical = false) {
         return;
       }
       rows.clear();
-      ids = null;
+      ids = sample = null;
       let key = 0;
       for (const [j, b] of frame.batches.entries()) {
         for (let n = 0; n < b.instances && nodes.length < limit; n++) {
@@ -255,6 +274,10 @@ function createDriver(source, surface, historical = false) {
           refresh();
           return details.pick(x, y);
         },
+        pickAll(x, y) {
+          refresh();
+          return limitHits(pickAll(x, y)).map(details.inspect);
+        },
       };
     },
   };
@@ -262,6 +285,7 @@ function createDriver(source, surface, historical = false) {
     objects,
     draw,
     pick,
+    pickAll,
     edit,
     editableIds: () =>
       historical && view && renderer

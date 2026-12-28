@@ -5,6 +5,16 @@ import { sanitizeFrameNode } from './frame-index.js';
 const trees = new WeakMap();
 const labels = new WeakMap();
 
+// Keep the backmost hit even when a dense scene exceeds the message budget.
+export function limitHits(hits) {
+  return hits.length <= 32 ? hits : [...hits.slice(0, 31), hits.at(-1)];
+}
+
+export function historyHits(candidates) {
+  const hits = limitHits(candidates).map((node) => sanitizeFrameNode(node)).filter(Boolean);
+  return { node: hits[0] ?? null, hits };
+}
+
 export function historyDetails(inspect, pick) {
   const details = new Map();
   let lastX, lastY, lastId;

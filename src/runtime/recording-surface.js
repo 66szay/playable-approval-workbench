@@ -1,4 +1,15 @@
 import { pictureSize } from './picture.js';
+import { compositeOverlays, visibleOverlays } from './embedded-overlays.js';
+
+// The browser may already have discarded WebGL's back buffer when the user
+// pauses. Use the recorder's exact last draw only while that draw is current.
+const buffers = new WeakMap();
+export function liveLayer(canvas) {
+  const sample = buffers.get(canvas);
+  if (!sample?.current || sample.width !== canvas.width || sample.height !== canvas.height)
+    return canvas;
+  return sample.context.isContextLost?.() ? null : sample.image;
+}
 
 // Keep the most recently painted back buffer, including on frames where only
 // a 2D HUD changes. Do not request preserveDrawingBuffer on the game's behalf.
@@ -16,9 +27,11 @@ export function trackWebGL(isRecording) {
   function observe(canvas, context) {
     const surface = { context, image: null, wrapped: false };
     surfaces.set(canvas, surface);
+    buffers.set(canvas, surface);
     function reset() {
       pending.delete(canvas);
       surface.image = null;
+      surface.current = false;
     }
     function configure() {
       reset();
@@ -47,9 +60,12 @@ export function trackWebGL(isRecording) {
         const original = context[method];
         if (typeof original !== 'function') continue;
         context[method] = function (...params) {
-          if (!pending.has(canvas) && surface.image !== canvas && isRecording()) {
-            if (!pending.size) queueMicrotask(flush);
-            pending.add(canvas);
+          if (!pending.has(canvas) && surface.image !== canvas) {
+            surface.current = false;
+            if (isRecording()) {
+              if (!pending.size) queueMicrotask(flush);
+              pending.add(canvas);
+            }
           }
           return Reflect.apply(original, this, params);
         };
@@ -76,6 +92,9 @@ export function trackWebGL(isRecording) {
         ctx.globalCompositeOperation = 'copy';
         ctx.drawImage(source, 0, 0, w, h);
         surface.image = copy;
+        surface.width = source.width;
+        surface.height = source.height;
+        surface.current = true;
       } catch {
         surface.image = null;
       }
@@ -107,7 +126,7 @@ export function visible(element) {
 
 // Serialize only a small, inert visual copy. No game script, iframe or
 // executable HTML crosses the sandbox. Leave the actual canvases to drawImage.
-function domImage(hasCanvas, firstCanvas, background = false) {
+function domImage(hasCanvas, firstCanvas, background = false, density) {
   const skip = 'script,iframe,object,embed,link,meta,base,title,template,noscript,audio,source';
   if (hasCanvas) {
     // Canvas-only playables (including WebGL + HUD) never need SVG decoding.
@@ -126,8 +145,20 @@ function domImage(hasCanvas, firstCanvas, background = false) {
     if (node.nodeType === 3) return scratch.createTextNode(node.data);
     if (node.nodeType !== 1 || node.matches(skip)) return;
     const item = scratch.importNode(node, false);
+    if (node.matches('input,textarea,select,datalist,[contenteditable],[role=textbox],[role=searchbox]')) {
+      for (const attr of [...item.attributes])
+        if (!/^(id|class|style|hidden|type|rows|cols|size)$/i.test(attr.name)) item.removeAttributeNode(attr);
+      item.style.setProperty('opacity', '0', 'important');
+      item.style.setProperty('visibility', 'hidden', 'important');
+      return item;
+    }
     for (const attr of [...item.attributes]) {
       if (/^on|^srcdoc$/i.test(attr.name)) item.removeAttribute(attr.name);
+      if (
+        /^(?:srcset|href|xlink:href|src|poster|action|formaction|value|background)$/i.test(attr.name) &&
+        !/^(?:#|data:image\/)/i.test(attr.value)
+      )
+        item.removeAttributeNode(attr);
     }
     if (node.matches('canvas,video')) item.style.setProperty('opacity', '0', 'important');
     // A full-bleed background sibling before a canvas must never cover it.
@@ -135,11 +166,6 @@ function domImage(hasCanvas, firstCanvas, background = false) {
     if (firstCanvas && !node.contains(firstCanvas) && !node.matches('style,head')) {
       const behind = !!(firstCanvas.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING);
       if (behind !== background) item.style.setProperty('visibility', 'hidden', 'important');
-    }
-    if (node.matches('input,textarea,select,[contenteditable],[role=textbox]')) {
-      item.removeAttribute('value');
-      item.style.setProperty('opacity', '0', 'important');
-      return item;
     }
     if (animated.has(node)) {
       const current = getComputedStyle(node);
@@ -167,14 +193,26 @@ function domImage(hasCanvas, firstCanvas, background = false) {
   style.textContent =
     '*{animation:none!important;transition:none!important}' +
     (hasCanvas ? 'html,body{background:transparent!important}' : '');
+  // The split copies share their root elements. A negative-z backdrop was
+  // already painted behind the canvases and must not cover them a second time.
+  if (firstCanvas && !background) {
+    for (const root of [document.documentElement, document.body]) {
+      for (const pseudo of ['::before', '::after']) {
+        const css = getComputedStyle(root, pseudo);
+        if (Number(css.zIndex) < 0 && css.position !== 'static')
+          style.textContent += root.localName + pseudo + '{visibility:hidden!important}';
+      }
+    }
+  }
   html.append(style);
   const markup = new XMLSerializer().serializeToString(html);
   if (markup.length > 2500000) throw Error('DOM 素材过大');
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-    innerWidth +
+    (density?.width || innerWidth) +
     '" height="' +
-    innerHeight +
+    (density?.height || innerHeight) +
+    '" viewBox="0 0 ' + innerWidth + ' ' + innerHeight +
     '"><foreignObject width="100%" height="100%">' +
     markup +
     '</foreignObject></svg>';
@@ -184,13 +222,24 @@ function domImage(hasCanvas, firstCanvas, background = false) {
 }
 
 export async function paintRecording(ctx, gl, width, height, options = {}) {
+  const overlays = options.overlays ?? visibleOverlays(visible);
+  if (overlays.length) {
+    // Keep the game frame opaque and the child layers transparent. A DOM
+    // serialization cannot see inside an opaque-origin iframe.
+    await paintBase(ctx, gl, width, height, { ...options, canvasOnly: true, composite: false });
+    return compositeOverlays(ctx, overlays, width, height);
+  }
+  return paintBase(ctx, gl, width, height, options);
+}
+
+async function paintBase(ctx, gl, width, height, options) {
   const w = ctx.canvas.width,
     h = ctx.canvas.height;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const colors = [
     getComputedStyle(document.body).backgroundColor,
     getComputedStyle(document.documentElement).backgroundColor,
-    '#11171b',
+    options.attachment ? 'Canvas' : '#11171b',
   ];
   gl.flush();
   const layers = (options.layers || Array.from(document.querySelectorAll('canvas,video')))
@@ -228,9 +277,10 @@ export async function paintRecording(ctx, gl, width, height, options = {}) {
           first.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING &&
           visible(el),
       );
-    const overlay = !options.canvasOnly && domImage(layers.length > 0, split && first);
+    const density = options.attachment ? { width: w, height: h } : undefined;
+    const overlay = !options.canvasOnly && domImage(layers.length > 0, split && first, false, density);
     if (overlay) {
-      const back = split && domImage(true, first, true);
+      const back = split && domImage(true, first, true, density);
       await Promise.all([overlay.decode(), back && back.decode()]);
       if (back) {
         ctx.globalCompositeOperation = 'destination-over';

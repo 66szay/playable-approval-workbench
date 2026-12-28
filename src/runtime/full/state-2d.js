@@ -1,8 +1,10 @@
 // Per-game drawing state. Never retain a live DOM subtree. Embedded raster
 // assets and small mixed-renderer layers stay local to the sandbox.
-import { preview2D } from './state-2d-preview.js';
+import { attachment2D, preview2D } from './state-2d-preview.js';
 import { elementIds, lastDraw } from './state-2d-ids.js';
 import { createPresentationEdits } from './state-2d-edit.js';
+import { createStyleCache } from './style-cache.js';
+import { liveLayer } from '../recording-surface.js';
 
 const MAX_BYTES = 128 * 1024;
 const MAX_OPERATIONS = 512;
@@ -345,7 +347,7 @@ const properties = (
   'marginTop marginRight marginBottom marginLeft paddingTop paddingRight paddingBottom paddingLeft ' +
   'overflow zIndex opacity visibility transform transformOrigin translate rotate scale ' +
   'borderTop borderBottom borderLeft borderRight borderRadius boxShadow ' +
-  'backgroundColor backgroundImage backgroundSize backgroundPosition backgroundRepeat ' +
+  'backgroundColor backgroundImage backgroundSize backgroundPosition backgroundRepeat backgroundBlendMode ' +
   'color fontFamily fontWeight fontStyle fontSize lineHeight letterSpacing textAlign textShadow ' +
   'whiteSpace wordBreak textTransform direction writingMode verticalAlign objectFit objectPosition ' +
   'flexDirection flexWrap alignContent alignItems justifyContent justifyItems alignSelf justifySelf ' +
@@ -370,6 +372,7 @@ const baseline = {
   borderRadius: '0px',
   boxShadow: 'none',
   backgroundImage: 'none',
+  backgroundBlendMode: 'normal',
   filter: 'none',
   mixBlendMode: 'normal',
   order: '0',
@@ -506,8 +509,28 @@ function captureSvg(root, style, budget) {
 
 // Only the browser's canonical serialization of inline bitmap URLs is
 // accepted. No fetched URLs, HTML, executable stylesheets or SVG documents.
-const inlineBackground =
-  /^url\("data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+"\)(?:, url\("data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+"\))*$/i;
+// CSSOM separates layers AND color stops with commas. Consume complete layers
+// from left to right. Gradients admit only literal values and RGB functions.
+const rasterLayer = /url\("data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+"\)/iy;
+const gradientLayer = /(?:repeating-)?(?:linear|radial|conic)-gradient\((?:[a-z0-9.,% +\-]|rgba?\([0-9.,% +\-]+\))+\)/iy;
+function inlineBackground(value) {
+  let offset = 0, layers = 0, raster = false;
+  while (offset < value.length && ++layers <= 64) {
+    rasterLayer.lastIndex = offset;
+    if (rasterLayer.test(value)) {
+      raster = true;
+      offset = rasterLayer.lastIndex;
+    } else {
+      gradientLayer.lastIndex = offset;
+      if (!gradientLayer.test(value) || gradientLayer.lastIndex - offset > 1024) return false;
+      offset = gradientLayer.lastIndex;
+    }
+    if (offset === value.length) return raster;
+    if (!value.startsWith(', ', offset)) return false;
+    offset += 2;
+  }
+  return false;
+}
 
 // Unround CSSOM's six significant figures only within its rounding error.
 // Otherwise e.g. 25.28125px is serialized as 25.2812px and becomes 25.265625px
@@ -532,14 +555,29 @@ function layoutValue(key, value) {
   return value;
 }
 
-function captureTree(read, images, previous, mixed) {
-  const svg = { visited: 0, bytes: 0, drawn: false, approximate: false };
-  const limit = mixed ? 2 * 1024 * 1024 : MAX_BYTES;
-  const assets = new Set();
-  const sources = new Map();
-  let count = 0,
-    pixels = 0,
-    bytes = 0;
+// Pool only canonical, allowlisted bitmap layers. A changed source must pass
+// the same validation as a new one, regardless of its length or element ID.
+function bitmapPool() {
+  const assets = new Map();
+  let size = 0;
+  return (value) => {
+    if (value.length > 2 * 1024 * 1024 || !value.includes('url(')) return;
+    const saved = assets.get(value);
+    if (saved) return saved;
+    if (!inlineBackground(value)) return;
+    if (size + value.length > 2 * 1024 * 1024 || assets.size >= 256) {
+      assets.clear();
+      size = 0;
+    }
+    size += value.length;
+    assets.set(value, value);
+    return value;
+  };
+}
+
+function presentation(el, css, old, mixed, bitmap, svg) {
+  const assets = [];
+  let bytes = 0;
   function style(css, old, isSvg = false, element) {
     const next = {};
     let cost = 0,
@@ -555,11 +593,10 @@ function captureTree(read, images, previous, mixed) {
         typed ||= element.computedStyleMap();
         if (typed.get('margin-' + key.slice(6).toLowerCase())?.value === 'auto') value = 'auto';
       }
-      if (key === 'backgroundImage' && value.length <= 2 * 1024 * 1024 && inlineBackground.test(value)) {
-        // Share immutable data URLs across captures. Never include these in
-        // the object index or in the exported review.
-        if (!assets.has(value) && value !== old?.[key]) bytes += value.length;
-        assets.add(value);
+      const image = key === 'backgroundImage' && bitmap(value);
+      if (image) {
+        value = image;
+        if (value !== old?.[key]) assets.push(image);
       } else if (value.length > 1024 || resource.test(value)) {
         if (!isSvg) unsupported();
         svg.approximate = true;
@@ -582,6 +619,22 @@ function captureTree(read, images, previous, mixed) {
     if (css.display === 'none' || css.visibility === 'hidden' || css.content !== '""') return;
     return { tag: 'div', style: style(css, old?.style), children: [] };
   }
+  const result = { style: style(css, old?.style, !!svg, el) };
+  if (!svg && mixed && el.localName !== 'canvas' && el.localName !== 'img') {
+    result.before = decoration(el, '::before', old?.before);
+    result.after = decoration(el, '::after', old?.after);
+  }
+  return { ...result, bytes, assets };
+}
+
+function captureTree(read, images, previous, mixed, bitmap, cache) {
+  const svg = { visited: 0, bytes: 0, drawn: false, approximate: false };
+  const limit = mixed ? 2 * 1024 * 1024 : MAX_BYTES;
+  const assets = new Set();
+  const sources = new Map();
+  let count = 0,
+    pixels = 0,
+    bytes = 0;
   function copy(el) {
     if (++count > (mixed ? 1024 : 192) || bytes + svg.bytes > limit) unsupported();
     if (el.nodeType === 3) {
@@ -599,11 +652,20 @@ function captureTree(read, images, previous, mixed) {
     if (
       el.isContentEditable ||
       el.shadowRoot ||
-      el.matches('select,input,textarea,iframe,object,embed,video,math,[role=textbox]')
+      el.matches('select,input,textarea,iframe,object,embed,video,math,[role=textbox],[role=searchbox]')
     )
       unsupported();
     const old = previous.get(el);
-    const row = { style: style(css, old?.style, el.namespaceURI === svgNamespace, el), children: [] };
+    const appearance = cache?.get(el) ||
+      presentation(el, css, old, mixed, bitmap, el.namespaceURI === svgNamespace ? svg : null);
+    if (appearance !== old?.appearance) {
+      bytes += appearance.bytes;
+      for (const image of appearance.assets) {
+        if (!assets.has(image)) bytes += image.length;
+        assets.add(image);
+      }
+    }
+    const row = { style: appearance.style, children: [] };
     if (elementIds.has(el)) row.id = elementIds.get(el);
     bytes += 160;
     if (el.namespaceURI === svgNamespace) return captureSvg(el, row.style, svg);
@@ -620,7 +682,9 @@ function captureTree(read, images, previous, mixed) {
         // A DOM game can mix e.g. Spine canvas portraits with a CSS board.
         // A layer without replayable commands must not discard the board.
         const copy = new OffscreenCanvas(el.width, el.height);
-        copy.getContext('2d').drawImage(el, 0, 0);
+        const image = liveLayer(el);
+        if (!image) unsupported();
+        copy.getContext('2d').drawImage(image, 0, 0, el.width, el.height);
         row.raster = copy;
         bytes += el.width * el.height * 4;
       } else if (!row.drawing) unsupported();
@@ -651,18 +715,17 @@ function captureTree(read, images, previous, mixed) {
       svg.drawn = true;
     } else {
       row.tag = ['br', 'button'].includes(el.localName) ? el.localName : 'div';
-      const before = decoration(el, '::before', old?.before);
-      const after = decoration(el, '::after', old?.after);
+      const { before, after } = appearance;
       if (before) row.children.push(before);
       for (let child = el.firstChild; child; child = child.nextSibling) {
         const item = copy(child);
         if (item != null) row.children.push(item);
       }
       if (after) row.children.push(after);
-      previous.set(el, { style: row.style, before, after });
+      previous.set(el, { appearance, style: row.style, before, after });
       return row;
     }
-    previous.set(el, { style: row.style, source: row.source });
+    previous.set(el, { appearance, style: row.style, source: row.source });
     return row;
   }
   if (!document.body || window.scrollX || window.scrollY) return null;
@@ -679,7 +742,7 @@ function captureTree(read, images, previous, mixed) {
   };
 }
 
-function build(row, images, preview = false, register) {
+function build(row, images, preview = false, register, shareBackground) {
   if (typeof row === 'string') return document.createTextNode(row);
   const el = row.svg
     ? document.createElementNS(svgNamespace, row.tag)
@@ -702,31 +765,52 @@ function build(row, images, preview = false, register) {
     el.height = image.naturalHeight || image.height;
     el.getContext('2d').drawImage(image, 0, 0);
   }
-  Object.assign(el.style, row.style);
+  // Only allowlisted inline backgrounds can exceed the capture string limit.
+  // Skip parsing these per element when serializing a thumbnail or attachment.
+  const background = row.style.backgroundImage;
+  const shared = shareBackground && background?.length > 1024;
+  Object.assign(el.style, shared ? { ...row.style, backgroundImage: 'none' } : row.style);
   if (row.id != null) register?.(row, el);
   if (preview && (row.drawing || row.image || row.raster || row.source)) el.style.opacity = '0';
-  for (const child of row.children) el.append(build(child, images, preview, register));
+  for (const child of row.children) el.append(build(child, images, preview, register, shareBackground));
   if (preview && el.querySelector?.('canvas')) {
     // Keep placeholders for layout without obscuring the command layers.
     el.style.backgroundColor = 'transparent';
     el.style.backgroundImage = 'none';
-  }
+  } else if (shared) el.style.backgroundImage = shareBackground(background);
   return el;
 }
 
-export function createState2D({ enabled = () => true } = {}) {
-  let host, shadow, presentation;
+export function createState2D({ enabled = () => true, now = () => performance.now() } = {}) {
+  let host, shadow, presentationEdits, cache;
   const images = staticImages();
+  const bitmap = bitmapPool();
   const previous = new WeakMap();
   const read = commands(enabled, images);
   function leave() {
     host?.remove();
-    host = shadow = presentation = null;
+    host = shadow = presentationEdits = null;
   }
-  function capture(objectData, mixed = false) {
+  function resetCache() {
+    cache?.disconnect();
+    cache = null;
+  }
+  function prepare() {
+    try {
+      cache ||= createStyleCache(
+        (el, css) => presentation(el, css, previous.get(el), true, bitmap),
+        now,
+      );
+      return cache.prepare();
+    } catch {
+      resetCache();
+      return true;
+    }
+  }
+  function capture(objectData, mixed = false, prepared = false) {
     try {
       if (host || !enabled()) return null;
-      const sample = captureTree(read, images, previous, mixed);
+      const sample = captureTree(read, images, previous, mixed, bitmap, prepared ? cache : null);
       // Reuse the serialized index already accounted for by state-recorder.
       if (sample && typeof objectData === 'string') sample.state.objectData = objectData;
       return sample;
@@ -742,10 +826,10 @@ export function createState2D({ enabled = () => true } = {}) {
       view.style.height = state.height + 'px';
       view.style.transform = 'scale(' + innerWidth / state.width + ',' + innerHeight / state.height + ')';
       view.style.backgroundColor = state.background;
-      presentation = createPresentationEdits(state, view, (el, drawing, edits) =>
+      presentationEdits = createPresentationEdits(state, view, (el, drawing, edits) =>
         paint(el, drawing, images, drawing.width, drawing.height, edits),
       );
-      const body = build(state.body, images, false, presentation?.register);
+      const body = build(state.body, images, false, presentationEdits?.register);
       if (state.background === 'rgba(0, 0, 0, 0)') view.style.backgroundColor = body.style.backgroundColor;
       view.append(body);
       if (!host) {
@@ -767,11 +851,14 @@ export function createState2D({ enabled = () => true } = {}) {
   }
   return {
     capture,
+    prepare,
+    resetCache,
     show,
     leave,
-    editableIds: () => presentation?.ids() || [],
-    edit: (edits) => presentation?.edit(edits) || false,
-    preview: (state, w, h) => preview2D(state, w, h, images, paint, build),
+    editableIds: () => presentationEdits?.ids() || [],
+    edit: (edits) => presentationEdits?.edit(edits) || false,
+    preview: (state, w, h, paused, compact) => preview2D(state, w, h, images, paint, build, compact),
+    attachment: (state) => attachment2D(state, images, build),
     get active() {
       return !!host?.isConnected;
     },

@@ -3,6 +3,7 @@ import { historyOverrides } from './history-overrides.js';
 import { captureStyle, restoreUI } from './cocos-ui-replica.js';
 import { captureMesh, restoreMesh } from './cocos-mesh-replica.js';
 import { createCocosDelta } from './cocos-delta.js';
+import { limitHits } from '../full/history-query.js';
 
 // Presentation state for an already paused Creator 3.x Web scene. No game
 // components are serialized. A sample must never keep a removed scene alive.
@@ -838,6 +839,9 @@ export function createCocosHistory() {
     if (partial?.fallback.has(id)) return recorded().inspect(id);
     return reader()?.inspect(id) ?? null;
   }
+  function pickAll(x, y) {
+    return reader()?.pickAll(x, y) ?? [];
+  }
 
   return {
     capture,
@@ -860,20 +864,19 @@ export function createCocosHistory() {
     pick(x, y) {
       return reader()?.(x, y) ?? null;
     },
+    pickAll,
     // While the original PNG is visible, its foreground may already be gone
     // from the paused scene. Retain the recorded hit order and enrich surviving
     // objects with current 3D handles. Edited views use actual geometry only.
     pickOriginal(x, y) {
-      if (!partial || overrides?.size) {
-        const hit = reader()?.(x, y);
-        return hit ? [hit] : [];
-      }
-      const hits = recorded()
-        .pickAll(x, y)
-        .map((node) => inspect(node.id) || node);
-      const actual = reader()?.(x, y);
-      if (actual && !hits.some((node) => node.id === actual.id)) hits.push(actual);
-      return hits.slice(0, 32);
+      if (!partial || overrides?.size) return pickAll(x, y);
+      // Merge before truncating: a surviving middle layer omitted from a
+      // long projected stack must not be re-added behind its last layer.
+      const ids = new Set(recorded().pickIds(x, y));
+      for (const node of pickAll(x, y)) ids.add(node.id);
+      return limitHits([...ids])
+        .map((id) => inspect(id) || recorded().inspect(id))
+        .filter(Boolean);
     },
     nodes() {
       if (partial) return recorded().nodes();
@@ -923,14 +926,15 @@ export function recordedCocosObjects(state) {
       bounds: boxes.get(i) || groups.get(i),
     };
   }
+  function pickIds(x, y) {
+    return projectedHits(hits, x, y).map((hit) => labels[hit.i]?.id).filter((id) => id != null);
+  }
   return {
     nodes: () => labels,
     inspect,
+    pickIds,
     pickAll(x, y) {
-      return projectedHits(hits, x, y)
-        .slice(0, 32)
-        .map((hit) => inspect(labels[hit.i]?.id))
-        .filter(Boolean);
+      return limitHits(pickIds(x, y)).map(inspect).filter(Boolean);
     },
   };
 }

@@ -85,6 +85,7 @@ export function sanitizeFrameNode(node, entry = node) {
   const parentId = node.parentId ?? entry.parentId,
     scripts = node.scripts ?? entry.scripts;
   if (validId(parentId)) result.parentId = parentId;
+  if (node.kind === 'dom' && node.passThrough === true) result.passThrough = true;
   if (Number.isSafeInteger(node.treeOrder) && node.treeOrder >= 0) result.treeOrder = node.treeOrder;
   if (typeof node.rotationOrder === 'string' && /^(XYZ|XZY|YXZ|YZX|ZXY|ZYX)$/.test(node.rotationOrder))
     result.rotationOrder = node.rotationOrder;

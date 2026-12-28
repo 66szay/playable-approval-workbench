@@ -179,6 +179,7 @@ test('DOM history preserves the original hierarchy, independent of z-index and t
   front.scripts = ['click'];
   const back = make('back', group, '3');
   const hidden = make('hidden', group, 'auto', false);
+  back.style.pointerEvents = 'none';
   const items = [group, front, back, hidden];
   body.getElementsByTagName = () => ({ item: () => null });
   const globals = {
@@ -224,10 +225,40 @@ test('DOM history preserves the original hierarchy, independent of z-index and t
   );
   assert.equal(children[2].visible, false);
   assert.equal(children[2].bounds, undefined);
+  assert.equal(children[1].passThrough, true);
   front.scripts.length = 0;
   edits.get(hidden).current.position[0] = 100;
   assert.deepEqual(last.scripts, ['click']);
   assert.deepEqual(children[2].position, [15, 20, 0]);
+});
+
+test('through picks follow CSS hit order under an overlay, including obscured 3D canvas objects', (t) => {
+  const body = { contains: (el) => el !== document.documentElement };
+  const group = { parentElement: body };
+  const cover = { parentElement: group };
+  const hidden = { parentElement: group, hidden: true };
+  const canvas = { parentElement: group, tagName: 'CANVAS' };
+  globalThis.document = {
+    body,
+    documentElement: {},
+    elementFromPoint: () => cover,
+    elementsFromPoint: () => [cover, cover, group, hidden, canvas, body, document.documentElement],
+  };
+  globalThis.window = {};
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  const active = createDomAdapter({ domVisibility: (el) => ({ visible: !el.hidden }) });
+  const top = active.idFor(cover), base = active.idFor(canvas);
+  assert.equal(active.pick(1, 1), top);
+  assert.deepEqual(active.pickAll(1, 1), [top, base]);
+  assert.deepEqual(active.pickAll(1, 1, true), [top, active.idFor(group), base]);
+  active.useWorldObjects(() => ({ canvas, pickAll: () => ['near', 'far', 'near'] }));
+  assert.deepEqual(active.pickAll(1, 1), [top, 'near', 'far']);
+  active.useWorldObjects(() => ({ canvas, pick: () => 0 }));
+  assert.deepEqual(active.pickAll(1, 1), [top, 0]);
+  assert.equal(active.pick(1, 1), top);
 });
 
 test('capture bounds foreground candidate count and payload and isolates broken adapters', () => {
@@ -366,4 +397,47 @@ test('Canvas capture uses CSS bounds and draw order, independent of paused live 
   ctx.clearRect(0, 0, 600, 800);
   assert.equal(sample(), null);
   assert.equal(captured.nodes.length, 2);
+});
+
+test('coincident 2D paints retain distinct colors, images and atlas regions, coalescing identical redraws', (t) => {
+  class Context {
+    canvas = {
+      isConnected: true,
+      width: 200,
+      height: 200,
+      getBoundingClientRect: () => ({ x: 5, y: 5, width: 100, height: 100 }),
+    };
+    globalAlpha = 1;
+    getTransform() {
+      return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    }
+    fillRect() {}
+    drawImage() {}
+  }
+  const ctx = new Context();
+  globalThis.window = { CanvasRenderingContext2D: Context };
+  globalThis.document = { querySelectorAll: () => [ctx.canvas] };
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  const picker = createCanvasPicks(() => ({ visible: true }));
+  const atlas = {};
+  const rect = [10, 10, 20, 20];
+  ctx.fillStyle = '#ff0000';
+  ctx.fillRect(...rect);
+  ctx.fillStyle = '#0000ff';
+  ctx.fillRect(...rect);
+  ctx.fillRect(...rect);
+  ctx.drawImage({}, ...rect);
+  ctx.drawImage(atlas, 0, 0, 16, 16, ...rect);
+  ctx.drawImage(atlas, 16, 0, 16, 16, ...rect);
+  ctx.drawImage(atlas, 16, 0, 16, 16, ...rect);
+  picker.pause(true);
+  picker.append(ctx.canvas, { id: 'canvas', visible: true }, [], 100);
+  assert.equal(picker.pick(ctx.canvas, 11, 11), 'draw:7');
+  assert.deepEqual(picker.pickAll(ctx.canvas, 11, 11), ['draw:7', 'draw:5', 'draw:4', 'draw:3', 'draw:1']);
+  assert.deepEqual(picker.pickAll(ctx.canvas, 20, 20), []);
+  picker.pause(false);
+  assert.deepEqual(picker.pickAll(ctx.canvas, 11, 11), []);
 });

@@ -1,4 +1,6 @@
 import { installPlayableClock } from '../clock.js';
+import { installAutoplay } from '../autoplay-bridge.js';
+import { installEmbeddedOverlays } from '../embedded-overlays.js';
 import { createRecorder } from '../recorder.js';
 import { createReplayRuntime } from '../replay.js';
 import { bindPauseKey } from '../pause-key.js';
@@ -12,7 +14,7 @@ import { createScene } from './scene.js';
 import { createMaterialHandler } from './materials.js';
 import { createSelection } from './selection.js';
 import { captureFrameIndex, createIndexSampler, sanitizeFrameNode } from './frame-index.js';
-import { queryHistory } from './history-query.js';
+import { historyHits, queryHistory } from './history-query.js';
 
 function start() {
   const session = window.__reviewSession;
@@ -31,9 +33,11 @@ function start() {
   const cancelFrame = window.cancelAnimationFrame.bind(window);
   const later = window.setTimeout.bind(window);
   const repeat = window.setInterval.bind(window);
+  const cancelRepeat = window.clearInterval.bind(window);
   const replay = createReplayRuntime(send, realTime, session);
   const startedAt = replay.start;
   const clock = installPlayableClock({
+    onSuspend: installEmbeddedOverlays(),
     simulation: replay.plan,
     calendar: replay.calendar,
     onTimer: replay.timer,
@@ -52,6 +56,7 @@ function start() {
       recorder.sample();
     },
   });
+  const autoplay = installAutoplay({ clock, replay, send, repeat, cancelRepeat });
   replay.connect(clock);
 
   const params = installReviewParams({}, () => {
@@ -121,6 +126,8 @@ function start() {
       visibility: edited('visibility'),
       cameraLens: edited('cameraLens'),
       recording: recorder.set,
+      autoplay: autoplay.command,
+      referenceHold: clock.referenceHold,
       releaseFrames: recorder.release,
       replayPlan: recorder.replayPlan,
       stateView: recorder.command,
@@ -145,12 +152,12 @@ function start() {
           p.y >= innerHeight
         )
           throw Error('该历史画面尚未完成校验');
-        const node = scene.pickHistory(p.x, p.y);
+        const result = scene.pickHistory(p.x, p.y, undefined, p.all);
         send('historyPick', {
           requestId: p.requestId,
           serial: p.serial,
           generation: p.generation,
-          node: node ? sanitizeFrameNode(node) : null,
+          ...(p.all ? historyHits(result || []) : { node: sanitizeFrameNode(result) }),
         });
       },
       replayCommit(p) {
@@ -163,10 +170,12 @@ function start() {
         if (scene.inspectOnRestore) selection.openWorld();
       },
       rewind(p) {
+        autoplay.reset();
         const result = recorder.restore(p, scene.closeCamera);
         metrics.restore(result.metrics);
         selection.reset();
         discover();
+        selection.pickBottom = false;
         const mode = inputs.setMode({ paused: true, picking: true });
         send('mode', { ...mode, ...result.metrics });
         metrics.publish();
@@ -195,6 +204,7 @@ function start() {
       },
       mode(p) {
         const { paused, picking } = inputs.setMode(p);
+        selection.pickBottom = paused && p.pickBottom;
         scene.flushTree();
         send('mode', { paused, picking, frame: metrics.frame, elapsedMs: metrics.elapsed() });
         if (p.openWorld) selection.openWorld();
@@ -232,6 +242,7 @@ function start() {
     { once: true },
   );
   repeat(() => {
+    if (clock.referenceHeld) return clock.holdAnimations();
     discover();
     if (clock.paused) clock.holdAnimations();
     else metrics.publish();

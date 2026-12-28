@@ -4,6 +4,31 @@ export function sampleInterval(cost, bytes) {
   return Math.min(500, Math.max(1000 / 24, Math.ceil(cost * 20), Math.ceil(bytes / 1536)));
 }
 
+// Check the live renderer on each due sample. A loader can be pure HTML,
+// then mount a scene or replace a small tutorial with a much larger board.
+export function recordingProfile(scene, body, native) {
+  if (scene?.kind === 'cocos') return 'cocos';
+  if (scene?.three) return 'three';
+  if (scene?.webglHistory) return 'webgl';
+  if (native) return 'native';
+  const canvas = body.querySelector('canvas');
+  const nodes = body.getElementsByTagName('*');
+  if (nodes.item(79)) return canvas ? 'mixed-2d' : 'large-dom';
+  return canvas ? 'canvas' : 'dom';
+}
+
+export function usesStyleCache(profile) {
+  return profile === 'mixed-2d' || profile === 'large-dom';
+}
+
+export function recordingInterval(profile, cost, bytes, input = false) {
+  const regular = sampleInterval(cost, bytes);
+  if (!usesStyleCache(profile)) return input ? 32 : regular;
+  // Coalesce pointerdown/click bursts. Replaying the gesture still uses
+  // every original input event. A pause bypasses both limits.
+  return input ? Math.max(100, Math.min(250, regular / 2)) : Math.max(160, regular);
+}
+
 // On pressure thin crowded stretches of the older half in batches. Keep
 // the earliest state, recent motion and pauses rather than losing the start.
 export function retirementBatch(keys) {

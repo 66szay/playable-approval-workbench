@@ -1,3 +1,5 @@
+import { isAutoplayInput } from '../replay-input.js';
+
 // Release held input before entering inspection mode. Gameplay must not see
 // the corresponding pointer-up/click when a pick switches modes mid-gesture.
 export function installInputs({ clock, send, emit, choose, hover, nextFrame, cancelFrame }) {
@@ -135,7 +137,12 @@ export function installInputs({ clock, send, emit, choose, hover, nextFrame, can
   }
   function movePointer(event) {
     if (event.buttons || (event.pointerType && event.pointerType !== 'mouse')) return clearHover();
-    pointer = { x: event.clientX, y: event.clientY, stamp: performance.timeOrigin + event.timeStamp };
+    pointer = {
+      x: event.clientX,
+      y: event.clientY,
+      altKey: event.altKey,
+      stamp: performance.timeOrigin + event.timeStamp,
+    };
     if (hoverFrame !== null) return;
     hoverFrame = nextFrame(() => {
       hoverFrame = null;
@@ -146,6 +153,8 @@ export function installInputs({ clock, send, emit, choose, hover, nextFrame, can
   window.addEventListener('blur', clearHover);
   window.addEventListener('resize', clearHover);
   function intercept(event) {
+    // The controller releases its own held inputs, including during pause.
+    if (isAutoplayInput(event)) return;
     const { paused } = clock;
     if (
       paused &&

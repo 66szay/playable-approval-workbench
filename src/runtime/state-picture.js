@@ -1,9 +1,8 @@
 import { paintRecording, trackWebGL, visible } from './recording-surface.js';
 import { encodeRecording, sizeRecording } from './picture.js';
 
-// Take the copy synchronously with the node sample, before the game can paint
-// the next pose. Only compression and decoding of inert DOM layers are async.
-// Keep the result with its state in the sandbox, outside the review journal.
+// Copy the main canvas synchronously with the node sample. Child-frame reads
+// and encoding share the same in-flight limit, including the extra pause slot.
 export function createPictureSampler(recording) {
   const gl = trackWebGL(recording);
   const pool = [];
@@ -23,7 +22,7 @@ export function createPictureSampler(recording) {
       return true;
     }
   }
-  function capture(info, engine) {
+  function capture(info, engine, overlays) {
     if (pending >= (info.stop ? 3 : 2)) return;
     gl.flush();
     const layers = Array.from(document.querySelectorAll('canvas,video')).filter(visible);
@@ -33,7 +32,7 @@ export function createPictureSampler(recording) {
       pool.pop() ||
       (typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1) : document.createElement('canvas'));
     sizeRecording(canvas, width, height);
-    if (!started && !info.stop) {
+    if (!started && !info.stop && !overlays?.length) {
       const ready = layers.some((el) => {
         const image = gl.image(el);
         return image && el.localName === 'canvas' && hasDetail(image);
@@ -46,6 +45,7 @@ export function createPictureSampler(recording) {
     }
     const painted = paintRecording(canvas.getContext('2d'), gl, width, height, {
       layers,
+      overlays,
       canvasOnly: engine,
       composite: !engine,
     });

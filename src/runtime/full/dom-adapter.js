@@ -131,7 +131,8 @@ export function createDomAdapter(layout) {
       const visible = visibilityFields(domVisibility(el, cache));
       // The rack is a full-screen pointer-transparent grouping surface.
       // Keep its hierarchy row without hiding the board and belt underneath.
-      const grouped = window.reviewSandLayers?.describe(el)?.kind === '候桶架';
+      const sandLayer = window.reviewSandLayers?.describe(el);
+      const grouped = sandLayer?.kind === '候桶架';
       const rect = parent && visible.visible && !grouped ? el.getBoundingClientRect() : null;
       const node = {
         id,
@@ -143,6 +144,7 @@ export function createDomAdapter(layout) {
         components: componentNames(el),
         ...visible,
       };
+      if (css.pointerEvents === 'none' && !sandLayer) node.passThrough = true;
       if (rect?.width && rect.height) node.bounds = { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
       let project = transformed;
       if (!project && node.bounds && css.transformOrigin) {
@@ -265,6 +267,45 @@ export function createDomAdapter(layout) {
     if (el && document.body?.contains(el)) return idFor(el);
   }
 
+  function pickAll(x, y, cycle = false) {
+    const cache = new WeakMap(),
+      parents = new Set(),
+      hits = new Set(),
+      world = worldObjects();
+    // The browser accounts for transforms, clipping and CSS stacking contexts.
+    // For a direct bottom pick, skip wrappers even if a negative z-index child
+    // was painted behind its parent. Alt can still cycle through those parents.
+    const elements = document.elementsFromPoint(x, y).filter((el) => {
+      if (el === document.body || !document.body?.contains(el) || !domVisibility(el, cache).visible)
+        return false;
+      if (!cycle) {
+        for (let p = el.parentElement; p && !parents.has(p); p = p.parentElement) parents.add(p);
+      }
+      return true;
+    });
+    for (const el of elements) {
+      if (parents.has(el)) continue;
+      if (world?.canvas === el) {
+        if (world.pickAll) {
+          for (const id of world.pickAll(x, y)) hits.add(id);
+          continue;
+        }
+        const id = world.pick(x, y);
+        if (id != null) hits.add(id);
+        if (id !== undefined) continue;
+      }
+      if (window.reviewSandLayers) {
+        const target = window.reviewSandLayers.pick(el, x, y);
+        if (target && document.body.contains(target)) hits.add(idFor(target));
+      } else if (el.tagName === 'CANVAS') {
+        const draws = canvas.pickAll(el, x, y);
+        for (const id of draws) hits.add(id);
+        if (!draws.length) hits.add(idFor(el));
+      } else hits.add(idFor(el));
+    }
+    return [...hits];
+  }
+
   function transform(id, changes, batch) {
     const el = domIndex.get(id);
     transformDom(el, changes);
@@ -319,6 +360,7 @@ export function createDomAdapter(layout) {
     preview,
     visibilityReader,
     pick,
+    pickAll,
     transform,
     setVisible,
     redraw: () => window.reviewSandLayers?.redraw?.(),

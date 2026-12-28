@@ -1,4 +1,5 @@
 import { renderPose, renderDelta, renderDetails } from './render-transform.js';
+import { limitHits } from '../full/history-query.js';
 
 // A conservative path for hand-written 3D renderers: one static geometry
 // layout, one program, explicit perspective projection and a cleared default
@@ -399,16 +400,25 @@ function watch(gl, skip) {
       }
       return result;
     },
-    pick(x, y, index = rows) {
+    pick(x, y, index = rows, layers) {
       if (!index.size) return;
       const rect = canvas.getBoundingClientRect();
       let selected = null;
       for (const [id, row] of index) {
         if (!row.node.visible) continue;
         const b = outline(row, rect, view);
-        if (b && x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h) selected = id;
+        if (b && x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h) {
+          selected = id;
+          layers?.push(id);
+        }
       }
       return selected;
+    },
+    pickAll(x, y, index = rows) {
+      const layers = [];
+      objects.pick(x, y, index, layers);
+      // This adapter approximates hits by projected bounds in draw order.
+      return layers.reverse();
     },
     historyReader() {
       // Keep recorded geometry out of the live inspector's lookup table.
@@ -441,6 +451,10 @@ function watch(gl, skip) {
         pick(x, y) {
           refresh();
           return objects.inspect(objects.pick(x, y, index), index) || null;
+        },
+        pickAll(x, y) {
+          refresh();
+          return limitHits(objects.pickAll(x, y, index)).map((id) => objects.inspect(id, index));
         },
       };
     },

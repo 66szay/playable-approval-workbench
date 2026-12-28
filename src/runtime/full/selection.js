@@ -1,10 +1,12 @@
 import { applyTransform, applyTransforms } from './transforms.js';
 import { clip } from './protocol.js';
+import { pickLayerIndex } from './pick-layers.js';
 
 // Keep selection IDs inside the frame. Inspections return serializable snapshots,
 // never live engine nodes or DOM objects.
 export function createSelection({ scene, send, metrics, clock, layout }) {
-  let selected = null,
+  let bottom = false,
+    selected = null,
     selectionIds = [];
 
   function reportInspection(requestId) {
@@ -51,6 +53,26 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
 
   function refresh() {
     if (selected != null) reportInspection();
+  }
+
+  function layer(ids, cycle) {
+    if (!Array.isArray(ids)) return ids;
+    return ids[pickLayerIndex(ids, selected, cycle, bottom)] ?? null;
+  }
+
+  function pickLive(x, y, cycle = false) {
+    const customWorld = scene.kind === 'custom' && scene.worldAvailable;
+    if (clock.paused && (bottom || (cycle && !customWorld)) && scene.active.pickAll)
+      return layer(scene.active.pickAll(x, y, cycle), cycle);
+    if (clock.paused && scene.kind === 'custom' && !scene.worldAvailable && scene.active.pickLive)
+      return scene.active.pickLive(x, y);
+    return scene.active.pick(x, y);
+  }
+
+  function pickWorld(p) {
+    const all = bottom || !!p.altKey;
+    const hit = scene.worldCommand({ ...p, action: 'pick', all });
+    return all ? layer(hit, p.altKey) : hit;
   }
 
   function openWorld() {
@@ -127,11 +149,11 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
     },
     worldCamera(p) {
       if (p.action === 'hover') {
-        preview(() => scene.worldCommand({ ...p, action: 'pick' }), { requestId: p.requestId });
+        preview(() => pickWorld(p), { requestId: p.requestId });
         return;
       }
       if (p.action === 'pick') {
-        if (clock.paused) notifyPick(scene.worldCommand(p), p, true);
+        if (clock.paused) notifyPick(pickWorld(p), p, true);
         return;
       }
       scene.worldCommand(p);
@@ -150,11 +172,14 @@ export function createSelection({ scene, send, metrics, clock, layout }) {
     commands,
     refresh,
     openWorld,
-    hover({ x, y, stamp }) {
-      preview(() => scene.active.pick(x, y), { stamp });
+    set pickBottom(value) {
+      bottom = !!value;
+    },
+    hover({ x, y, stamp, altKey }) {
+      preview(() => pickLive(x, y, altKey), { stamp });
     },
     choose(x, y, event) {
-      notifyPick(scene.active.pick(x, y), event);
+      notifyPick(pickLive(x, y, event.altKey), event);
     },
     reset() {
       selected = null;

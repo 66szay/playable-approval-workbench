@@ -300,8 +300,19 @@ export function createHtmlCamera(publish) {
       if (p.action === 'pick') {
         const x = p.u * innerWidth,
           y = p.v * innerHeight;
-        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-        return driver.pick ? driver.pick(x, y, view) : scene.pick(x, y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return p.all ? [] : undefined;
+        if (!p.all) return driver.pick ? driver.pick(x, y, view) : scene.pick(x, y);
+        if (typeof driver.pickAll === 'function') {
+          const hits = driver.pickAll(x, y, view);
+          if (Array.isArray(hits)) return hits;
+        }
+        if (!driver.pick && scene.pickAll) return scene.pickAll(x, y, !!p.altKey);
+        const front = driver.pick ? driver.pick(x, y, view) : scene.pick(x, y);
+        if (front == null) return [];
+        // A custom observer and the original game camera can face different
+        // directions. Only supplement an observer hit if both agree in front.
+        const hits = scene.pickAll?.(x, y, !!p.altKey);
+        return hits?.[0] === front ? hits : [front];
       }
       view = navigate(driver, view, p);
       render();

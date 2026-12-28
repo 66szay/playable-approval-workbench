@@ -3,6 +3,7 @@
 import { trackWebGL, paintRecording } from './recording-surface.js';
 import { encodeRecording, sizeRecording } from './picture.js';
 import { createRewind } from './rewind.js';
+import { isAutoplayInput } from './replay-input.js';
 import { createStateRecorder } from './state-recorder.js';
 
 // Compare against the last highlighted image as well as the last sample. A
@@ -100,15 +101,15 @@ export function createRecorder(options) {
     return fingerprint(samplePixels(canvas));
   }
   function noteInput(event) {
-    if (enabled && !clock.paused && event.isTrusted && !event.repeat) pendingInput = true;
+    if (enabled && !clock.paused && (event.isTrusted || isAutoplayInput(event)) && !event.repeat) pendingInput = true;
   }
-  for (const type of ['pointerdown', 'click', 'keydown']) window.addEventListener(type, noteInput, true);
+  for (const type of ['pointerdown', 'touchstart', 'click', 'keydown']) window.addEventListener(type, noteInput, true);
 
   async function capture(stop = false) {
     if (
       replay.playing ||
       !enabled ||
-      (!stop && (clock.paused || busy || document.readyState === 'loading')) ||
+      (!stop && (clock.paused || clock.referenceHeld || busy || document.readyState === 'loading')) ||
       busy >= 2 ||
       !document.body ||
       !innerWidth ||

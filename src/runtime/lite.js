@@ -1,5 +1,7 @@
 import './capture.js';
 import { installPlayableClock } from './clock.js';
+import { installAutoplay } from './autoplay-bridge.js';
+import { installEmbeddedOverlays } from './embedded-overlays.js';
 import { createRecorder } from './recorder.js';
 import { createReplayRuntime } from './replay.js';
 import { bindPauseKey } from './pause-key.js';
@@ -24,10 +26,12 @@ import { installReviewParams } from '../parameters/runtime.js';
   let heldDirector = null,
     resumeDirector = false;
   const repeat = window.setInterval.bind(window);
+  const cancelRepeat = window.clearInterval.bind(window);
   const now = performance.now.bind(performance);
   const replay = createReplayRuntime(send, performance.now.bind(performance), session);
   let frame = 0;
   const clock = installPlayableClock({
+    onSuspend: installEmbeddedOverlays(),
     simulation: replay.plan,
     calendar: replay.calendar,
     onTimer: replay.timer,
@@ -59,6 +63,7 @@ import { installReviewParams } from '../parameters/runtime.js';
       }
     },
   });
+  const autoplay = installAutoplay({ clock, replay, send, repeat, cancelRepeat });
   replay.connect(clock);
   const started = replay.start;
   const scene = { kind: 'cocos', suspendCamera() {}, resetHistoryPicker() {} };
@@ -90,6 +95,8 @@ import { installReviewParams } from '../parameters/runtime.js';
         if (m.type === 'stateView') await recorder.command(p);
         else if (m.type === 'statePreview') await recorder.preview(p);
         else if (m.type === 'recording') recorder.set(p);
+        else if (m.type === 'autoplay') autoplay.command(p);
+        else if (m.type === 'referenceHold') clock.referenceHold(p);
         else if (m.type === 'replayPlan') recorder.replayPlan(p);
         else if (m.type === 'replayCommit') {
           replay.commit(p);
@@ -101,6 +108,7 @@ import { installReviewParams } from '../parameters/runtime.js';
           });
         } else if (m.type === 'releaseFrames') recorder.release(p);
         else if (m.type === 'rewind') {
+          autoplay.reset();
           const result = recorder.restore(p);
           frame = result.metrics.frame;
           send('mode', { paused: true, ...result.metrics });

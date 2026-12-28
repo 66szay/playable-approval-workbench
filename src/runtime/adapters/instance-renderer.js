@@ -11,6 +11,31 @@ void main(){
   key = vec4(float(prwInstance & 255),float((prwInstance >> 8) & 255),0.,255.) / 255.;
 }`;
 
+// For a through pick, align the queried pixel of each instance with its own
+// texel. Keep the original depth and pixel scale. The depth test then finds
+// the nearest surface of *each* instance in one pass, even behind other ones.
+// The capture limit is 10,000 instances, with one-based keys.
+const layerVertex = `
+  vec2 slot = vec2(prwInstance % 128, prwInstance / 128);
+  gl_Position.xy = ((gl_Position.xy + gl_Position.ww) * prwSample.xy +
+    2. * (slot - prwSample.zw) * gl_Position.w) / 128. - gl_Position.ww;`;
+
+const layerDepths = `#version 300 es
+precision highp float;
+precision highp int;
+flat in highp int prwInstance;
+uniform bool prwLinearDepth;
+out vec4 key;
+void main(){
+  ivec2 slot = ivec2(prwInstance % 128, prwInstance / 128);
+  if (ivec2(gl_FragCoord.xy) != slot) discard;
+  // The observer has a common projection. Keep its linear depth so closely
+  // spaced surfaces at a distance do not collapse into the same depth bin.
+  float depth = prwLinearDepth ? gl_FragCoord.z / gl_FragCoord.w : gl_FragCoord.z;
+  int z = floatBitsToInt(depth) + 1;
+  key = vec4(z & 255, (z >> 8) & 255, (z >> 16) & 255, z >> 24) / 255.;
+}`;
+
 // Editing is an optional variant of the independent historical shader. One
 // lookup per instance key keeps gl_InstanceID and all original attributes
 // intact, including custom packed matrices, animation and shared divisors.
@@ -30,7 +55,7 @@ const applyEdit = `
     ) * gl_Position;
   }`;
 
-function observerVertex(source, edited) {
+function observerVertex(source, edited, layers) {
   const pattern = /\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/;
   if (!pattern.test(source)) throw Error('无法识别顶点着色器的入口');
   return (
@@ -38,6 +63,7 @@ function observerVertex(source, edited) {
     `
 uniform highp mat4 prwObserver;
 uniform highp int prwBase;
+${layers ? 'uniform highp vec4 prwSample;' : ''}
 ${edited ? 'uniform highp sampler2D prwEdits;' : ''}
 flat out highp int prwInstance;
 out highp vec4 prwOriginal;
@@ -47,15 +73,17 @@ void main(){
   prwInstance=prwBase+gl_InstanceID;
   ${edited ? applyEdit : ''}
   gl_Position=prwObserver*gl_Position;
+  ${layers ? layerVertex : ''}
 }`
   );
 }
 
 function link(gl, resources, batch, picking, edited) {
   const program = resources('Program');
+  const layers = picking === 'layers';
   for (const [kind, source] of [
-    [gl.VERTEX_SHADER, observerVertex(batch.vertex, edited)],
-    [gl.FRAGMENT_SHADER, picking ? ids : batch.fragment],
+    [gl.VERTEX_SHADER, observerVertex(batch.vertex, edited, layers)],
+    [gl.FRAGMENT_SHADER, layers ? layerDepths : picking ? ids : batch.fragment],
   ]) {
     const shader = gl.createShader(kind);
     gl.shaderSource(shader, source);
@@ -74,6 +102,8 @@ function link(gl, resources, batch, picking, edited) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error('当前着色器无法在独立视图里重建');
   return {
     program,
+    sample: layers && gl.getUniformLocation(program, 'prwSample'),
+    linear: layers && gl.getUniformLocation(program, 'prwLinearDepth'),
     edits: edited && gl.getUniformLocation(program, 'prwEdits'),
     observer: gl.getUniformLocation(program, 'prwObserver'),
     base: gl.getUniformLocation(program, 'prwBase'),
@@ -291,7 +321,7 @@ export function createInstanceRenderer(gl, canvas, frame, resources, programs, s
         draws[0].projection,
         models.map((m) => m.center),
       );
-  let framebuffer, pixels, width, height;
+  let framebuffer, pixels, depthPixels, width, height;
   function target() {
     if (!framebuffer) {
       framebuffer = resources('Framebuffer');
@@ -302,7 +332,7 @@ export function createInstanceRenderer(gl, canvas, frame, resources, programs, s
       ]) {
         const buffer = resources('Renderbuffer');
         gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
-        gl.renderbufferStorage(gl.RENDERBUFFER, type, width, height);
+        gl.renderbufferStorage(gl.RENDERBUFFER, type, Math.max(128, width), Math.max(128, height));
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, point, gl.RENDERBUFFER, buffer);
       }
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
@@ -371,10 +401,10 @@ export function createInstanceRenderer(gl, canvas, frame, resources, programs, s
     }
     edited = changes.size > 0;
   }
-  function render(view, picking = false) {
+  function render(view, picking = false, sample) {
     const matrix = lens?.matrix(view || lens.initial);
     gl.bindFramebuffer(gl.FRAMEBUFFER, picking ? target() : null);
-    gl.viewport(0, 0, width, height);
+    gl.viewport(0, 0, sample ? 128 : width, sample ? 128 : height);
     if (picking) gl.clearColor(0, 0, 0, 0);
     else gl.clearColor(0.101, 0.125, 0.168, 1);
     gl.depthMask(true);
@@ -391,15 +421,41 @@ export function createInstanceRenderer(gl, canvas, frame, resources, programs, s
       gl.depthFunc(b.depthTest ? b.depthFunc : gl.LESS);
       gl.depthMask(true);
       const shaders = edited ? draw.edited : draw.normal;
+      const shader = sample
+        ? (shaders.layers ||= link(gl, resources, b, 'layers', edited))
+        : picking ? shaders.pick : shaders.color;
       use(
         gl,
-        picking ? shaders.pick : shaders.color,
+        shader,
         matrix ? matrix.multiply(projection.screen) : projection.screen,
         base,
         b.uniforms,
       );
+      if (sample) {
+        gl.uniform4f(shader.sample, width, height, sample.x, sample.y);
+        gl.uniform1i(shader.linear, lens ? 1 : 0);
+      }
       if (b.indices) gl.drawElementsInstanced(b.mode, b.count, b.indexType, b.offset, b.instances);
       else gl.drawArraysInstanced(b.mode, b.first, b.count, b.instances);
+    }
+    if (sample) {
+      const h = Math.ceil(base / 128);
+      depthPixels ||= new Uint8Array(128 * h * 4);
+      gl.readPixels(0, 0, 128, h, gl.RGBA, gl.UNSIGNED_BYTE, depthPixels);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const hits = [];
+      for (let key = 1; key < base; key++) {
+        const i = key * 4;
+        // Positive IEEE float bit patterns sort numerically. The shader's +1
+        // distinguishes near-plane hits from empty (zero) texels.
+        const depth =
+          depthPixels[i] |
+          (depthPixels[i + 1] << 8) |
+          (depthPixels[i + 2] << 16) |
+          (depthPixels[i + 3] << 24);
+        if (depth) hits.push({ key, depth });
+      }
+      return hits.sort((a, b) => a.depth - b.depth).map((hit) => hit.key);
     }
     if (picking) {
       pixels ||= new Uint8Array(width * height * 4);

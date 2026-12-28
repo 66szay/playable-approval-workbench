@@ -41,6 +41,15 @@ test('recorded hierarchy, transform and alpha hits survive node destruction and 
   assert.deepEqual(scene.pickAll(0, 0), []);
 });
 
+test('a deep projected stack retains the bottom object within the history response limit', () => {
+  const rows = Array.from({ length: 40 }, (_, id) => ({ label: { data: { id } } }));
+  const hits = rows.map((_, i) => ({ i, layer: 0, ui: true, bounds }));
+  const stack = recordedCocosObjects({ rows, hits }).pickAll(52, 62);
+  assert.equal(stack.length, 32);
+  assert.equal(stack[0].id, 39);
+  assert.equal(stack.at(-1).id, 0);
+});
+
 test('historical ray tests use sampled camera and transforms over coincident bounds', (t) => {
   class Vec3 {
     constructor(x, y, z) {

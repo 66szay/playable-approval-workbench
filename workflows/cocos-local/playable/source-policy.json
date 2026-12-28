@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "directories": [
+    "assets",
+    "settings",
+    "build-templates",
+    "tools",
+    "scripts",
+    "extensions"
+  ],
+  "files": [
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "project.json",
+    "tsconfig.json"
+  ],
+  "root_file_patterns": [
+    "buildConfig*.json",
+    "build-config*.json"
+  ],
+  "exclude_directory_names": [
+    "node_modules",
+    ".git",
+    "__pycache__"
+  ]
+}

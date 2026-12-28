@@ -1,0 +1,110 @@
+{
+  "engineCommit": "411f98df047c25902f93440d4b22925c2fb65461",
+  "external": "v3.8.8-2",
+  "externalFiles": {
+    "spine/4.2/spine.wasm": "30a293baa4d19e6b7d709438a98c801d9329eb849f1230c368fca776bcadb6f1",
+    "spine/4.2/spine.wasm.js": "f87d033ee9cd658389b77e0abef3fb83742208f13f8190099dd3c67e5392605c",
+    "meshopt/meshopt_decoder.wasm.js": "1a51a436003963ecc9d2b1b7baa662ffa344d1c9e73fa39fc409c9f83c45fb9f",
+    "meshopt/meshopt_decoder.wasm.wasm": "bedd883e1cbe813373d9f2219bbc046ebd47195b726fc6533129de87cb6bce95",
+    "external-wasm.d.ts": "1998c2da2fd614ea62858c6f101f3342297b6d8cffb408885aa702341766ba7b",
+    "bullet/bullet.d.ts": "8c609b399adc5a2acd681bac231502d2024d842acb18d6503d17123f500d73d7",
+    "box2d/box2d.d.ts": "c1a1658c1fdbb4c59f0b85ed7a700ea0251d155595979e85dd669ae195ada15b",
+    "box2d/box2d-jsb.d.ts": "fc8625e1c5114704435fee64478f6585509e3509c0cd8e35b681d900db42b868",
+    "box2d/b2.d.ts": "58d1b52f9220c887e2c671b53c873a89fcdba2b4f3452a4bcc6e4658b0d2935f",
+    "physx/physx.d.ts": "b05ace7f871ac37e8da6f492f801b7d08098ce5e43f9c597b76526ce67c39cc1",
+    "meshopt/meshopt_decoder.d.ts": "efbeada3aaf57328fd66cf6166d19ee4dbee510c3594a1ec259fb202b55237fa",
+    "spine/spine.d.ts": "ec3e135c59457c0f25dc3e179f7834e26d8ec93e7538e4ff38c33c320f6c2a79",
+    "webgpu/webgpu.d.ts": "e65fe7182bf73bd12f32f62d740d13a4400026e15231946bab4094a21f41d507",
+    "physx/phy.d.ts": "2e1fab6370fda97072e9188e5f537db46abe43eed71579232051221908ed2738"
+  },
+  "engine": {
+    "options": {
+      "moduleFormat": "system",
+      "platform": "HTML5",
+      "mode": "BUILD",
+      "flags": {
+        "DEBUG": false,
+        "LOAD_BULLET_MANUALLY": false,
+        "LOAD_SPINE_MANUALLY": false,
+        "WEBGPU": false
+      },
+      "nativeCodeBundleMode": "wasm",
+      "sourceMap": false,
+      "split": false,
+      "compress": true,
+      "noDeprecatedFeatures": false,
+      "features": [
+        "2d",
+        "3d",
+        "animation",
+        "audio",
+        "base",
+        "custom-pipeline",
+        "gfx-webgl",
+        "gfx-webgl2",
+        "graphics",
+        "particle",
+        "physics-builtin",
+        "primitive",
+        "skeletal-animation",
+        "spine-4.2",
+        "tween",
+        "ui"
+      ],
+      "inlineEnum": true,
+      "mangleProperties": false,
+      "assetURLFormat": "runtime-resolved",
+      "loose": true
+    },
+    "files": {
+      "cc.js": {
+        "bytes": 8675,
+        "sha256": "1b5e04903edbb7809ed3695e532a7f260bd3fcc01f0eb21a6645200fc5d1b68b"
+      },
+      "spine-9KUNBejt.js": {
+        "bytes": 119,
+        "sha256": "7b24dc02d4cc6059466f194d7155b250e9aa06709cfec1d45d7c836a00ef4b06"
+      },
+      "spine.asm-DxRECbrD.js": {
+        "bytes": 105,
+        "sha256": "5b3fa71f8d7cba39a900c5658e2bbc20e0778cdb31932e7d898497a3ab0f4210"
+      },
+      "spine.js-1Pcan4ap.js": {
+        "bytes": 93,
+        "sha256": "c8657f213b39c329c6cc227e872b71acb48b405de8f1c76f4de63a58bce87a65"
+      },
+      "spine.wasm-DeJ-GzOs.js": {
+        "bytes": 22597,
+        "sha256": "c7af601db7ba60325a7ff1a87c1458ca0a30f413247a58f952e4f910ca121bfc"
+      },
+      "_virtual_cc-Bhp1GGz0.js": {
+        "bytes": 2060339,
+        "sha256": "e1de0fe6e9749d2726a642878e82603f18ac70ceb8c38ce8053cdb2653e193ee"
+      },
+      "assets/spine-BX4EhF6Q.wasm": {
+        "bytes": 268758,
+        "sha256": "30a293baa4d19e6b7d709438a98c801d9329eb849f1230c368fca776bcadb6f1"
+      }
+    }
+  },
+  "node": "24.15.0",
+  "ccbuild": "2.3.16",
+  "upstreamTree": "b0fde9ced9f93b58427a123b292ae697b0833d08e5717eaee50b188823f2ec9c",
+  "beforeAdjustment": "6c28c23f2abbf3b5dfec261ab65de64e2749678b870a6b2b7e3dc37034f05178",
+  "afterAdjustment": "ef1c192c64394803da31113c445fdb6f501f049b8eb1480e3fd5f989cfac0d67",
+  "version": "3.8.8",
+  "npm": "11.12.1",
+  "sourceBytes": 268972184,
+  "notices": {
+    "sources": [
+      "LICENSE.md",
+      "licenses/LICENSE_spine.txt",
+      "licenses/LICENSE_notepack.io.txt",
+      "licenses/LICENSE_zlibjs.txt",
+      "licenses/LICENSE_zlib.txt",
+      "licenses/LICENSE_meshoptimizer.md"
+    ],
+    "bytes": 6897,
+    "sha256": "c167b3c5ca9d908c90877d7bad1a9e8d13c4fa28fde988b104c095b1150c23bf"
+  }
+}

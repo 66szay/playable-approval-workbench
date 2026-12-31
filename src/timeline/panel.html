@@ -38,6 +38,22 @@
     </div>
     <span id="timeline-end">00:00</span>
   </div>
+  <div id="timeline-audio" role="group" aria-label="音频播放记录">
+    <button type="button" id="audio-assets" aria-label="打开音频资产" title="打开音频资产，搜索、试听或替换">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7v2m3-5v8m3-10v12m3-10v8m3-5v2"/></svg>音频
+    </button>
+    <canvas id="audio-track" aria-label="音频片段，点击定位并查看资产，拖动回看"></canvas>
+    <select id="audio-zoom" title="以游标为中心缩放本轮时间线" aria-label="时间线缩放">
+      <option value="1">全段</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+      <option value="8">8×</option>
+      <option value="16">16×</option>
+      <option value="32">32×</option>
+    </select>
+    <button id="audio-now" type="button" aria-controls="audio-details" aria-expanded="false"></button>
+    <div id="audio-details" popover="auto" aria-label="游标处的音频"></div>
+  </div>
   <div class="tl-strip">
     <div class="tl-key-label">
       <strong>关键帧</strong>

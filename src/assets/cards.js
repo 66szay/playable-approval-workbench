@@ -34,25 +34,32 @@ export const showResourceCards = function (w, term, handlers) {
     row.ondragover = (e) => {
       if (e.dataTransfer.types.includes('Files')) {
         e.preventDefault();
-        e.dataTransfer.dropEffect = 'copy';
+        if (document.body.hasAttribute('data-replay')) {
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = 'none';
+        } else e.dataTransfer.dropEffect = 'copy';
       }
     };
     row.ondrop = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (document.body.hasAttribute('data-replay')) return;
       const file = e.dataTransfer.files[0];
       if (file) handlers.drop(a, file);
     };
   }
   function actionsFor(a) {
     const actions = el('div', 'asset-actions');
-    actions.append(btn('替换', () => handlers.replace(a), 'replace'));
-    if (w.staged.has(a.i)) actions.append(btn('恢复', () => handlers.restore(a), 'restore'));
+    const edit = (fn) => () => {
+      if (!document.body.hasAttribute('data-replay')) fn(a);
+    };
+    actions.append(btn('替换', edit(handlers.replace), 'replace'));
+    if (w.staged.has(a.i)) actions.append(btn('恢复', edit(handlers.restore), 'restore'));
     if (!lite && a.mime.startsWith('image/')) {
       actions.append(btn('复制', () => handlers.copy(a), 'copy'));
       actions.append(btn('粘贴', () => handlers.paste(a), 'paste'));
     }
-    if (!lite) actions.append(btn('导出', () => handlers.save(a), 'save'));
+    if (!lite || a.mime.startsWith('audio/')) actions.append(btn('导出', () => handlers.save(a), 'save'));
     return actions;
   }
   function fileSize(url) {
@@ -63,13 +70,11 @@ export const showResourceCards = function (w, term, handlers) {
   function card(a) {
     const row = el('article', 'asset-card');
     bindCard(row, a);
-    const image = a.mime.startsWith('image/'),
-      url = w.current(a.i);
+    const url = w.current(a.i);
     const show = () => {
-      const node = el(image ? 'img' : 'audio');
+      const node = el('img');
       node.src = url;
-      if (image) node.alt = a.name;
-      else node.controls = true;
+      node.alt = a.name;
       const content = $('media-content');
       content.replaceChildren(node, el('small', '', a.binding?.name || a.name));
       describe(a, content);
@@ -87,30 +92,26 @@ export const showResourceCards = function (w, term, handlers) {
     meta.append(name);
     describe(a, meta);
     meta.append(sub);
-    if (image) {
-      const img = el('img');
-      img.alt = a.name;
-      img.loading = 'lazy';
-      img.onload = () => (sub.textContent = img.naturalWidth + '×' + img.naturalHeight + ' · ' + size);
-      img.src = url;
-      thumb.append(img);
-    } else thumb.textContent = '♫';
+    const img = el('img');
+    img.alt = a.name;
+    img.loading = 'lazy';
+    img.onload = () => (sub.textContent = img.naturalWidth + '×' + img.naturalHeight + ' · ' + size);
+    img.src = url;
+    thumb.append(img);
     row.append(thumb, meta, actionsFor(a));
     return row;
   }
-  for (const [id, img, unit] of [
-    ['group-image', true, '张'],
-    ['group-audio', false, '个'],
-  ]) {
-    const group = $(id),
-      all = w.items.filter((a) => a.mime.startsWith(img ? 'image/' : 'audio/'));
+  handlers.sounds.render(w, needle, { matches, bindCard, actionsFor, fileSize });
+  {
+    const group = $('group-image'),
+      all = w.items.filter((a) => a.mime.startsWith('image/'));
     const filtered = needle ? all.filter((a) => matches(a, needle)) : all;
     group.querySelector('summary span').textContent =
-      (needle ? filtered.length + ' / ' : '') + all.length + ' ' + unit;
-    const host = img ? $('image-cards') : group.querySelector('.resource-list');
+      (needle ? filtered.length + ' / ' : '') + all.length + ' 张';
+    const host = $('image-cards');
     const render = () => {
       if (!group.open) return;
-      const empty = all.length ? '没有匹配的资源' : img ? '未识别到图片' : '未识别到音频';
+      const empty = all.length ? '没有匹配的资源' : '未识别到图片';
       host.replaceChildren(...(filtered.length ? filtered.map(card) : [el('small', 'quiet', empty)]));
     };
     group.ontoggle = render;

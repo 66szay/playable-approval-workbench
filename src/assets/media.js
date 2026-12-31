@@ -7,11 +7,13 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
   const contract = playableAssets(html);
   const newSlots = new Map();
   const nested = new Map();
+  const audioFields = /^(?:src|url|data|base64)$/;
   let target;
   const items = [],
     models = [],
     edits = [],
     aliases = new Map(),
+    audioLabels = new Map(),
     textures = new Map();
   const names = html.match(/\bconst names\s*=\s*JSON\.parse\(("(?:[^"\\]|\\.)*")\)/);
   if (names)
@@ -213,7 +215,7 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
       return asURL(out, 'model/gltf-binary');
     });
   }
-  function value(text, name, raw = name, depth = 0) {
+  function value(text, name, raw = name, { depth = 0, audioLabel } = {}) {
     if (typeof text !== 'string') return;
     const glb = /^(data:[^,]*;base64,)?(?=Z2xURg)/i.exec(text);
     if (glb) {
@@ -244,7 +246,8 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
           const full = parent + '.' + k,
             p = [...path, k];
           if (typeof v === 'string') {
-            const fn = value(v, full, full, depth + 1);
+            const hint = audioFields.test(k) && (node.label || node.name || node.title);
+            const fn = value(v, full, full, { depth: depth + 1, audioLabel: hint });
             if (fn) patches.push([p, fn]);
           } else if (v && typeof v === 'object') stack.push([v, full, p]);
         }
@@ -312,6 +315,8 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
       resource: '__inline__/' + encodeURIComponent(entry) + '/' + file,
     };
     contract.bind(a, raw);
+    if (mime.startsWith('audio/') && typeof audioLabel === 'string' && audioLabel.length <= 200)
+      a.audioLabel = audioLabel;
     if (!a.binding && owners.has(raw)) a.name = [...owners.get(raw)].join("、") + " · " + raw;
     items.push(a);
     return (changes) => (changes.has(i) ? (bare ? changes.get(i).split(',')[1] : changes.get(i)) : null);
@@ -363,6 +368,7 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
       }
       return null;
     }
+    const audioHints = new WeakMap();
     const slots = [],
       stack = [[ast, 'media', null]];
     while (stack.length) {
@@ -380,6 +386,21 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
         }
       }
       const key = (k) => k?.name ?? k?.value;
+      // Static object descriptors may name an inline src/url, or point to
+      // a separate payload keyed by SHA-256. Never evaluate game expressions.
+      if (n.type === 'ObjectExpression') {
+        const field = (pattern) => n.properties.find((p) => !p.computed && pattern.test(key(p.key)))?.value;
+        const label = field(/^(?:label|name|title)$/)?.value;
+        if (typeof label === 'string' && label && label.length <= 200) {
+          const payload = field(audioFields);
+          if (payload) audioHints.set(payload, label);
+          const hash = field(/^sha256$/)?.value;
+          if (typeof hash === 'string' && /^[a-f0-9]{64}$/i.test(hash)) {
+            const previous = audioLabels.get(hash);
+            audioLabels.set(hash, previous === undefined || previous === label ? label : null);
+          }
+        }
+      }
       const name = String(
         (n.type === 'Property'
           ? key(n.key)
@@ -406,7 +427,7 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
       }
     }
     for (const [n, t, name, outer] of slots.sort((a, b) => a[0].start - b[0].start)) {
-      const fn = value(t, name, name === 'url' && outer ? outer : name);
+      const fn = value(t, name, name === 'url' && outer ? outer : name, { audioLabel: audioHints.get(n) });
       add(offset + n.start - (json ? 1 : 0), offset + n.end - (json ? 1 : 0), fn, quote);
     }
   }
@@ -418,17 +439,30 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
         ?.slice(1)
         .find((v) => v !== undefined);
   const media = /data:(?:(?:image|audio)\/[\w.+-]+;base64,|[\w.+/-]+;base64,(?=Z2xURg))[A-Za-z0-9+/]+=*/gi;
-  const tags = /<!--[\s\S]*?-->|<([a-z][\w:-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  const tags = /<!--[\s\S]*?-->|<\/audio\s*>|<([a-z][\w:-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  let audioOwner;
   for (let hit; (hit = tags.exec(html)); ) {
+    if (hit[0].startsWith('</')) audioOwner = undefined;
     if (!hit[1]) continue;
     const tag = hit[0],
       id = attr(tag, 'id'),
       kind = hit[1].toLowerCase();
+    const label =
+      kind === 'audio' || kind === 'source'
+        ? attr(tag, 'aria-label') ||
+          attr(tag, 'title') ||
+          attr(tag, 'data-name') ||
+          id ||
+          (kind === 'source' && audioOwner)
+        : undefined;
+    if (kind === 'audio') audioOwner = label;
     if (!/^pc-(online-media|creator-media|standalone-resources|resource-)/.test(id || '')) {
       for (const a of tag.matchAll(/([^\s=<>]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/g)) {
         const start = hit.index + a.index + a[0].indexOf(a[2]);
-        for (const m of a[2].matchAll(media))
-          add(start + m.index, start + m.index + m[0].length, value(m[0], id || a[1]), identity);
+        for (const m of a[2].matchAll(media)) {
+          const fn = value(m[0], id || a[1], undefined, { audioLabel: label });
+          add(start + m.index, start + m.index + m[0].length, fn, identity);
+        }
       }
     }
     if (kind !== 'script' && kind !== 'style') continue;
@@ -462,7 +496,11 @@ export const scanShellMedia = function (html, { bytes, digest, encode, format, e
     target = null;
   }
   const embedded = new Map();
-  for (const item of items) embedded.set(item.url, embedded.has(item.url) ? null : item);
+  for (const item of items) {
+    if (item.mime.startsWith('audio/') && item.name === item.raw && audioLabels.get(item.raw))
+      item.audioLabel ||= audioLabels.get(item.raw);
+    embedded.set(item.url, embedded.has(item.url) ? null : item);
+  }
   const separate = [];
   for (const a of textures.values()) {
     const inline = embedded.get(a.url);

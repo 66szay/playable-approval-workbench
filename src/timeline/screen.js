@@ -20,7 +20,8 @@ export function createScreen() {
   const guarded = document.querySelectorAll(
     '#viewport-preview, #inspect-content, ' +
       '#world-toggle, .viewport-controls > :not(#game-actions), ' +
-      '#params-pane, #assets-pane, #materials-pane',
+      '#params-pane, #materials-pane, #assets-pane > :not(.resource-groups), ' +
+      '#assets-pane .resource-groups > :not(#asset-search, #group-audio)',
   );
   let view, url;
   function layout() {

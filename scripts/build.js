@@ -103,6 +103,8 @@ function render(edition) {
     'ui/stage',
     'ui/autoplay',
     'workspace/tools',
+    'assets/audio',
+    'timeline/audio',
     'parameters/curve',
     'ui/motion',
   ]

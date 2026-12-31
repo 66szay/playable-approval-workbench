@@ -37,6 +37,7 @@ def cases(args, out):
     yield 'skill-guide', 'verify-skill-guide.py', WORKBENCH
     yield 'update', 'verify-update.py', WORKBENCH, LITE
     yield 'asset-cards', 'verify_asset_cards.py'
+    yield 'audio', 'verify_audio.py', '--out', out / 'audio'
     yield 'channel-packing', 'verify_channel_packing.py', '--out', out / 'channel-packing'
     yield 'channel-builds', 'verify_channel_builds.py'
     yield 'channel-desktop', 'verify_channel_desktop.py'

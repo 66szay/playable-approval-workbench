@@ -16,6 +16,7 @@ import { createAutoplayHost } from '../host/autoplay.js';
 import { stripAutoplayPreview, withAutoplayPreview } from '../source/autoplay.js';
 
 export function createWorkspace({
+  audio,
   request,
   post,
   resumeLive,
@@ -90,6 +91,7 @@ export function createWorkspace({
   const common = { current, request, chooseNode, setPane, onEdit, ...commands };
   const materials = createMaterialPanel?.({ ...common, visible: () => pane === 'materials' });
   const assets = createAssetPanel({
+    audio,
     ...common,
     visible: () => pane === 'assets',
     record,
@@ -192,6 +194,7 @@ export function createWorkspace({
   }
   disableSource();
   const api = {
+    showAudio: assets.showAudio,
     autoplay,
     capturePreview: () => request('capture'),
     recordChanged(row, session, attachment) {
@@ -337,6 +340,7 @@ export function createWorkspace({
         modelRequest: 0,
       };
       autoplay.open(state, existing?.autoplayIntent);
+      audio.open(state.workspace);
       packages.opened(html, name, existing);
       onEdit();
       parameters.reset(Boolean(existing?.workspace));

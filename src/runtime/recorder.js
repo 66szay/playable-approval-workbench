@@ -5,6 +5,7 @@ import { encodeRecording, sizeRecording } from './picture.js';
 import { createRewind } from './rewind.js';
 import { isAutoplayInput } from './replay-input.js';
 import { createStateRecorder } from './state-recorder.js';
+import { installAudioObserver } from './audio-observer.js';
 
 // Compare against the last highlighted image as well as the last sample. A
 // gradual transition can be significant even if neighbouring frames are close.
@@ -65,7 +66,53 @@ export function createHighlights() {
 }
 
 export function createRecorder(options) {
-  if (!window.__reviewImages) return createStateRecorder(options);
+  const { clock, replay, repeat, send } = options;
+  const recorder = window.__reviewImages ? createImageRecorder(options) : createStateRecorder(options);
+  // Audio events can be shorter than a picture interval. Coalesce updates to
+  // each segment but never collapse simultaneous voices or consecutive shots.
+  const pending = new Map();
+  const elapsed = () => Math.max(0, clock.gameTime() - replay.start);
+  function flush() {
+    if (pending.size && !replay.playing) send('audio', { ms: elapsed(), rows: [...pending.values()] });
+    pending.clear();
+  }
+  const audio = installAudioObserver({
+    now: elapsed,
+    paused: () => clock.paused || clock.referenceHeld || replay.playing,
+    active: !replay.playing,
+    emit(row) {
+      if (replay.playing) return;
+      pending.set(row.id, row);
+      if (pending.size >= 128) flush();
+    },
+  });
+  // Native interval also covers DOM-only games. No game timers, animation
+  // frames or audio nodes are added to the deterministic replay trace.
+  repeat(() => {
+    if (!clock.paused && !clock.referenceHeld && !replay.playing) audio.sample();
+    flush();
+  }, 32);
+  return {
+    ...recorder,
+    pause() {
+      flush();
+      recorder.pause();
+    },
+    set(payload) {
+      audio.set(!!payload.active);
+      flush();
+      recorder.set(payload);
+    },
+    restore(...args) {
+      const result = recorder.restore(...args);
+      audio.reset();
+      pending.clear();
+      return result;
+    },
+  };
+}
+
+function createImageRecorder(options) {
   const { clock, send, read, repeat, replay, inspectFrame } = options;
   const rewind = createRewind({ clock, send, replay });
   let enabled = true,
@@ -101,9 +148,11 @@ export function createRecorder(options) {
     return fingerprint(samplePixels(canvas));
   }
   function noteInput(event) {
-    if (enabled && !clock.paused && (event.isTrusted || isAutoplayInput(event)) && !event.repeat) pendingInput = true;
+    if (enabled && !clock.paused && (event.isTrusted || isAutoplayInput(event)) && !event.repeat)
+      pendingInput = true;
   }
-  for (const type of ['pointerdown', 'touchstart', 'click', 'keydown']) window.addEventListener(type, noteInput, true);
+  for (const type of ['pointerdown', 'touchstart', 'click', 'keydown'])
+    window.addEventListener(type, noteInput, true);
 
   async function capture(stop = false) {
     if (

@@ -6,6 +6,7 @@ import { createReplay } from './replay.js';
 import { createReviewViewport } from '../ui/viewport.js';
 import { createLiteReview } from '../review/lite.js';
 import { createTimeline } from '../timeline/panel.js';
+import { createAudioHistory } from '../timeline/audio-history.js';
 import { createWorkspace } from '../workspace/index.js';
 import { prepare } from '../source/index.js';
 import { stagePreview } from '../source/stages.js';
@@ -45,7 +46,10 @@ const replay = createReplay({
     iframe = candidate;
   },
 });
+const audio = createAudioHistory();
 const timeline = createTimeline({
+  audio,
+  showAudio: (i) => workbench.showAudio(i),
   startStage: (id) => startStage(id),
   records: () => review.runRecords,
   post,
@@ -69,6 +73,7 @@ const review = createLiteReview({
   pause: () => post('mode', { paused: true }),
 });
 const workbench = createWorkspace({
+  audio,
   post,
   resumeLive() {
     if (timeline.active) throw Error('请先返回现场或回溯到目标画面再托管');

@@ -1,6 +1,7 @@
 import { $, say, download } from '../ui/dom.js';
 import { reviewModels } from '../models/viewer.js';
 import { showResourceCards } from './cards.js';
+import { createAudioLibrary } from './audio-library.js';
 import { renderedGame, reloadState } from '../workspace/render.js';
 export function createAssetPanel({
   current,
@@ -16,7 +17,9 @@ export function createAssetPanel({
   reload,
   restart,
   lite,
+  audio,
 }) {
+  const sounds = createAudioLibrary(audio, visible);
   $('model-search').oninput = () => renderAssets();
   const payload = (url) => Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
   function clipboardBlob(source, mime) {
@@ -71,6 +74,7 @@ export function createAssetPanel({
     for (const id of ['asset-bind', 'asset-import', 'asset-zip']) $(id).disabled = !w.items.length;
     if (!visible()) return;
     showResourceCards(w, $('asset-search').value, {
+      sounds,
       models: reviewModels.combine(w.models, s.sceneModels),
       refreshModels: () => discoverModels(s),
       previewModel: (m, button) => {
@@ -217,6 +221,13 @@ export function createAssetPanel({
 
   say('asset-status', '请先导入试玩');
   return {
+    showAudio(index) {
+      if (!current()) return;
+      $('asset-search').value = '';
+      $('group-audio').open = true;
+      setPane('assets');
+      sounds.reveal(index);
+    },
     refresh() {
       const s = current();
       if (s) {
@@ -226,6 +237,7 @@ export function createAssetPanel({
     },
     reset() {
       const opened = current();
+      sounds.reset();
       // Hidden groups still own preview links and handlers for the previous game.
       for (const id of ['group-model', 'group-image', 'group-audio']) {
         const group = $(id);

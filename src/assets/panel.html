@@ -43,6 +43,25 @@
       <div class="resource-list"></div>
     </details>
     <input id="asset-search" type="search" placeholder="搜索图片、音频、ID 或引用对象" aria-label="搜索资产" />
+    <details id="group-audio">
+      <summary>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-3v12M9 10l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg>
+        音频管理
+        <span></span>
+      </summary>
+      <div class="audio-toolbar" hidden>
+        <select id="audio-filter" aria-label="按本轮时间线筛选音频">
+          <option value="all">全部</option>
+          <option value="used">已触发</option>
+          <option value="unused">未触发</option>
+        </select>
+        <small>点次数逐次定位</small>
+        <button type="button" id="audio-stop" hidden></button>
+      </div>
+      <p id="audio-history-note">返回现场后可替换或恢复音频。</p>
+      <div class="resource-list"></div>
+      <button type="button" id="audio-collapse" hidden>收起</button>
+    </details>
     <details id="group-image">
       <summary>
         <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m5 20 10-10 6 6"/></svg>
@@ -50,14 +69,6 @@
         <span></span>
       </summary>
       <div class="resource-list"><div id="image-cards"></div></div>
-    </details>
-    <details id="group-audio">
-      <summary>
-        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-3v12M9 10l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg>
-        音频
-        <span></span>
-      </summary>
-      <div class="resource-list"></div>
     </details>
   </div>
 </section>

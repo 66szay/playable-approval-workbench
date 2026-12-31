@@ -7,6 +7,7 @@ import { createStateView } from './state-view.js';
 import { validPicture } from '../runtime/picture.js';
 import { createPresentationTrack, nearestState } from './track.js';
 import { createSceneMenu } from '../ui/scene-menu.js';
+import { createAudioTrack } from './audio-track.js';
 
 const recordingLabels = {
   'mixed-2d': '混合 2D · 分帧读取样式',
@@ -20,6 +21,8 @@ const recordingLabels = {
 };
 
 export function createTimeline({
+  audio,
+  showAudio,
   post,
   request,
   replay,
@@ -104,6 +107,27 @@ export function createTimeline({
   const latest = () => track.points.at(-1);
   const current = () => cursor || latest();
   const nearest = (ms) => nearestState(track.points, ms);
+  let audioFrame;
+  const sounds = createAudioTrack({
+    audio,
+    showAudio,
+    zoomChanged: render,
+    selectTime(ms, row) {
+      if (busy() || restoring) return false;
+      let frame = nearest(ms);
+      if (!frame) {
+        toast('还没有可定位的录制画面');
+        return false;
+      }
+      if (row && (frame.ms < row.start || (row.end !== null && frame.ms >= row.end))) {
+        const inside = track.points.find((f) => f.ms >= row.start && (row.end === null || f.ms < row.end));
+        if (inside) frame = inside;
+      }
+      select(frame);
+      if (row) audioFrame = frame;
+      return true;
+    },
+  });
   const scenes = createSceneMenu({
     track,
     startStage,
@@ -137,9 +161,16 @@ export function createTimeline({
     const frame = current(),
       first = track.points[0],
       last = latest();
-    const from = first?.ms || 0,
-      to = last?.ms || 0,
-      ms = frame?.ms || 0;
+    const ms = frame?.ms || 0;
+    const { from, to } = sounds.render(
+      first?.ms || 0,
+      last?.ms || 0,
+      ms,
+      !cursor && !paused,
+      enabled,
+      !!cursor && audioFrame === cursor,
+    );
+    keys.markers.range(from, to);
     keys.markActive(frame);
     scenes.update(cursor);
     seek.min = from;
@@ -148,8 +179,10 @@ export function createTimeline({
     seek.disabled = !frame;
     seek.setAttribute('aria-valuetext', timecode(ms) + (frame ? ' · 录制帧 ' + frame.serial : ''));
     seek.style.setProperty('--progress', ((ms - from) * 100) / Math.max(1, to - from) + '%');
-    $('timeline-start').textContent = timecode(from, false);
-    $('timeline-end').textContent = timecode(to, false);
+    const detail = $('audio-zoom').value !== '1';
+    $('timeline').toggleAttribute('data-zoom', detail);
+    $('timeline-start').textContent = timecode(from, detail);
+    $('timeline-end').textContent = timecode(to, detail);
     $('timeline-time').textContent = timecode(ms);
     $('timeline-frame').textContent = frame ? '录制帧 ' + frame.serial : '';
     $('timeline-frame').title = frame
@@ -284,6 +317,7 @@ export function createTimeline({
   }
   function move(frame) {
     if (!frame || restoring || busy()) return false;
+    audioFrame = null;
     const entering = !cursor;
     if (entering) closeBrush();
     if (entering && !paused && !pending) {
@@ -314,7 +348,7 @@ export function createTimeline({
       beforeMove();
       closeBrush();
     }
-    cursor = null;
+    cursor = audioFrame = null;
     snapped = dragging = false;
     if (track.rejected) {
       track.rebuild(true);
@@ -420,7 +454,7 @@ export function createTimeline({
   function lock(value) {
     restoring = value;
     for (const el of document.querySelectorAll(
-      '#timeline .tl-actions, #timeline .tl-rail, #timeline-keys, .tl-key-label',
+      '#timeline .tl-actions, #timeline .tl-rail, #timeline-keys, .tl-key-label, #timeline-audio',
     ))
       el.inert = value;
     cancel.hidden = !(value && cursor?.replay);
@@ -461,6 +495,8 @@ export function createTimeline({
       undoSize = null;
       generation = result.generation;
       history.truncate(frame);
+      audio.truncate(frame.ms);
+      audioFrame = null;
       parameters = frame.params || [];
       if (frame.replay) {
         if (frame.stateOnly) {
@@ -604,7 +640,8 @@ export function createTimeline({
   bindPauseKey(togglePause);
 
   function receive(type, data) {
-    if (type === 'pauseShortcut') togglePause();
+    if (type === 'audio') audio.receive(data.rows, data.ms);
+    else if (type === 'pauseShortcut') togglePause();
     else if (type === 'rewindInvalidated') {
       generation = data.generation;
       for (const frame of frames)
@@ -659,6 +696,7 @@ export function createTimeline({
         data.params = parameters;
       }
       if (!history.add({ ...data, ms: metrics.elapsedMs })) return;
+      if (start && start !== frames[0]) audio.trim(frames[0].ms);
       const ids = history.takeDropped();
       const firstLocal = !track.available;
       if (ids.length || start !== frames[0]) track.rebuild();
@@ -683,6 +721,9 @@ export function createTimeline({
     return cursor;
   }
   function reset() {
+    audioFrame = null;
+    sounds.reset();
+    audio.reset();
     scenes.close();
     onReset?.();
     parameters = [];

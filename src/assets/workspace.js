@@ -374,6 +374,9 @@ export const reviewAssets = (() => {
       models,
       ready: scan.ready,
       inventory,
+      // Pending replacements are for audition only. Match the bytes actually
+      // loaded in the sandbox and leave image/model data untouched.
+      audioDigest: (i) => digest(bytes(applied.get(i) || items[i].url)),
       current,
       pending,
       staged,

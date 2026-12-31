@@ -32,6 +32,7 @@ import { createEvents } from './events.js';
 import { createPreview } from './preview.js';
 import { bindGameActions } from './frame.js';
 import { createTimeline } from '../timeline/panel.js';
+import { createAudioHistory } from '../timeline/audio-history.js';
 import { createFrameInspector } from '../timeline/inspection.js';
 import { createHistoryEdits } from '../approval/history-edits.js';
 import { mountProjects } from '../projects/manager.js';
@@ -232,7 +233,9 @@ function wire() {
     e.preventDefault();
     editLens();
   };
+  const audio = createAudioHistory();
   tools.workbench = createWorkspace({
+    audio,
     post,
     resumeLive() {
       if (tools.timeline.active) throw Error('请先返回现场或回溯到目标画面再托管');
@@ -351,6 +354,8 @@ function wire() {
     },
   });
   tools.timeline = createTimeline({
+    audio,
+    showAudio: tools.workbench.showAudio,
     startStage,
     records: () => review.active?.records || [],
     events: () => review.active?.events || [],

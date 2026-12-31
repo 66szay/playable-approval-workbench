@@ -1,0 +1,122 @@
+/* Keep the playback lanes aligned with the centre-to-centre range travel. */
+#timeline .tl-rail > span {
+  flex: 0 0 37px;
+  text-align: center;
+  white-space: nowrap;
+}
+#timeline[data-zoom] .tl-rail > span {
+  flex-basis: 54px;
+}
+#timeline[data-zoom] #timeline-audio {
+  grid-template-columns: 63px minmax(0, 1fr) 63px;
+}
+#timeline-audio {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) 46px;
+  gap: 0 5.5px;
+  grid-template-rows: 29px 19px;
+  align-items: center;
+  flex: none;
+  margin: 0 0 2px;
+}
+#timeline #audio-assets,
+#timeline #audio-zoom,
+#timeline #audio-now {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  font-size: 11px;
+  gap: 3px;
+}
+#timeline #audio-assets {
+  color: var(--accent);
+}
+#audio-assets svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+#timeline #audio-zoom {
+  height: 23px;
+  color: var(--muted);
+  text-align: center;
+}
+#audio-track {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--field);
+  border-radius: 4px;
+  touch-action: none;
+  cursor: crosshair;
+}
+#timeline #audio-now {
+  grid-column: 2 / -1;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  border: 0;
+  color: var(--muted);
+  opacity: 1;
+}
+#timeline #audio-now:enabled {
+  color: var(--text);
+}
+#timeline #audio-now:enabled::before {
+  content: '⌃';
+  margin-right: 5px;
+  color: var(--accent);
+}
+#audio-details,
+#audio-tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 9px 11px;
+  background: var(--raised);
+  border: var(--control-border);
+  box-shadow: 0 5px 20px var(--shadow);
+  color: var(--text);
+  border-radius: var(--radius-item);
+  font: 12px/1.55 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  max-width: min(420px, 90vw);
+  max-height: min(340px, 45vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#audio-tip {
+  pointer-events: none;
+  z-index: 100;
+  white-space: pre-line;
+  overflow: hidden;
+}
+#timeline #audio-details button {
+  display: grid;
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  gap: 1px;
+  white-space: normal;
+  padding: 5px 4px;
+  border-top: var(--rule);
+  border-radius: 0;
+}
+#audio-details small {
+  color: var(--muted);
+}
+#timeline #audio-details button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+@media (max-width: 860px) {
+  .journal #timeline {
+    height: 170px;
+    overflow-y: auto;
+  }
+}

@@ -63,7 +63,12 @@ export function createMarkers(track, { select, show, hide }) {
     return dot;
   }
   function draw() {
-    const groups = groupMarkers(events, start, end, track.clientWidth);
+    const groups = groupMarkers(
+      events.filter((f) => f.ms >= start && f.ms <= end),
+      start,
+      end,
+      track.clientWidth,
+    );
     const visible = new Set(groups.map((g) => g.frame));
     for (const [frame, dot] of dots) {
       if (visible.has(frame)) continue;
@@ -99,8 +104,12 @@ export function createMarkers(track, { select, show, hide }) {
   return {
     render(frames) {
       events = keyframes(frames);
-      start = frames[0]?.ms || 0;
-      end = frames.at(-1)?.ms || 0;
+      draw();
+    },
+    range(from, to) {
+      if (start === from && end === to) return;
+      start = from;
+      end = to;
       draw();
     },
     step(current, direction) {

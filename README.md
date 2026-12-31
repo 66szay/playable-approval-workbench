@@ -6,7 +6,7 @@
 
 **与游戏开发工作流对接**　见[工作台与开发工作流](docs/工作台与开发工作流.md)，按任务查找轻量 HTML、团队 HTML、Cocos 和简化 V2 的开发入口、交接文件、版本核对与同步方式。
 
-## v2.1.0 从 HTML 开始
+## v2.2.0 从 HTML 开始
 
 直接双击[完整版 HTML](distribution/playable-workbench.html) 或[精简版 HTML](distribution/playable-workbench-lite.html)。两版打开时都会检测本机 `127.0.0.1:43127` 的协同服务。只做审阅、调参、换皮和导出时，单个 HTML 就够了，未启动服务也能用。
 
@@ -32,7 +32,7 @@
 
 ### 可选的 Windows 桌面版
 
-需要在同一窗口控制服务、选择开发目录和切换版本时，完整解压 `试玩工作台-v2.1.0-Windows.zip`，保留同级 `app/` 目录，双击 `试玩工作台.exe`。桌面版需要 Windows x64、.NET Framework 4.8 和 Microsoft Edge WebView2 运行时。它独立管理随窗口启动的服务。
+需要在同一窗口控制服务、选择开发目录和切换版本时，用 `npm run desktop` 构建并完整解压 `试玩工作台-v2.2.0-Windows.zip`，保留同级 `app/` 目录，双击 `试玩工作台.exe`。桌面版需要 Windows x64、.NET Framework 4.8 和 Microsoft Edge WebView2 运行时。它独立管理随窗口启动的服务。
 
 [协同操作、构建与 MCP 接入](docs/Codex协同开发.md) · [配置示例](examples/collaboration-profile.json) · [工程与版本](docs/工程与版本管理.md)
 

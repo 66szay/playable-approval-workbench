@@ -8,7 +8,7 @@
     <Prefer32Bit>false</Prefer32Bit>
     <AssemblyName>试玩工作台</AssemblyName>
     <RootNamespace>PlayableWorkbench</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <ApplicationManifest>workbench.manifest</ApplicationManifest>
     <ApplicationIcon>workbench.ico</ApplicationIcon>
     <DebugType>none</DebugType>

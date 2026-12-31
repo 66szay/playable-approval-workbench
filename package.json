@@ -1,6 +1,6 @@
 {
   "name": "playable-approval-workbench",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "试玩审批工作台，离线审阅与 Codex 协同开发",
   "type": "module",
